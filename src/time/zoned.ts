@@ -62,6 +62,11 @@ export function instantToLocal(timeZone: string, when: Date): LocalFields {
   return { year: p.year, month: p.month, day: p.day, hour: p.hour, minute: p.minute };
 }
 
+/**
+ * 현지 시각 → 순간. 오프셋이 ±24시간 안에서 많아야 한 번만 바뀐다고 가정한다
+ * (wall ± 하루의 두 오프셋만 후보로 본다). 실제 시간대에서 하루에 두 번 바뀐 기록은 없다.
+ * 겹친 시각은 이른 쪽, 건너뛴 시각은 건너뛴 폭만큼 뒤의 시각.
+ */
 export function localToInstant(timeZone: string, local: LocalFields): Date {
   const wall = utcMs(local);
   const before = offsetSeconds(timeZone, wall - DAY_MS);
@@ -79,18 +84,28 @@ export function localToInstant(timeZone: string, local: LocalFields): Date {
   return new Date(wall - before * 1000);
 }
 
-function compareLocal(a: LocalFields, b: LocalFields): number {
-  return utcMs(a) - utcMs(b);
-}
-
+/** 현지 1900-01-01 00:00:00.000 보다 앞이거나 2100-12-31 23:59:00.000 보다 뒤면 그 끝으로. 초·밀리초까지 비교한다. */
 export function clampInstant(timeZone: string, when: Date): Date {
-  const local = instantToLocal(timeZone, when);
-  if (compareLocal(local, MIN_LOCAL) < 0) return localToInstant(timeZone, MIN_LOCAL);
-  if (compareLocal(local, MAX_LOCAL) > 0) return localToInstant(timeZone, MAX_LOCAL);
+  const min = localToInstant(timeZone, MIN_LOCAL);
+  if (when.getTime() < min.getTime()) return min;
+  const max = localToInstant(timeZone, MAX_LOCAL);
+  if (when.getTime() > max.getTime()) return max;
   return when;
 }
 
-export function shiftDate(timeZone: string, when: Date, by: { days?: number; months?: number }): Date {
+/** 사용자가 고른 현지 시·분. 건너뛴 시각(서머타임 시작)이어도 그대로 기억한다. */
+export interface WallTime {
+  hour: number;
+  minute: number;
+}
+
+/**
+ * 현지 날짜를 날·달 단위로 옮긴다. 시·분은 `wall`(주면) 또는 `when` 의 현지 시·분을 새 날짜에서 다시 푼다.
+ * `wall` 을 넘기면 서머타임으로 한 번 밀린 시각(02:30→03:30)이 다음 날까지 남지 않는다.
+ * 옮길 양이 0이면 `when` 을 그대로 돌려준다.
+ */
+export function shiftDate(timeZone: string, when: Date, by: { days?: number; months?: number }, wall?: WallTime): Date {
+  if (!by.days && !by.months) return when;
   const local = instantToLocal(timeZone, when);
   let { year, month, day } = local;
 
@@ -108,5 +123,7 @@ export function shiftDate(timeZone: string, when: Date, by: { days?: number; mon
     month = d.getUTCMonth() + 1;
     day = d.getUTCDate();
   }
-  return clampInstant(timeZone, localToInstant(timeZone, { year, month, day, hour: local.hour, minute: local.minute }));
+  const hour = wall ? wall.hour : local.hour;
+  const minute = wall ? wall.minute : local.minute;
+  return clampInstant(timeZone, localToInstant(timeZone, { year, month, day, hour, minute }));
 }

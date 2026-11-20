@@ -104,3 +104,30 @@ describe('clampInstant', () => {
     expect(clampInstant('Asia/Seoul', x).getTime()).toBe(x.getTime());
   });
 });
+
+describe('clampInstant: seconds at the range ends', () => {
+  it('local 23:59:30 on 2100-12-31 is pulled back to 23:59:00.000', () => {
+    const r = clampInstant('Asia/Seoul', new Date('2100-12-31T14:59:30Z'));
+    expect(iso(r)).toBe('2100-12-31T14:59:00.000Z');
+  });
+  it('never before local 1900-01-01 00:00:00 (Seoul +8:27:52)', () => {
+    const min = localToInstant('Asia/Seoul', L(1900, 1, 1, 0, 0));
+    expect(clampInstant('Asia/Seoul', new Date(min.getTime() - 1)).getTime()).toBe(min.getTime());
+    expect(clampInstant('Asia/Seoul', min).getTime()).toBe(min.getTime());
+  });
+});
+
+describe('shiftDate: intended wall time and zero shift', () => {
+  const ny = 'America/New_York';
+  it('re-resolves the intended wall time after a DST gap', () => {
+    const start = localToInstant(ny, L(2026, 3, 7, 2, 30));
+    const wall = { hour: 2, minute: 30 };
+    const gap = shiftDate(ny, start, { days: 1 }, wall);
+    expect(instantToLocal(ny, gap)).toEqual(L(2026, 3, 8, 3, 30)); // 02:30 은 없다
+    expect(instantToLocal(ny, shiftDate(ny, gap, { days: 1 }, wall))).toEqual(L(2026, 3, 9, 2, 30));
+  });
+  it('a zero shift returns the instant unchanged, even inside the fold', () => {
+    const t = new Date('2026-11-01T06:30:00Z'); // 뉴욕 01:30 (두 번째)
+    expect(shiftDate(ny, t, {}).getTime()).toBe(t.getTime());
+  });
+});

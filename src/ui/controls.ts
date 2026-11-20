@@ -5,7 +5,7 @@ import { PLACES } from '../data/places';
 import type { ConditionStore } from '../state/conditions';
 import type { SkyScene, View } from '../sky/sky-scene';
 import { DEFAULT_SKY_OPTIONS } from '../sky/sky-options';
-import { instantToLocal, localToInstant, MAX_LOCAL, shiftDate } from '../time/zoned';
+import { instantToLocal, localToInstant, MAX_LOCAL, shiftDate, type WallTime } from '../time/zoned';
 import { createDatePicker } from './controls-date';
 import { button, div, pad2 } from './dom';
 import { createPlayback, type Playback, type PlaybackMode } from './playback';
@@ -48,6 +48,30 @@ export function createControls(deps: ControlsDeps): Controls {
   const now = deps.now ?? (() => new Date());
   const tz = () => store.get().place.timeZone;
 
+  // ---- 사용자가 뜻한 현지 시·분. 날짜를 옮길 때 이 시각을 새 날짜에서 다시 푼다.
+  // 서머타임으로 없는 02:30 이 03:30 이 되어도 다음 날에는 02:30 으로 돌아온다.
+  // 이 기억은 마지막으로 맞춘 순간·도시에만 붙는다. 그 밖의 방법(지금, 밤으로 가기, 흘려보내기,
+  // 처음 열기, 도시 바꾸기)으로 순간이 바뀌면 새 순간의 현지 시·분이 곧 뜻한 시각이다.
+  let wall: WallTime | null = null;
+  let wallInstantMs = NaN;
+  let wallPlaceId = '';
+  function intendedWall(): WallTime {
+    const c = store.get();
+    if (!wall || c.instant.getTime() !== wallInstantMs || c.place.id !== wallPlaceId) {
+      const l = instantToLocal(c.place.timeZone, c.instant);
+      return { hour: l.hour, minute: l.minute };
+    }
+    return wall;
+  }
+  /** 순간을 바꾸고, 그 순간에 붙은 뜻한 시각을 기억한다. */
+  function setInstantWithWall(when: Date, w: WallTime): void {
+    store.setInstant(when);
+    const c = store.get();
+    wall = w;
+    wallInstantMs = c.instant.getTime();
+    wallPlaceId = c.place.id;
+  }
+
   // ---- 위 왼쪽: 도시와 날짜
   const topLeft = div('ctl-panel ctl-top-left idle-fade');
   const placeBtn = button('ctl-btn ctl-place', '');
@@ -73,10 +97,15 @@ export function createControls(deps: ControlsDeps): Controls {
     placeList.appendChild(b);
   }
 
-  const picker = createDatePicker(tz, () => store.get().instant, (when) => {
-    stopPlayback();
-    store.setInstant(when);
-  });
+  const picker = createDatePicker(
+    tz,
+    () => store.get().instant,
+    (when) => {
+      stopPlayback();
+      setInstantWithWall(when, intendedWall());
+    },
+    intendedWall,
+  );
   const pickerPanel = div('ctl-popover');
   pickerPanel.hidden = true;
   const pickerClose = button('ctl-btn ctl-item', '닫기');
@@ -137,7 +166,8 @@ export function createControls(deps: ControlsDeps): Controls {
     const b = button('ctl-btn ctl-step', text, label);
     b.addEventListener('click', () => {
       stopPlayback();
-      store.setInstant(shiftDate(tz(), store.get().instant, by));
+      const w = intendedWall();
+      setInstantWithWall(shiftDate(tz(), store.get().instant, by, w), w);
     });
     steps.appendChild(b);
   }
@@ -156,7 +186,8 @@ export function createControls(deps: ControlsDeps): Controls {
     stopPlayback();
     const v = Number(slider.value);
     const cur = instantToLocal(tz(), store.get().instant);
-    store.setInstant(localToInstant(tz(), { ...cur, hour: Math.floor(v / 60), minute: v % 60 }));
+    const w = { hour: Math.floor(v / 60), minute: v % 60 };
+    setInstantWithWall(localToInstant(tz(), { ...cur, ...w }), w);
     // 건너뛴 시각이면 store 가 바뀌지 않아 알림이 없다. 슬라이더는 실제 시각으로 돌려 놓는다.
     renderTime();
   });

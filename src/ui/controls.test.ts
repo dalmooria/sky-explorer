@@ -4,7 +4,7 @@ import { bodyState } from '../astro/bodies';
 import { starVisibility } from '../astro/sky-light';
 import { PLACES } from '../data/places';
 import { createConditionStore, initialConditions, type ConditionStore } from '../state/conditions';
-import { instantToLocal } from '../time/zoned';
+import { instantToLocal, localToInstant } from '../time/zoned';
 import { cardinal, createControls, DAY_GUIDANCE, POLAR_DAY_GUIDANCE, type Controls } from './controls';
 import { MAX_YEAR, MIN_YEAR } from './controls-date';
 import { NIGHT_SKY_MS_PER_REAL_SECOND } from './playback';
@@ -179,6 +179,42 @@ describe('controls', () => {
     expect(document.querySelector('.ctl-compass')!.textContent).toContain('남');
     controls.setView({ azDeg: 92, altDeg: 10, fovDeg: 70 });
     expect(document.querySelector('.ctl-compass')!.textContent).toContain('동');
+  });
+});
+
+describe('intended wall time across a DST gap (New York)', () => {
+  const ny = PLACES.find((p) => p.id === 'newyork')!;
+  test('day steps return to 02:30 after the gap day', () => {
+    setup({ place: ny, instant: localToInstant(ny.timeZone, { year: 2026, month: 3, day: 7, hour: 2, minute: 30 }) });
+    click(byText('하루 ▶'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 8, hour: 3, minute: 30 });
+    click(byText('하루 ▶'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 9, hour: 2, minute: 30 });
+  });
+  test('a slider time inside the gap is kept for the next day and for the date picker', () => {
+    setup({ place: ny, instant: localToInstant(ny.timeZone, { year: 2026, month: 3, day: 8, hour: 12, minute: 0 }) });
+    const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+    slider.value = String(2 * 60 + 30);
+    slider.dispatchEvent(new Event('input'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 8, hour: 3, minute: 30 });
+    click(byText('하루 ▶'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 9, hour: 2, minute: 30 });
+    click(byText('◀ 하루'));
+    click(byText('◀ 하루'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 7, hour: 2, minute: 30 });
+    const day = document.querySelector<HTMLSelectElement>('select[data-unit="day"]')!;
+    day.value = '8';
+    day.dispatchEvent(new Event('change'));
+    day.value = '10';
+    day.dispatchEvent(new Event('change'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 10, hour: 2, minute: 30 });
+  });
+  test('a time set by other means replaces the remembered wall time', () => {
+    setup({ place: ny, instant: localToInstant(ny.timeZone, { year: 2026, month: 3, day: 7, hour: 2, minute: 30 }) });
+    click(byText('하루 ▶')); // 03-08 03:30
+    store.setInstant(localToInstant(ny.timeZone, { year: 2026, month: 3, day: 8, hour: 20, minute: 15 }));
+    click(byText('하루 ▶'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 9, hour: 20, minute: 15 });
   });
 });
 

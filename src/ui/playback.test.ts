@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { PLACES } from '../data/places';
-import { instantToLocal } from '../time/zoned';
+import { instantToLocal, localToInstant } from '../time/zoned';
 import type { Conditions } from '../state/conditions';
 import { createPlayback, NIGHT_SKY_MS_PER_REAL_SECOND, YEAR_DAYS_PER_REAL_SECOND } from './playback';
 
@@ -47,5 +47,26 @@ describe('createPlayback', () => {
     expect(pb.advance(start, 200).getTime()).toBe(start.instant.getTime());
     pb.reset();
     expect(pb.advance(start, 200).getTime()).toBe(start.instant.getTime());
+  });
+});
+
+describe('createPlayback: accumulated time', () => {
+  const ny = PLACES.find((p) => p.id === 'newyork') ?? PLACES.find((p) => p.timeZone === 'America/New_York')!;
+  function runFrom(c0: Conditions, mode: 'night' | 'year', steps: number[]): Date {
+    const pb = createPlayback(mode);
+    let c = c0;
+    for (const ms of steps) c = { ...c, instant: pb.advance(c, ms) };
+    return c.instant;
+  }
+  test.each([144, 60])('night: one second in %i equal frames advances 600,000 ms within 1 ms', (n) => {
+    const end = runFrom(start, 'night', Array.from({ length: n }, () => 1000 / n));
+    expect(Math.abs(end.getTime() - start.instant.getTime() - 600_000)).toBeLessThanOrEqual(1);
+  });
+  test('year: the local time survives a DST gap and does not depend on frame size', () => {
+    const c0: Conditions = { place: ny, instant: localToInstant(ny.timeZone, { year: 2026, month: 3, day: 7, hour: 2, minute: 30 }) };
+    const one = runFrom(c0, 'year', [1000]);
+    const many = runFrom(c0, 'year', Array.from({ length: 60 }, () => 1000 / 60));
+    expect(instantToLocal(ny.timeZone, one)).toEqual({ year: 2026, month: 3, day: 11, hour: 2, minute: 30 });
+    expect(many.getTime()).toBe(one.getTime());
   });
 });

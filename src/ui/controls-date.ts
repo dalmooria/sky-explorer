@@ -1,4 +1,4 @@
-import { instantToLocal, localToInstant, MAX_LOCAL, MIN_LOCAL, type LocalFields } from '../time/zoned';
+import { instantToLocal, localToInstant, MAX_LOCAL, MIN_LOCAL, type LocalFields, type WallTime } from '../time/zoned';
 import { div } from './dom';
 
 export const MIN_YEAR = MIN_LOCAL.year;
@@ -34,8 +34,16 @@ function fill(select: HTMLSelectElement, from: number, to: number, suffix: strin
   if (keep && Number(keep) >= from && Number(keep) <= to) select.value = keep;
 }
 
-/** 연·월·일 선택 상자. 연은 1900~2100, 일은 달과 윤년에 맞춘다. 고르면 시각은 그대로 둔 새 순간을 onPick 에 준다. */
-export function createDatePicker(getTimeZone: () => string, getInstant: () => Date, onPick: (when: Date) => void): DatePicker {
+/**
+ * 연·월·일 선택 상자. 연은 1900~2100, 일은 달과 윤년에 맞춘다. 고르면 시각은 그대로 둔 새 순간을 onPick 에 준다.
+ * getWall 을 주면 그 현지 시·분을 새 날짜에서 다시 푼다(서머타임으로 밀린 시각이 남지 않게).
+ */
+export function createDatePicker(
+  getTimeZone: () => string,
+  getInstant: () => Date,
+  onPick: (when: Date) => void,
+  getWall?: () => WallTime,
+): DatePicker {
   const element = div('ctl-datepicker');
   const year = makeSelect('연도', 'year');
   const month = makeSelect('월', 'month');
@@ -57,7 +65,7 @@ export function createDatePicker(getTimeZone: () => string, getInstant: () => Da
   };
   const pick = () => {
     const tz = getTimeZone();
-    const cur = instantToLocal(tz, getInstant());
+    const cur = getWall ? getWall() : instantToLocal(tz, getInstant());
     const y = Number(year.value);
     const m = Number(month.value);
     const d = Math.min(Number(day.value), daysInMonth(y, m));

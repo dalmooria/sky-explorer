@@ -1,5 +1,5 @@
 import type { Conditions } from '../state/conditions';
-import { shiftDate } from '../time/zoned';
+import { instantToLocal, shiftDate, type WallTime } from '../time/zoned';
 
 export type PlaybackMode = 'off' | 'night' | 'year';
 
@@ -20,21 +20,34 @@ const EPSILON = 1e-6;
 
 export function createPlayback(mode: PlaybackMode): Playback {
   let carry = 0;
+  /** night: 아직 순간에 더하지 못한 하늘 시간의 소수 부분(ms). 프레임마다 반올림하면 오차가 쌓인다. */
+  let skyFraction = 0;
+  /** year: 처음 advance 때의 현지 시·분. 서머타임으로 한 날 밀려도 다음 날에는 이 시각으로 돌아온다. */
+  let wall: WallTime | null = null;
   return {
     advance(c, elapsedMs) {
       if (mode === 'off' || !(elapsedMs > 0)) return c.instant;
       if (mode === 'night') {
-        return new Date(c.instant.getTime() + Math.round((elapsedMs * NIGHT_SKY_MS_PER_REAL_SECOND) / 1000));
+        const exact = (elapsedMs * NIGHT_SKY_MS_PER_REAL_SECOND) / 1000 + skyFraction;
+        const whole = Math.round(exact);
+        skyFraction = exact - whole;
+        return new Date(c.instant.getTime() + whole);
       }
       // year: 날짜는 하루 단위로만 넘어가므로 경과 시간을 쌓아 하루가 찰 때마다 넘긴다.
+      if (!wall) {
+        const l = instantToLocal(c.place.timeZone, c.instant);
+        wall = { hour: l.hour, minute: l.minute };
+      }
       carry += elapsedMs;
       const days = Math.floor(carry / REAL_MS_PER_DAY + EPSILON);
       if (days <= 0) return c.instant;
       carry = Math.max(0, carry - days * REAL_MS_PER_DAY);
-      return shiftDate(c.place.timeZone, c.instant, { days });
+      return shiftDate(c.place.timeZone, c.instant, { days }, wall);
     },
     reset() {
       carry = 0;
+      skyFraction = 0;
+      wall = null;
     },
   };
 }
