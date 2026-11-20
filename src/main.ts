@@ -8,6 +8,7 @@ import { createControls } from './ui/controls';
 import './ui/controls.css';
 import { createDebugOverlay } from './ui/debug-overlay';
 import { startIdleFade } from './ui/idle-fade';
+import { watchPanelRects } from './ui/panel-rects';
 import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 
 declare global {
@@ -54,6 +55,9 @@ async function start(): Promise<void> {
   let view: View = { azDeg: 180, altDeg: 35, fovDeg: 70 };
   scene.setView(view);
   const controls = createControls({ container: document.body, store, scene, initialView: view });
+
+  // 조절 판에 비쳐 보이지 않게, 판 안에 든 방위 글자·별자리 이름은 숨긴다. 판의 자리가 바뀔 때만 다시 잰다.
+  watchPanelRects(document.body, (rects) => scene.setLabelOccluders(rects));
 
   // 그리기 크기와 이름표 자리는 캔버스가 화면에서 실제로 차지하는 크기(CSS) 하나만 따른다.
   // innerHeight 는 iOS Safari 에서 캔버스의 CSS 높이와 다를 수 있다.

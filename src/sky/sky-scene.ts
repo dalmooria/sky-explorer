@@ -7,7 +7,7 @@ import { createSkyDome, skyLook, type SkyDome, type SkyLook } from './atmosphere
 import { createBodiesLayer, type BodiesLayer } from './bodies-layer';
 import { createConstellationLines, type ConstellationLines } from './constellation-lines';
 import { createGround, type Ground } from './ground';
-import { createSkyLabels, type SkyLabels } from './labels';
+import { createSkyLabels, type OccluderRect, type SkyLabels } from './labels';
 import { createMeteors, type Meteors } from './meteors';
 import { createMilkyWay, type MilkyWay } from './milky-way';
 import { DEFAULT_SKY_OPTIONS, type SkyOptions } from './sky-options';
@@ -185,6 +185,12 @@ export class SkyScene {
   update(place: Place, when: Date): void {
     this.conditions = { place, when };
     this.applyConditions();
+  }
+
+  /** 조절 판 같은 가리개의 화면 사각형: 중심이 그 안에 드는 이름표는 숨긴다. 빈 배열이면 푼다. */
+  setLabelOccluders(rects: readonly OccluderRect[]): void {
+    this.labels.setOccluders(rects);
+    this.labelsDirty = true;
   }
 
   setView(view: View): void {

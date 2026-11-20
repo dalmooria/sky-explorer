@@ -28,7 +28,20 @@ interface Item {
   minUp: number;
 }
 
+/** 화면(뷰포트) 좌표의 사각형. DOMRect 와 같은 모양이지만 조절 화면 모듈을 알 필요가 없다. */
+export interface OccluderRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface SkyLabels {
+  /**
+   * 조절 판처럼 하늘을 가리는 사각형. 중심이 이 안에 드는 글자는 숨긴다(판이 반투명해 글자가 비쳐 보이지 않게).
+   * 사각형은 자리가 바뀔 때만 다시 넘긴다. 다음 `layout` 부터 반영된다. 빈 배열이면 모두 푼다.
+   */
+  setOccluders(rects: readonly OccluderRect[]): void;
   /** 별자리 이름의 장면 방향(단위 벡터), 생성할 때 준 이름 순서대로. */
   setConstellationDirections(dirs: THREE.Vector3[]): void;
   setShowNames(show: boolean): void;
@@ -71,6 +84,7 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
     return { el, dir: new THREE.Vector3(0, -1, 0), minUp: NAME_MIN_UP };
   });
 
+  let occluders: OccluderRect[] = [];
   let showNames = false;
   let nameGain = 1;
   const tmp = new THREE.Vector3();
@@ -86,12 +100,18 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
       const x = ((tmp.x + 1) / 2) * width;
       const y = ((1 - tmp.y) / 2) * height;
       show = x > -100 && x < width + 100 && y > -50 && y < height + 50;
+      if (show) show = !occluders.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
       if (show) item.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
     }
     item.el.style.display = show ? 'block' : 'none';
   };
 
   return {
+    setOccluders(rects) {
+      // 이름표 층 기준 좌표로 바꾼다(층은 화면 전체를 덮지만 어긋나도 맞도록).
+      const o = layer.getBoundingClientRect();
+      occluders = rects.map((r) => ({ left: r.left - o.left, right: r.right - o.left, top: r.top - o.top, bottom: r.bottom - o.top }));
+    },
     setConstellationDirections(dirs) {
       dirs.forEach((d, i) => names[i]?.dir.copy(d));
     },
