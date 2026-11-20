@@ -81,13 +81,17 @@ vec3 skyDirection() {
 // 별의 몸(core)의 크기와 진하기는 등급만으로 정한다(밝기 순서는 별 목록을 따른다).
 // 꾸밈(빛무리, 반짝임)은 빛무리 쪽에만 걸린다. 반짝임은 빛무리를 밝히기만 해서 같은 고도·같은 위상이면
 // 밝은 별이 언제나 더 밝다.
+// 보장하는 것: 별의 몸의 밝기와, 시간에 대해 평균한 밝기는 등급에 대해 단조다. 가장 밝은 별이 가장 세게
+// 반짝여도 가운데 진하기(몸 + 빛무리)는 1 이하라서 그리기 버퍼에서 잘리지 않는다(밝은 별들이 한 밝기로
+// 뭉치지 않는다). 보장하지 않는 것: 반짝임 위상이 다른 두 별의 그 순간 빛무리 밝기는 순서가 바뀔 수 있다
+// (반짝임은 허용된 꾸밈이다).
 
 /** 셰이더가 쓰는 등급 범위. 이 밖의 등급은 끝값으로 본다. */
 const MAG_BRIGHTEST = -1.5;
 const MAG_FAINTEST = 6.5;
 /** 별의 몸의 진하기: 가장 어두운 별 CORE_ALPHA_MIN, 가장 밝은 별 CORE_ALPHA_MIN + CORE_ALPHA_SPAN. */
 const CORE_ALPHA_MIN = 0.3;
-const CORE_ALPHA_SPAN = 0.7;
+const CORE_ALPHA_SPAN = 0.35;
 /** 별의 몸의 지름(CSS 픽셀): 가장 어두운 별 CORE_CSS_MIN, 1등급 밝아질 때마다 CORE_CSS_PER_MAG 씩. */
 const CORE_CSS_MIN = 1.0;
 const CORE_CSS_PER_MAG = 0.9;
@@ -97,11 +101,16 @@ export const TWINKLE_MAX_MAG = 3.4;
 const GLOW_START_MAG = 4.0;
 /** 1등급 밝아질 때마다 늘어나는 빛무리 반지름(CSS 픽셀, 품질 high). */
 const GLOW_PX_PER_MAG = 2.8;
-/** 빛무리 가운데의 진하기(최대). 빛무리가 시작되는 등급에서 1등급에 걸쳐 0에서 이 값까지 오른다. */
-const HALO_ALPHA = 0.5;
 /** 반짝임 세기: 천정에서 TWINKLE_ZENITH, 지평선에서 TWINKLE_ZENITH + TWINKLE_HORIZON_EXTRA. */
 const TWINKLE_ZENITH = 0.06;
 const TWINKLE_HORIZON_EXTRA = 0.24;
+/**
+ * 빛무리 가운데의 진하기(최대). 빛무리가 시작되는 등급에서 1등급에 걸쳐 0에서 이 값까지 오른다.
+ * 가장 밝은 별의 몸(CORE_ALPHA_MIN + CORE_ALPHA_SPAN)에 가장 센 반짝임(1 + 최대 세기)을 곱한 빛무리를 더해도
+ * 1 을 넘지 않는 가장 큰 값(셰이더에 쓰는 소수 넷째 자리에서 내림).
+ */
+const HALO_ALPHA =
+  Math.floor(((1 - CORE_ALPHA_MIN - CORE_ALPHA_SPAN) / (1 + TWINKLE_ZENITH + TWINKLE_HORIZON_EXTRA)) * 1e4) / 1e4;
 
 const glsl = (x: number) => x.toFixed(4);
 const clampedMag = `clamp(m, ${glsl(MAG_BRIGHTEST)}, ${glsl(MAG_FAINTEST)})`;

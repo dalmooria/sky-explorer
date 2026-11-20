@@ -297,6 +297,27 @@ describe('twinkle keeps the brightness order (Task 8 review)', () => {
     }
   });
 
+  test('the displayable (clamped to 1) centre stays strictly monotonic and never saturates (−1.5 … 6.5, full gain, any twinkle)', () => {
+    // 8비트 그리기 버퍼는 알파를 [0, 1] 로 자른다. 잘린 값이 같으면 밝은 별들이 한 밝기로 뭉친다.
+    const shown = (mag: number, sinAlt: number, wave: number) => Math.min(1, shaderCenter(mag, sinAlt, wave).peak);
+    const step = 0.01;
+    for (const sinAlt of SIN_ALTS) {
+      for (const wave of [-1, 0, 1]) {
+        let prev = shown(-1.5, sinAlt, wave);
+        expect(shaderCenter(-1.5, sinAlt, wave).peak).toBeLessThanOrEqual(1);
+        for (let i = 1; -1.5 + i * step <= 6.5 + 1e-9; i++) {
+          const mag = -1.5 + i * step;
+          expect(shaderCenter(mag, sinAlt, wave).peak).toBeLessThanOrEqual(1);
+          const next = shown(mag, sinAlt, wave);
+          expect(next).toBeLessThan(prev);
+          prev = next;
+        }
+      }
+    }
+    // 목록에서 가장 밝은 별(시리우스, −1.44)이 지평선에서 가장 세게 반짝일 때
+    expect(shaderCenter(-1.44, 0, 1).peak).toBeLessThanOrEqual(1);
+  });
+
   test('halo strength rises smoothly from zero where the glow begins (no step at magnitude 4)', () => {
     expect(haloAlpha(4)).toBe(0);
     for (let m = 3; m <= 4; m += 0.01) expect(Math.abs(haloAlpha(m) - haloAlpha(m + 0.01))).toBeLessThan(0.0051);
