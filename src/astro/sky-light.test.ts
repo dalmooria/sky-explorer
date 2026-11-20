@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import horizons from '../../tests/fixtures/horizons.v1.json';
 import { bodyState } from './bodies';
-import { moonWash, nextDarkInstant, STAR_FULL_SUN_ALT_DEG, starVisibility } from './sky-light';
+import { darkestInstant, moonWash, nextDarkInstant, STAR_FADE_START_SUN_ALT_DEG, STAR_FULL_SUN_ALT_DEG, starVisibility } from './sky-light';
 import type { Place } from './types';
 
 const tromso: Place = { id: 'tromso', nameKo: '트롬쇠', latDeg: 69.65, lonDeg: 18.96, elevationM: 50, timeZone: 'Europe/Oslo' };
@@ -73,5 +73,37 @@ describe('nextDarkInstant', () => {
   });
   test('Tromso at midsummer has no dark within 24 hours', () => {
     expect(nextDarkInstant(tromso, new Date('2026-06-21T10:00:00Z'))).toBeNull();
+  });
+});
+
+describe('partly dark nights (Tromso)', () => {
+  const sunAlt = (d: Date) => bodyState('sun', tromso, d).horizontal.altDeg;
+
+  test('a dark interval shorter than the coarse scan step is still found (1933-09-06)', () => {
+    const from = new Date('1933-09-06T10:49:00Z');
+    const t = nextDarkInstant(tromso, from);
+    expect(t).not.toBeNull();
+    expect(t!.getTime() - from.getTime()).toBeLessThan(24 * 3_600_000);
+    expect(sunAlt(t!)).toBeLessThanOrEqual(STAR_FULL_SUN_ALT_DEG + 0.01);
+  });
+
+  test('darkestInstant finds the lowest Sun of the next 24 h (2026-04-20, about -8.6 deg)', () => {
+    const from = new Date('2026-04-20T10:00:00Z'); // 현지 정오
+    expect(nextDarkInstant(tromso, from)).toBeNull();
+    const d = darkestInstant(tromso, from);
+    expect(d.instant.getTime()).toBeGreaterThan(from.getTime());
+    expect(d.instant.getTime() - from.getTime()).toBeLessThanOrEqual(24 * 3_600_000);
+    expect(d.sunAltDeg).toBeCloseTo(sunAlt(d.instant), 6);
+    expect(d.sunAltDeg).toBeLessThan(-8.4);
+    expect(d.sunAltDeg).toBeGreaterThan(-8.8);
+    // 1분 앞뒤보다 낮다(가장 낮은 곳을 좁혔다).
+    expect(d.sunAltDeg).toBeLessThanOrEqual(sunAlt(new Date(d.instant.getTime() - 60_000)));
+    expect(d.sunAltDeg).toBeLessThanOrEqual(sunAlt(new Date(d.instant.getTime() + 60_000)));
+    expect(starVisibility(d.sunAltDeg)).toBeGreaterThan(0.5);
+  });
+
+  test('at midsummer the darkest Sun stays above the fade start', () => {
+    const d = darkestInstant(tromso, new Date('2026-06-21T10:00:00Z'));
+    expect(d.sunAltDeg).toBeGreaterThan(STAR_FADE_START_SUN_ALT_DEG);
   });
 });

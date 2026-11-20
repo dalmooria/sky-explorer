@@ -1,5 +1,5 @@
 import { bodyState } from '../astro/bodies';
-import { nextDarkInstant, starVisibility } from '../astro/sky-light';
+import { darkestInstant, nextDarkInstant, starVisibility } from '../astro/sky-light';
 import type { Place } from '../astro/types';
 import { PLACES } from '../data/places';
 import type { ConditionStore } from '../state/conditions';
@@ -229,6 +229,16 @@ export function createControls(deps: ControlsDeps): Controls {
   guidance.append(guidanceText, toNight);
   guidance.hidden = true;
   const polarCache = new Map<string, boolean>();
+  /**
+   * "밤으로 가기"가 갈 곳: 24시간 안에 별이 다 보이는 첫 순간, 없으면 해가 가장 낮은 순간(별이 조금이라도 보일 때).
+   * 둘 다 없으면(해가 −2° 아래로 한 번도 내려가지 않으면) null: 밤이 오지 않는 계절.
+   */
+  const nightTarget = (p: Place, t: Date): Date | null => {
+    const dark = nextDarkInstant(p, t);
+    if (dark) return dark;
+    const darkest = darkestInstant(p, t);
+    return starVisibility(darkest.sunAltDeg) > 0 ? darkest.instant : null;
+  };
   const showDayGuidance = (polar: boolean) => {
     const text = polar ? POLAR_DAY_GUIDANCE : DAY_GUIDANCE;
     if (guidanceText.textContent !== text) guidanceText.textContent = text; // 같은 글을 다시 쓰면 읽어 주는 장치가 또 읽는다.
@@ -236,7 +246,7 @@ export function createControls(deps: ControlsDeps): Controls {
   };
   toNight.addEventListener('click', () => {
     const c = store.get();
-    const dark = nextDarkInstant(c.place, c.instant);
+    const dark = nightTarget(c.place, c.instant);
     if (!dark) {
       polarCache.set(polarKey(c.place, c.instant), true);
       showDayGuidance(true);
@@ -285,7 +295,7 @@ export function createControls(deps: ControlsDeps): Controls {
       const key = polarKey(c.place, c.instant);
       let polar = polarCache.get(key);
       if (polar === undefined) {
-        polar = nextDarkInstant(c.place, c.instant) === null;
+        polar = nightTarget(c.place, c.instant) === null;
         polarCache.set(key, polar);
         if (polarCache.size > 200) polarCache.clear();
       }

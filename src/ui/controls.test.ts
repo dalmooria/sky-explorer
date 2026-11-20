@@ -242,6 +242,32 @@ describe('daytime guidance', () => {
     expect(byText('밤으로 가기').hidden).toBe(true);
   });
 
+  test('a partly dark night (Tromso 2026-04-20, Sun down to about -8.6 deg) offers the darkest instant', () => {
+    setup({ place: tromso, instant: new Date('2026-04-20T10:00:00Z') }); // 현지 정오
+    const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
+    expect(guidance.hidden).toBe(false);
+    expect(guidance.textContent).toContain(DAY_GUIDANCE);
+    expect(guidance.textContent).not.toContain(POLAR_DAY_GUIDANCE);
+    const toNight = byText('밤으로 가기');
+    expect(toNight.hidden).toBe(false);
+    click(toNight);
+    const c = store.get();
+    expect(c.instant.getTime()).toBeGreaterThan(new Date('2026-04-20T10:00:00Z').getTime());
+    const v = starVisibility(bodyState('sun', c.place, c.instant).horizontal.altDeg);
+    expect(v).toBeGreaterThan(0.5);
+    expect(v).toBeLessThan(1);
+    expect(scene.setAdaptation).toHaveBeenCalledWith(0);
+    expect(guidance.hidden).toBe(true);
+  });
+
+  test('a dark interval shorter than ten minutes is reached by "밤으로 가기" (Tromso 1933-09-06)', () => {
+    setup({ place: tromso, instant: new Date('1933-09-06T10:49:00Z') });
+    expect(byText('밤으로 가기').hidden).toBe(false);
+    click(byText('밤으로 가기'));
+    const c = store.get();
+    expect(starVisibility(bodyState('sun', c.place, c.instant).horizontal.altDeg)).toBe(1);
+  });
+
   test('stays outside every fading (.idle-fade) container so it is never dimmed', () => {
     setup({ place: PLACES[0], instant: new Date('2026-11-20T03:00:00Z') });
     const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
