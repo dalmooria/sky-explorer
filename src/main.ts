@@ -8,7 +8,7 @@ import { createControls } from './ui/controls';
 import './ui/controls.css';
 import { createDebugOverlay } from './ui/debug-overlay';
 import { startIdleFade } from './ui/idle-fade';
-import { loadWithRetry, showMessage } from './ui/load-error';
+import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 
 declare global {
   interface Window {
@@ -112,4 +112,4 @@ async function start(): Promise<void> {
   }
 }
 
-void start();
+void runStartup(document.body, start);

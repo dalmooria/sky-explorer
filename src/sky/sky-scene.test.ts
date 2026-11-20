@@ -2,6 +2,7 @@
 import type * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SkyData, Star } from '../data/load';
+import { starHorizontal } from '../astro/stars';
 import { PLACES } from '../data/places';
 import { SkyScene } from './sky-scene';
 
@@ -363,5 +364,121 @@ describe('quality reaches the star material', () => {
     canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(glowScaleOf(scene)).toBe(0.5);
+  });
+});
+
+describe('Milky Way retry', () => {
+  /** 실패 n 번 뒤에 성공하는 그림 불러오기와, 손으로 돌리는 타이머. */
+  function setupRetry(failures: number) {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const timers = new Map<number, { cb: () => void; ms: number }>();
+    let nextId = 1;
+    let calls = 0;
+    scene.dispose();
+    scene = new SkyScene(canvas, data, {
+      ...deps(),
+      loadImage: () => (++calls <= failures ? Promise.reject(new Error('404')) : Promise.resolve(fakeImage)),
+      setTimer: (cb: () => void, ms: number) => {
+        timers.set(nextId, { cb, ms });
+        return nextId++;
+      },
+      clearTimer: (id: number) => {
+        timers.delete(id);
+      },
+    });
+    scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
+    scene.setAdaptation(1);
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const fire = () => {
+      const [[id, t]] = [...timers];
+      timers.delete(id);
+      t.cb();
+      return t.ms;
+    };
+    return { warn, timers, settle, fire, calls: () => calls };
+  }
+
+  test('retries with backoff and shows the Milky Way once the picture arrives', async () => {
+    const r = setupRetry(2);
+    await r.settle();
+    expect(scene.ambience().milkyWayVisible).toBe(false);
+    expect(r.timers.size).toBe(1);
+    expect(r.fire()).toBe(2000);
+    await r.settle();
+    expect(scene.ambience().milkyWayVisible).toBe(false);
+    expect(r.fire()).toBe(8000);
+    await r.settle();
+    scene.setAdaptation(1);
+    expect(scene.ambience().milkyWayVisible).toBe(true);
+    expect(r.timers.size).toBe(0);
+    expect(r.calls()).toBe(3);
+    r.warn.mockRestore();
+  });
+
+  test('stops retrying on a timer after 2 s, 8 s and 30 s', async () => {
+    const r = setupRetry(Infinity);
+    await r.settle();
+    const delays: number[] = [];
+    while (r.timers.size) {
+      delays.push(r.fire());
+      await r.settle();
+    }
+    expect(delays).toEqual([2000, 8000, 30_000]);
+    expect(r.calls()).toBe(4);
+    r.warn.mockRestore();
+  });
+
+  test('retries when the page becomes visible or the context is restored while the picture is missing', async () => {
+    const r = setupRetry(Infinity);
+    await r.settle();
+    while (r.timers.size) {
+      r.fire();
+      await r.settle();
+    }
+    const before = r.calls();
+    document.dispatchEvent(new Event('visibilitychange'));
+    await r.settle();
+    expect(r.calls()).toBe(before + 1);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    await r.settle();
+    expect(r.calls()).toBe(before + 2);
+    r.warn.mockRestore();
+  });
+
+  test('dispose cancels a pending retry', async () => {
+    const r = setupRetry(1);
+    await r.settle();
+    expect(r.timers.size).toBe(1);
+    scene.dispose();
+    expect(r.timers.size).toBe(0);
+    r.warn.mockRestore();
+  });
+});
+
+describe('constellation names follow the star gain', () => {
+  const orion = { raHours: 5.6, decDeg: -1.9, pmRaMasYr: 0, pmDecMasYr: 0 };
+  const nameEl = () => [...document.querySelectorAll<HTMLElement>('.sky-labels > div')].find((el) => el.textContent === '오리온자리')!;
+  function lookAtOrion(when: Date) {
+    const h = starHorizontal(orion, PLACES[0], when);
+    expect(h.altDeg).toBeGreaterThan(10); // 이름이 지평선 위에 있어야 시험이 뜻이 있다
+    scene.update(PLACES[0], when);
+    scene.resize(800, 400, 1);
+    scene.setOptions({ lines: true, names: true });
+    scene.setView({ azDeg: h.azDeg, altDeg: h.altDeg, fovDeg: 70 });
+    flushFrame();
+  }
+
+  test('hidden in full daylight while the cardinal letters stay', () => {
+    lookAtOrion(new Date('2026-04-20T03:00:00Z')); // 서울 정오, 오리온은 낮하늘 위
+    expect(nameEl().style.display).toBe('none');
+    const shown = [...document.querySelectorAll<HTMLElement>('.sky-labels > div')].filter((el) => el.style.display !== 'none');
+    expect(shown.some((el) => ['북', '동', '남', '서'].includes(el.textContent!))).toBe(true);
+  });
+
+  test('shown at night with full opacity', () => {
+    lookAtOrion(new Date('2026-01-20T13:00:00Z')); // 서울 22:00
+    expect(nameEl().style.display).toBe('block');
+    expect(Number(nameEl().style.opacity || '1')).toBe(1);
   });
 });

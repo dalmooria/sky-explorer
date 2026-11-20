@@ -31,6 +31,9 @@ export interface SkySceneDeps {
   loadImage?: (url: string) => Promise<TexImageSource>;
   /** 별똥별의 난수. 테스트에서 결정적으로 만든다. */
   random?: () => number;
+  /** 은하수 그림을 다시 받기까지 기다리는 타이머. 테스트에서 손으로 돌린다. */
+  setTimer?: (cb: () => void, ms: number) => number;
+  clearTimer?: (id: number) => void;
   /** `prefers-reduced-motion` 확인용. null 이면 움직임 줄이기 설정이 없는 것으로 본다. */
   matchMedia?: ((query: string) => MediaQueryList) | null;
   /** 품질 단계(`?quality=low`). 기본 high. */
@@ -43,6 +46,8 @@ export const ADAPTATION_MS = 6000;
 const MAX_FRAME_STEP_MS = 250;
 const MILKY_WAY_URL = `${import.meta.env.BASE_URL}data/milky-way.jpg`;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+/** 은하수 그림을 받지 못하면 이만큼 기다렸다 다시 받는다. 다 쓰면 멈추고, 화면이 다시 보이거나 컨텍스트가 되살아날 때만 다시 받는다. */
+export const MILKY_WAY_RETRY_DELAYS_MS = [2000, 8000, 30_000] as const;
 
 /** 별과 선의 반지름. 해·달·행성은 이보다 조금 안쪽. 카메라의 far 는 이보다 크다. */
 const SKY_RADIUS = 1000;
@@ -127,6 +132,12 @@ export class SkyScene {
   /** 내려받은 은하수 그림. 컨텍스트가 되살아나면 이것으로 텍스처를 다시 만든다. */
   private milkyWayImage: TexImageSource | null = null;
   private milkyWayTextureVersion = 0;
+  private readonly loadImage: (url: string) => Promise<TexImageSource>;
+  private readonly setTimer: (cb: () => void, ms: number) => number;
+  private readonly clearTimer: (id: number) => void;
+  private milkyWayLoading = false;
+  private milkyWayRetries = 0;
+  private milkyWayRetryTimer: number | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -140,6 +151,9 @@ export class SkyScene {
     this.cancelFrame = deps.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
     this.random = deps.random ?? Math.random;
     this.quality = deps.quality ?? 'high';
+    this.loadImage = deps.loadImage ?? defaultLoadImage;
+    this.setTimer = deps.setTimer ?? ((cb, ms) => window.setTimeout(cb, ms));
+    this.clearTimer = deps.clearTimer ?? ((id) => window.clearTimeout(id));
     const matchMedia = deps.matchMedia === undefined ? defaultMatchMedia() : deps.matchMedia;
     this.reducedMotionQuery = matchMedia ? matchMedia(REDUCED_MOTION) : null;
     this.reducedMotion = this.reducedMotionQuery?.matches ?? false;
@@ -164,7 +178,7 @@ export class SkyScene {
     canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
     document.addEventListener('visibilitychange', this.onVisibilityChange, false);
     this.reducedMotionQuery?.addEventListener?.('change', this.onReducedMotionChange);
-    this.loadMilkyWay(deps.loadImage ?? defaultLoadImage);
+    this.loadMilkyWay();
     this.scheduleFrame();
   }
 
@@ -246,6 +260,7 @@ export class SkyScene {
     if (this.disposed) return;
     this.disposed = true;
     this.stopLoop();
+    this.cancelMilkyWayRetry();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost, false);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false);
     document.removeEventListener('visibilitychange', this.onVisibilityChange, false);
@@ -281,24 +296,46 @@ export class SkyScene {
     this.applyConditions();
   }
 
-  private loadMilkyWay(load: (url: string) => Promise<TexImageSource>): void {
+  /** 은하수 그림을 받는다. 이미 있거나 받는 중이면 아무것도 하지 않는다. 실패하면 은하수 없이 그리고 조금 뒤 다시 받는다. */
+  private loadMilkyWay(): void {
+    if (this.disposed || this.milkyWayImage || this.milkyWayLoading) return;
+    this.cancelMilkyWayRetry();
+    this.milkyWayLoading = true;
     let pending: Promise<TexImageSource>;
     try {
-      pending = load(MILKY_WAY_URL);
+      pending = this.loadImage(MILKY_WAY_URL);
     } catch (err) {
       pending = Promise.reject(err);
     }
     pending.then(
       (image) => {
+        this.milkyWayLoading = false;
         if (this.disposed) return;
         this.milkyWayImage = image;
         this.uploadMilkyWay();
       },
       (err: unknown) => {
+        this.milkyWayLoading = false;
+        if (this.disposed) return;
         // 은하수 없이도 하늘은 그린다.
-        if (!this.disposed) console.warn('은하수 그림을 불러오지 못했어요.', err);
+        console.warn('은하수 그림을 불러오지 못했어요.', err);
+        this.scheduleMilkyWayRetry();
       },
     );
+  }
+
+  private scheduleMilkyWayRetry(): void {
+    if (this.milkyWayRetryTimer !== null || this.milkyWayRetries >= MILKY_WAY_RETRY_DELAYS_MS.length) return;
+    const delay = MILKY_WAY_RETRY_DELAYS_MS[this.milkyWayRetries++];
+    this.milkyWayRetryTimer = this.setTimer(() => {
+      this.milkyWayRetryTimer = null;
+      this.loadMilkyWay();
+    }, delay);
+  }
+
+  private cancelMilkyWayRetry(): void {
+    if (this.milkyWayRetryTimer !== null) this.clearTimer(this.milkyWayRetryTimer);
+    this.milkyWayRetryTimer = null;
   }
 
   /** 지금 층에 은하수 그림을 텍스처로 올린다. 층을 새로 만들 때마다(컨텍스트 복구 포함) 다시 부른다. */
@@ -349,6 +386,7 @@ export class SkyScene {
     this.layers.lines.setYears(years);
     this.layers.lines.setGain(gain);
     this.layers.bodies.setGain(gain);
+    this.labels.setNameGain(gain);
     this.applyLook();
 
     this.labels.setConstellationDirections(this.anchors.map((a) => anchorDirection(a, years, m)));
@@ -436,6 +474,7 @@ export class SkyScene {
     this.labelsDirty = true;
     this.renderNow();
     this.scheduleFrame();
+    this.loadMilkyWay();
   };
 
   private readonly onReducedMotionChange = (event: MediaQueryListEvent): void => {
@@ -450,6 +489,7 @@ export class SkyScene {
     this.lastFrameTime = null;
     this.renderNow();
     this.scheduleFrame();
+    this.loadMilkyWay();
   };
 }
 

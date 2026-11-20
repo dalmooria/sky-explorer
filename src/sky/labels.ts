@@ -32,6 +32,8 @@ export interface SkyLabels {
   /** 별자리 이름의 장면 방향(단위 벡터), 생성할 때 준 이름 순서대로. */
   setConstellationDirections(dirs: THREE.Vector3[]): void;
   setShowNames(show: boolean): void;
+  /** 별자리 이름의 세기 0~1(별자리 선과 같은 값). 0이면 이름을 숨긴다. 방위 글자는 늘 보인다. */
+  setNameGain(gain: number): void;
   layout(camera: THREE.Camera, width: number, height: number): void;
   dispose(): void;
 }
@@ -70,6 +72,7 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
   });
 
   let showNames = false;
+  let nameGain = 1;
   const tmp = new THREE.Vector3();
 
   const place = (item: Item, camera: THREE.Camera, width: number, height: number, visible: boolean) => {
@@ -95,10 +98,15 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
     setShowNames(show) {
       showNames = show;
     },
+    setNameGain(gain) {
+      nameGain = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 0;
+      const opacity = nameGain >= 1 ? '' : nameGain.toFixed(3);
+      for (const item of names) item.el.style.opacity = opacity;
+    },
     layout(camera, width, height) {
       camera.updateMatrixWorld();
       for (const item of cardinals) place(item, camera, width, height, true);
-      for (const item of names) place(item, camera, width, height, showNames);
+      for (const item of names) place(item, camera, width, height, showNames && nameGain > 0);
     },
     dispose() {
       layer.remove();

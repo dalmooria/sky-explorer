@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { loadSkyData } from '../data/load';
-import { LOAD_ERROR_MESSAGE, loadWithRetry } from './load-error';
+import { LOAD_ERROR_MESSAGE, loadWithRetry, runStartup, START_ERROR_MESSAGE } from './load-error';
 
 const goodStars = {
   version: 1,
@@ -60,4 +60,22 @@ test('a second failure shows the message again', async () => {
   });
   expect(document.body.textContent).toContain(LOAD_ERROR_MESSAGE);
   expect(document.querySelectorAll('button')).toHaveLength(1);
+});
+
+test('a late startup failure is logged and shows the general message with a retry button', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const retry = vi.fn();
+  await runStartup(document.body, () => Promise.reject(new Error('boom')), retry);
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(START_ERROR_MESSAGE).toBe('문제가 생겼어. 다시 시도해 볼까?');
+  expect(document.body.textContent).toContain(START_ERROR_MESSAGE);
+  const button = document.querySelector<HTMLButtonElement>('button')!;
+  expect(button.textContent).toBe('다시 시도');
+  button.click();
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
+test('a successful startup shows nothing', async () => {
+  await runStartup(document.body, () => Promise.resolve(), vi.fn());
+  expect(document.body.children.length).toBe(0);
 });
