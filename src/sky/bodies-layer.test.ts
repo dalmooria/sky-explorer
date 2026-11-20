@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
-import { moonSunLocal } from './bodies-layer';
+import { createBodiesLayer, moonSunLocal } from './bodies-layer';
 
 const close = (v: THREE.Vector3) => [v.x, v.y, v.z].map((x) => Number(x.toFixed(9)) + 0);
 
@@ -26,4 +26,17 @@ test('half moon is lit on the side towards the sun', () => {
   const scene = new THREE.Vector3(local.x, local.y, 0).applyQuaternion(q);
   expect(scene.x).toBeCloseTo(1, 9);
   expect(local.z).toBeCloseTo(0, 9);
+});
+
+test('the dark side of the moon follows the sky: opaque at night, see-through in daylight', () => {
+  const layer = createBodiesLayer(1000);
+  const moonMaterial = layer.object.children
+    .map((c) => (c as THREE.Mesh).material as THREE.ShaderMaterial)
+    .find((m) => m.uniforms?.uNight !== undefined)!;
+  expect(moonMaterial.uniforms.uNight.value).toBe(1);
+  layer.setGain(0);
+  expect(moonMaterial.uniforms.uNight.value).toBe(0);
+  layer.setGain(1);
+  expect(moonMaterial.uniforms.uNight.value).toBe(1);
+  layer.dispose();
 });

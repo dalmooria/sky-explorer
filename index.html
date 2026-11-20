@@ -15,6 +15,10 @@
       }
       #sky { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
       #sky:active { cursor: grabbing; }
+      /* 입력이 3.5초 없으면 body.quiet: 조작 도구(.idle-fade)를 흐리게. */
+      .idle-fade { transition: opacity 0.6s ease; }
+      body.quiet .idle-fade { opacity: 0.15; }
+      @media (prefers-reduced-motion: reduce) { .idle-fade { transition: none; } }
     </style>
   </head>
   <body>

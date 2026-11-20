@@ -1,13 +1,17 @@
 import * as THREE from 'three';
-import { starVisibility } from '../astro/sky-light';
+import { moonWash, starVisibility } from '../astro/sky-light';
 import { skyRotation, yearsSinceJ2000 } from '../astro/stars';
 import type { Place } from '../astro/types';
 import type { SkyData } from '../data/load';
+import { createSkyDome, skyLook, type SkyDome, type SkyLook } from './atmosphere';
 import { createBodiesLayer, type BodiesLayer } from './bodies-layer';
 import { createConstellationLines, type ConstellationLines } from './constellation-lines';
 import { createGround, type Ground } from './ground';
 import { createSkyLabels, type SkyLabels } from './labels';
+import { createMeteors, type Meteors } from './meteors';
+import { createMilkyWay, type MilkyWay } from './milky-way';
 import { orientCamera, rotationMatrix, type View } from './orientation';
+import { QUALITY_SETTINGS, type Quality } from './quality';
 import { createStarField, starVectors, type StarField } from './star-field';
 
 export type { View } from './orientation';
@@ -17,11 +21,30 @@ export interface SkyOptions {
   names: boolean;
 }
 
+export interface SkyEffects {
+  meteors: boolean;
+}
+
 export interface SkySceneDeps {
   createRenderer?: (canvas: HTMLCanvasElement) => THREE.WebGLRenderer;
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
+  /** 은하수 그림을 불러온다. 기본은 같은 출처의 `./data/milky-way.jpg`. */
+  loadImage?: (url: string) => Promise<TexImageSource>;
+  /** 별똥별의 난수. 테스트에서 결정적으로 만든다. */
+  random?: () => number;
+  /** `prefers-reduced-motion` 확인용. null 이면 움직임 줄이기 설정이 없는 것으로 본다. */
+  matchMedia?: ((query: string) => MediaQueryList) | null;
+  /** 품질 단계(`?quality=low`). 기본 high. */
+  quality?: Quality;
 }
+
+/** 어둠 적응이 0에서 1이 되는 시간. */
+export const ADAPTATION_MS = 6000;
+/** 프레임 사이 시간의 상한. 숨은 탭에서 돌아왔을 때 적응이 한 번에 뛰지 않게 한다. */
+const MAX_FRAME_STEP_MS = 250;
+const MILKY_WAY_URL = `${import.meta.env.BASE_URL}data/milky-way.jpg`;
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /** 별과 선의 반지름. 해·달·행성은 이보다 조금 안쪽. 카메라의 far 는 이보다 크다. */
 const SKY_RADIUS = 1000;
@@ -29,10 +52,13 @@ const ALIASED_POINT_SIZE_RANGE = 0x846d;
 const FPS_WINDOW = 60;
 
 interface Layers {
+  dome: SkyDome;
+  milkyWay: MilkyWay;
   stars: StarField;
   lines: ConstellationLines;
   bodies: BodiesLayer;
   ground: Ground;
+  meteors: Meteors;
 }
 
 interface Anchor {
@@ -44,9 +70,21 @@ function defaultRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   return new THREE.WebGLRenderer({ canvas, antialias: true });
 }
 
+function defaultLoadImage(url: string): Promise<TexImageSource> {
+  return new THREE.ImageLoader().loadAsync(url);
+}
+
+function defaultMatchMedia(): ((query: string) => MediaQueryList) | null {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? (query) => window.matchMedia(query)
+    : null;
+}
+
 /**
  * 계산된 하늘을 그린다. 별과 별자리 선은 J2000 좌표 그대로 skyGroup 에 넣고, skyGroup 의 행렬을
  * skyRotation 으로 둔다(세차·장동·지구 자전). 해·달·행성과 지면은 장면 좌표에 바로 놓는다.
+ * 은하수도 J2000 적도 좌표의 구라서 skyGroup 에 들어간다. 하늘 바탕과 별똥별은 장면 좌표에 있다.
+ * 하늘의 분위기(바탕색, 별·은하수의 세기)는 skyLook(해 고도, 달빛, 어둠 적응)이 정한다.
  */
 export class SkyScene {
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.1, SKY_RADIUS * 3);
@@ -60,6 +98,9 @@ export class SkyScene {
   private readonly anchors: Anchor[];
   private readonly requestFrame: (cb: FrameRequestCallback) => number;
   private readonly cancelFrame: (id: number) => void;
+  private readonly random: () => number;
+  private readonly quality: Quality;
+  private readonly reducedMotionQuery: MediaQueryList | null;
 
   private layers: Layers | null = null;
   private frameId: number | null = null;
@@ -76,6 +117,18 @@ export class SkyScene {
   private lastFrameTime: number | null = null;
   private frameTimes: number[] = [];
   private lastStats = { drawCalls: 0, triangles: 0 };
+  /** 어둠 적응 0~1. 처음 불러올 때 0에서 시작한다. */
+  private adaptation = 0;
+  private effects: SkyEffects = { meteors: true };
+  private reducedMotion = false;
+  private sunAltDeg = -90;
+  private moonWashLevel = 0;
+  private look: SkyLook = skyLook(-90, 0, 0);
+  /** 그리기 시계(초): 반짝임과 별똥별이 쓴다. */
+  private clockSec = 0;
+  /** 내려받은 은하수 그림. 컨텍스트가 되살아나면 이것으로 텍스처를 다시 만든다. */
+  private milkyWayImage: TexImageSource | null = null;
+  private milkyWayTextureVersion = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -87,6 +140,11 @@ export class SkyScene {
     this.renderer.setClearColor(0x000000, 1);
     this.requestFrame = deps.requestFrame ?? ((cb) => window.requestAnimationFrame(cb));
     this.cancelFrame = deps.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
+    this.random = deps.random ?? Math.random;
+    this.quality = deps.quality ?? 'high';
+    const matchMedia = deps.matchMedia === undefined ? defaultMatchMedia() : deps.matchMedia;
+    this.reducedMotionQuery = matchMedia ? matchMedia(REDUCED_MOTION) : null;
+    this.reducedMotion = this.reducedMotionQuery?.matches ?? false;
 
     this.skyGroup.matrixAutoUpdate = false;
     this.scene.add(this.skyGroup);
@@ -107,6 +165,8 @@ export class SkyScene {
     canvas.addEventListener('webglcontextlost', this.onContextLost, false);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
     document.addEventListener('visibilitychange', this.onVisibilityChange, false);
+    this.reducedMotionQuery?.addEventListener?.('change', this.onReducedMotionChange);
+    this.loadMilkyWay(deps.loadImage ?? defaultLoadImage);
     this.scheduleFrame();
   }
 
@@ -119,6 +179,37 @@ export class SkyScene {
     this.view = { ...view };
     orientCamera(this.camera, this.view);
     this.labelsDirty = true;
+  }
+
+  /** 어둠 적응을 정한다(0 = 방금 올려다봄, 1 = 적응 끝). 1보다 작으면 그리기 시계를 따라 6초 비율로 다시 1이 된다. */
+  setAdaptation(value: number): void {
+    this.adaptation = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+    this.applyLook();
+  }
+
+  /** 꾸밈 효과를 켜고 끈다. 별똥별을 끄면 날고 있던 것도 바로 사라진다. */
+  setEffects(effects: SkyEffects): void {
+    this.effects = { ...effects };
+    this.layers?.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
+  }
+
+  /** 지금의 분위기 상태(테스트와 `?debug=1` 용). */
+  ambience(): {
+    adaptation: number;
+    look: SkyLook;
+    twinkle: boolean;
+    meteorVisible: boolean;
+    milkyWayVisible: boolean;
+    milkyWayTextureVersion: number;
+  } {
+    return {
+      adaptation: this.adaptation,
+      look: this.look,
+      twinkle: !this.reducedMotion,
+      meteorVisible: this.layers?.meteors.object.visible ?? false,
+      milkyWayVisible: this.layers?.milkyWay.object.visible ?? false,
+      milkyWayTextureVersion: this.milkyWayTextureVersion,
+    };
   }
 
   setOptions(options: SkyOptions): void {
@@ -160,6 +251,7 @@ export class SkyScene {
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost, false);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false);
     document.removeEventListener('visibilitychange', this.onVisibilityChange, false);
+    this.reducedMotionQuery?.removeEventListener?.('change', this.onReducedMotionChange);
     this.labels.dispose();
     this.dropLayers(true);
     this.renderer.dispose();
@@ -170,19 +262,52 @@ export class SkyScene {
   private buildResources(): void {
     this.generation++;
     this.pointSizeLimit = this.readPointSizeLimit();
-    const stars = createStarField(this.data.stars, SKY_RADIUS);
+    const dome = createSkyDome(SKY_RADIUS * 2);
+    const milkyWay = createMilkyWay(SKY_RADIUS * 1.5);
+    const stars = createStarField(this.data.stars, SKY_RADIUS, { glowScale: QUALITY_SETTINGS[this.quality].glowScale });
     const lines = createConstellationLines(this.data, SKY_RADIUS);
     const bodies = createBodiesLayer(SKY_RADIUS);
     const ground = createGround();
+    const meteors = createMeteors(SKY_RADIUS * 0.9, this.random);
     for (const layer of [stars, bodies]) {
       layer.setPixelRatio(this.pixelRatio);
       layer.setPointSizeLimit(this.pointSizeLimit);
     }
     lines.object.visible = this.options.lines;
-    this.skyGroup.add(stars.object, lines.object);
-    this.scene.add(bodies.object, ground.object);
-    this.layers = { stars, lines, bodies, ground };
+    stars.setTwinkle(!this.reducedMotion);
+    stars.setTime(this.clockSec);
+    this.skyGroup.add(milkyWay.object, stars.object, lines.object);
+    this.scene.add(dome.object, bodies.object, ground.object, meteors.object);
+    this.layers = { dome, milkyWay, stars, lines, bodies, ground, meteors };
+    this.uploadMilkyWay();
     this.applyConditions();
+  }
+
+  private loadMilkyWay(load: (url: string) => Promise<TexImageSource>): void {
+    let pending: Promise<TexImageSource>;
+    try {
+      pending = load(MILKY_WAY_URL);
+    } catch (err) {
+      pending = Promise.reject(err);
+    }
+    pending.then(
+      (image) => {
+        if (this.disposed) return;
+        this.milkyWayImage = image;
+        this.uploadMilkyWay();
+      },
+      (err: unknown) => {
+        // 은하수 없이도 하늘은 그린다.
+        if (!this.disposed) console.warn('은하수 그림을 불러오지 못했어요.', err);
+      },
+    );
+  }
+
+  /** 지금 층에 은하수 그림을 텍스처로 올린다. 층을 새로 만들 때마다(컨텍스트 복구 포함) 다시 부른다. */
+  private uploadMilkyWay(): void {
+    if (!this.layers || !this.milkyWayImage) return;
+    this.layers.milkyWay.setImage(this.milkyWayImage);
+    this.milkyWayTextureVersion++;
   }
 
   /**
@@ -192,10 +317,10 @@ export class SkyScene {
    */
   private dropLayers(disposeGpu: boolean): void {
     if (!this.layers) return;
-    const { stars, lines, bodies, ground } = this.layers;
-    this.skyGroup.remove(stars.object, lines.object);
-    this.scene.remove(bodies.object, ground.object);
-    if (disposeGpu) for (const layer of [stars, lines, bodies, ground]) layer.dispose();
+    const { dome, milkyWay, stars, lines, bodies, ground, meteors } = this.layers;
+    this.skyGroup.remove(milkyWay.object, stars.object, lines.object);
+    this.scene.remove(dome.object, bodies.object, ground.object, meteors.object);
+    if (disposeGpu) for (const layer of [dome, milkyWay, stars, lines, bodies, ground, meteors]) layer.dispose();
     this.layers = null;
   }
 
@@ -217,16 +342,32 @@ export class SkyScene {
     const m = rotationMatrix(skyRotation(place, when), this.skyGroup.matrix);
     this.skyGroup.matrixWorldNeedsUpdate = true;
 
-    const { sun } = this.layers.bodies.update(place, when);
-    const gain = starVisibility(sun.horizontal.altDeg);
+    const { sun, moon } = this.layers.bodies.update(place, when);
+    this.sunAltDeg = sun.horizontal.altDeg;
+    this.moonWashLevel = moonWash(moon.horizontal.altDeg, moon.illuminatedFraction);
+    // 선과 행성은 해의 고도만 따른다(눈의 적응·달빛과 무관한 안내와 밝은 천체).
+    const gain = starVisibility(this.sunAltDeg);
     this.layers.stars.setYears(years);
-    this.layers.stars.setGain(gain);
     this.layers.lines.setYears(years);
     this.layers.lines.setGain(gain);
     this.layers.bodies.setGain(gain);
+    this.applyLook();
 
     this.labels.setConstellationDirections(this.anchors.map((a) => anchorDirection(a, years, m)));
     this.labelsDirty = true;
+  }
+
+  /** skyLook 을 다시 계산해 바탕·별·은하수에 준다. 적응이 바뀌므로 프레임마다 부른다. */
+  private applyLook(): void {
+    this.look = skyLook(this.sunAltDeg, this.moonWashLevel, this.adaptation);
+    if (!this.layers || !this.conditions) return;
+    this.layers.dome.setLook(this.look);
+    this.layers.stars.setGain(this.look.starGain);
+    this.layers.milkyWay.setGain(this.look.milkyWayGain);
+  }
+
+  private meteorsEnabled(): boolean {
+    return this.effects.meteors && !this.reducedMotion;
   }
 
   // --- 그리기 ---
@@ -245,14 +386,27 @@ export class SkyScene {
   private readonly onFrame = (time: number): void => {
     this.frameId = null;
     if (this.disposed || this.contextLost) return;
+    let stepMs = 0;
     if (this.lastFrameTime !== null) {
       this.frameTimes.push(time - this.lastFrameTime);
       if (this.frameTimes.length > FPS_WINDOW) this.frameTimes.shift();
+      stepMs = Math.min(MAX_FRAME_STEP_MS, Math.max(0, time - this.lastFrameTime));
     }
     this.lastFrameTime = time;
+    this.advanceAmbience(time, stepMs);
     this.renderNow();
     this.scheduleFrame();
   };
+
+  /** 그리기 시계를 따라 어둠 적응, 반짝임, 별똥별을 진행한다. resize 등에서 부르는 renderNow 는 시계를 움직이지 않는다. */
+  private advanceAmbience(timeMs: number, stepMs: number): void {
+    this.clockSec = timeMs / 1000;
+    if (this.adaptation < 1) this.adaptation = Math.min(1, this.adaptation + stepMs / ADAPTATION_MS);
+    this.applyLook();
+    if (!this.layers) return;
+    this.layers.stars.setTime(this.clockSec);
+    this.layers.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
+  }
 
   private scheduleFrame(): void {
     if (this.frameId === null && !this.disposed && !this.contextLost) {
@@ -284,6 +438,12 @@ export class SkyScene {
     this.labelsDirty = true;
     this.renderNow();
     this.scheduleFrame();
+  };
+
+  private readonly onReducedMotionChange = (event: MediaQueryListEvent): void => {
+    this.reducedMotion = event.matches;
+    this.layers?.stars.setTwinkle(!this.reducedMotion);
+    this.layers?.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
   };
 
   private readonly onVisibilityChange = (): void => {

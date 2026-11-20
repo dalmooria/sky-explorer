@@ -1,8 +1,10 @@
 import { loadSkyData } from './data/load';
 import { PLACES } from './data/places';
+import { QUALITY_SETTINGS, qualityFromSearch } from './sky/quality';
 import { SkyScene, type View } from './sky/sky-scene';
 import { instantToLocal, localToInstant } from './time/zoned';
 import { createDebugOverlay } from './ui/debug-overlay';
+import { startIdleFade } from './ui/idle-fade';
 import { loadWithRetry, showMessage } from './ui/load-error';
 
 declare global {
@@ -12,19 +14,21 @@ declare global {
   }
 }
 
-const MAX_PIXEL_RATIO = 2;
 const MIN_ALT_DEG = -10;
 const MAX_ALT_DEG = 90;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#sky')!;
 const debug = new URLSearchParams(window.location.search).get('debug') === '1';
+// `?quality=low`: 빛무리 반지름 절반, 픽셀 비율 상한 1.5. 별의 개수는 같다.
+const quality = qualityFromSearch(window.location.search);
+const maxPixelRatio = QUALITY_SETTINGS[quality].maxPixelRatio;
 
 async function start(): Promise<void> {
   const data = await loadWithRetry(document.body, () => loadSkyData());
 
   let scene: SkyScene;
   try {
-    scene = new SkyScene(canvas, data);
+    scene = new SkyScene(canvas, data, { quality });
   } catch (err) {
     console.error(err);
     showMessage(document.body, '이 기기에서는 밤하늘을 그릴 수 없어. 다른 브라우저로 열어 볼까?');
@@ -41,7 +45,7 @@ async function start(): Promise<void> {
   scene.setView(view);
 
   const resize = () => {
-    scene.resize(window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+    scene.resize(window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, maxPixelRatio));
   };
   resize();
   window.addEventListener('resize', resize);
@@ -82,6 +86,9 @@ async function start(): Promise<void> {
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
+
+  // 한동안 입력이 없으면 조작 도구를 흐리게(작업 9의 도구가 `.idle-fade` 를 단다).
+  startIdleFade(document.body);
 
   if (debug) {
     createDebugOverlay(document.body, canvas, scene);

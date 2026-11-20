@@ -69,6 +69,7 @@ void main() {
 /** 달: 원판의 각 점을 공의 표면으로 보고, 해 쪽을 향한 반구만 밝게 칠한다. */
 const MOON_FRAGMENT = /* glsl */ `
 uniform vec3 uSunLocal;
+uniform float uNight; // 0 = 낮(어두운 쪽이 하늘색에 묻힌다), 1 = 밤(어두운 쪽이 뒤의 별을 가린다)
 varying vec2 vUv;
 varying float vUp;
 void main() {
@@ -79,7 +80,8 @@ void main() {
   vec3 n = vec3(p, sqrt(1.0 - r2));
   float lit = smoothstep(-0.04, 0.04, dot(n, uSunLocal));
   vec3 colour = mix(vec3(0.05, 0.05, 0.07), vec3(0.96, 0.94, 0.88), lit);
-  gl_FragColor = vec4(colour, 1.0 - smoothstep(0.92, 1.0, sqrt(r2)));
+  float edge = 1.0 - smoothstep(0.92, 1.0, sqrt(r2));
+  gl_FragColor = vec4(colour, edge * max(lit, uNight));
 }
 `;
 
@@ -150,7 +152,7 @@ export function createBodiesLayer(radius: number): BodiesLayer {
   // 달과 해: 보는 사람을 향한 사각형 하나씩
   const quad = new THREE.PlaneGeometry(1, 1);
   const moonMaterial = new THREE.ShaderMaterial({
-    uniforms: { uSunLocal: { value: new THREE.Vector3(0, 0, 1) } },
+    uniforms: { uSunLocal: { value: new THREE.Vector3(0, 0, 1) }, uNight: { value: 1 } },
     vertexShader: DISC_VERTEX,
     fragmentShader: MOON_FRAGMENT,
     transparent: true,
@@ -198,7 +200,11 @@ export function createBodiesLayer(radius: number): BodiesLayer {
       moonMaterial.uniforms.uSunLocal.value.copy(moonSunLocal(moon.quaternion, sunDir, moonState.illuminatedFraction));
       return { sun: sunState, moon: moonState };
     },
-    setGain: (gain) => (planetMaterial.uniforms.uGain.value = gain),
+    setGain: (gain) => {
+      planetMaterial.uniforms.uGain.value = gain;
+      // 바탕 하늘이 밝을 때 달의 어두운 쪽이 검은 원으로 보이지 않게 한다.
+      moonMaterial.uniforms.uNight.value = gain;
+    },
     setPixelRatio: (ratio) => (planetMaterial.uniforms.uPixelRatio.value = ratio),
     setPointSizeLimit: (px) => (planetMaterial.uniforms.uMaxPointSize.value = Math.max(1, px)),
     dispose: () => {

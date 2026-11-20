@@ -40,6 +40,19 @@ function fakeRenderer() {
 }
 
 let frames: FrameRequestCallback[] = [];
+const fakeImage = { width: 2, height: 1 } as unknown as TexImageSource;
+const deps = () => ({
+  createRenderer: () => renderer as unknown as THREE.WebGLRenderer,
+  requestFrame: (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  },
+  cancelFrame: () => {
+    frames = [];
+  },
+  loadImage: () => Promise.resolve(fakeImage),
+  matchMedia: null,
+});
 let renderer: ReturnType<typeof fakeRenderer>;
 let canvas: HTMLCanvasElement;
 let scene: SkyScene;
@@ -55,16 +68,7 @@ beforeEach(() => {
   renderer = fakeRenderer();
   canvas = document.createElement('canvas');
   document.body.appendChild(canvas);
-  scene = new SkyScene(canvas, data, {
-    createRenderer: () => renderer as unknown as THREE.WebGLRenderer,
-    requestFrame: (cb) => {
-      frames.push(cb);
-      return frames.length;
-    },
-    cancelFrame: () => {
-      frames = [];
-    },
-  });
+  scene = new SkyScene(canvas, data, deps());
   scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
 });
 
@@ -171,5 +175,130 @@ describe('dispose', () => {
     expect(renderer.render.mock.calls.length).toBe(before);
     expect(document.querySelector('.sky-labels')).toBeNull();
     expect(renderer.dispose).toHaveBeenCalled();
+  });
+});
+
+/** 0 ms 부터 step ms 마다 프레임을 돌린다. */
+function runFrames(fromMs: number, toMs: number, stepMs = 100) {
+  for (let t = fromMs; t <= toMs; t += stepMs) flushFrame(t);
+}
+
+// 서울 2026-11-20 12:00Z = 현지 21:00, 해는 지평선 아래 깊이 있다.
+describe('dark adaptation (Task 8 Step 6)', () => {
+  test('starts at 0 on first load and reaches 1 over 6 seconds of frames', () => {
+    expect(scene.ambience().adaptation).toBe(0);
+    expect(scene.ambience().look.milkyWayGain).toBe(0);
+    runFrames(0, 3000);
+    expect(scene.ambience().adaptation).toBeCloseTo(0.5, 2);
+    runFrames(3100, 6000);
+    expect(scene.ambience().adaptation).toBe(1);
+    expect(scene.ambience().look.milkyWayGain).toBeGreaterThan(0);
+  });
+
+  test('a long gap between frames (hidden tab) does not jump the adaptation', () => {
+    flushFrame(0);
+    flushFrame(60_000);
+    expect(scene.ambience().adaptation).toBeLessThan(0.1);
+  });
+
+  test('setAdaptation sets the value; 0 restarts the 6-second adaptation', () => {
+    scene.setAdaptation(1);
+    expect(scene.ambience().adaptation).toBe(1);
+    scene.setAdaptation(0);
+    runFrames(0, 1200);
+    expect(scene.ambience().adaptation).toBeCloseTo(0.2, 2);
+    scene.setAdaptation(7);
+    expect(scene.ambience().adaptation).toBe(1);
+  });
+
+  test('daylight: no stars whatever the adaptation', () => {
+    scene.setAdaptation(1);
+    scene.update(PLACES[0], new Date('2026-11-20T03:00:00Z')); // 서울 정오
+    expect(scene.ambience().look.starGain).toBe(0);
+  });
+
+  test('the adaptation survives a context restore', () => {
+    scene.setAdaptation(0.7);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(scene.ambience().adaptation).toBeCloseTo(0.7, 10);
+  });
+});
+
+describe('Milky Way picture', () => {
+  test('is shown once the picture has loaded and the eyes have adapted', async () => {
+    await Promise.resolve();
+    scene.setAdaptation(1);
+    expect(scene.ambience().milkyWayVisible).toBe(true);
+  });
+
+  test('is uploaded again after a context restore', async () => {
+    await Promise.resolve();
+    scene.setAdaptation(1);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(scene.ambience().milkyWayVisible).toBe(true);
+    expect(scene.ambience().milkyWayTextureVersion).toBeGreaterThan(0);
+  });
+
+  test('a failed download leaves the sky drawing without it, without throwing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), loadImage: () => Promise.reject(new Error('404')) });
+    scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
+    await new Promise((r) => setTimeout(r, 0));
+    scene.setAdaptation(1);
+    expect(scene.ambience().milkyWayVisible).toBe(false);
+    const before = renderer.render.mock.calls.length;
+    flushFrame(0);
+    expect(renderer.render.mock.calls.length).toBe(before + 1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  test('a picture arriving after dispose is ignored', async () => {
+    let resolve!: (img: TexImageSource) => void;
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), loadImage: () => new Promise((r) => (resolve = r)) });
+    scene.dispose();
+    resolve(fakeImage);
+    await Promise.resolve();
+    expect(scene.ambience().milkyWayVisible).toBe(false);
+  });
+});
+
+describe('effects', () => {
+  const always = () => 0.5; // 첫 별똥별 ≈ 27.7초
+
+  test('meteors appear with the injected random source and can be switched off', () => {
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), random: always });
+    scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
+    runFrames(0, 27_900);
+    expect(scene.ambience().meteorVisible).toBe(true);
+    scene.setEffects({ meteors: false });
+    expect(scene.ambience().meteorVisible).toBe(false);
+    runFrames(28_000, 200_000, 250);
+    expect(scene.ambience().meteorVisible).toBe(false);
+  });
+
+  test('prefers-reduced-motion turns off meteors and twinkle', () => {
+    scene.dispose();
+    const mql = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    scene = new SkyScene(canvas, data, {
+      ...deps(),
+      random: always,
+      matchMedia: () => mql as unknown as MediaQueryList,
+    });
+    scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
+    expect(scene.ambience().twinkle).toBe(false);
+    runFrames(0, 200_000, 250);
+    expect(scene.ambience().meteorVisible).toBe(false);
+    scene.dispose();
+    expect(mql.removeEventListener).toHaveBeenCalled();
+  });
+
+  test('twinkle is on by default', () => {
+    expect(scene.ambience().twinkle).toBe(true);
   });
 });

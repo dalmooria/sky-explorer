@@ -4,7 +4,17 @@ import { skyRotation, starAtEpoch, starHorizontal, yearsSinceJ2000 } from '../as
 import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
 import { horizontalToScene, rotationMatrix } from './orientation';
-import { buildStarAttributes, directionAt } from './star-field';
+import { QUALITY_SETTINGS } from './quality';
+import {
+  buildStarAttributes,
+  createStarField,
+  directionAt,
+  glowRadiusCss,
+  haloAlpha,
+  peakAlpha,
+  TWINKLE_MAX_MAG,
+  twinkleAmplitude,
+} from './star-field';
 import raw from '../../public/data/stars.v1.json';
 
 const DEG = Math.PI / 180;
@@ -120,5 +130,49 @@ describe('docs/verification/stars-vs-stellarium.md table (Seoul 2026-11-20 21:00
     const h = starHorizontal(s, seoul, new Date('2026-11-20T12:00:00Z'));
     expect(h.azDeg).toBeCloseTo(az, 2);
     expect(h.altDeg).toBeCloseTo(alt, 2);
+  });
+});
+
+describe('glow and twinkle (Task 8)', () => {
+  test('glow radius grows with brightness and is zero for faint stars', () => {
+    const mags = [-1.5, -0.5, 0, 1, 2, 3, 3.4, 4, 5, 6.5];
+    const radii = mags.map((m) => glowRadiusCss(m, 1));
+    for (let i = 1; i < radii.length; i++) expect(radii[i]).toBeLessThanOrEqual(radii[i - 1]);
+    expect(radii[0]).toBeGreaterThan(radii[3]);
+    expect(glowRadiusCss(5, 1)).toBe(0);
+  });
+
+  test('star brightness stays monotonic and continuous where the glow begins', () => {
+    expect(haloAlpha(4)).toBe(0);
+    expect(Math.abs(peakAlpha(3.99) - peakAlpha(4.01))).toBeLessThan(0.02);
+    for (let m = -1.5; m < 6.5; m += 0.05) expect(peakAlpha(m)).toBeGreaterThan(peakAlpha(m + 0.05));
+  });
+
+  test('low quality halves the glow radius', () => {
+    for (const m of [-1.5, 0, 2, 3.3]) {
+      expect(glowRadiusCss(m, QUALITY_SETTINGS.low.glowScale)).toBeCloseTo(glowRadiusCss(m, QUALITY_SETTINGS.high.glowScale) / 2, 10);
+    }
+  });
+
+  test('only stars brighter than magnitude 3.4 twinkle', () => {
+    expect(TWINKLE_MAX_MAG).toBe(3.4);
+    expect(twinkleAmplitude(3.39, 0.5)).toBeGreaterThan(0);
+    expect(twinkleAmplitude(3.4, 0.5)).toBe(0);
+    expect(twinkleAmplitude(6, 0)).toBe(0);
+  });
+
+  test('twinkle grows toward the horizon', () => {
+    const sinAlts = [1, 0.8, 0.5, 0.2, 0];
+    const amps = sinAlts.map((s) => twinkleAmplitude(1, s));
+    for (let i = 1; i < amps.length; i++) expect(amps[i]).toBeGreaterThan(amps[i - 1]);
+  });
+
+  test('both qualities draw the same number of star vertices', () => {
+    const high = createStarField(stars, 1000, { glowScale: QUALITY_SETTINGS.high.glowScale });
+    const low = createStarField(stars, 1000, { glowScale: QUALITY_SETTINGS.low.glowScale });
+    expect(low.object.geometry.getAttribute('position').count).toBe(high.object.geometry.getAttribute('position').count);
+    expect(high.object.geometry.getAttribute('position').count).toBe(8920);
+    high.dispose();
+    low.dispose();
   });
 });

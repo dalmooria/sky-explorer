@@ -1,0 +1,168 @@
+import * as THREE from 'three';
+
+/**
+ * 은하수: NASA SVS "Deep Star Maps 2020"의 milkyway_2020_4k_print.jpg(적도 좌표 ICRF/J2000, 정거원통도법).
+ * 구 한 장(그리기 호출 한 번)을 J2000 적도 좌표로 만들어 별과 같은 회전(skyRotation)을 받는 묶음에 넣는다.
+ * 그림 좌표는 equatorialToUv 하나로만 정한다. 구의 정점 UV 도 이 함수로 만든다.
+ */
+
+const DEG = Math.PI / 180;
+
+/** 밝기 식(Rec. 709). 테스트와 셰이더가 같은 값을 쓴다. */
+const LUMA: [number, number, number] = [0.2126, 0.7152, 0.0722];
+
+/**
+ * 적경·적위 → 그림의 UV. 그림 가운데가 적경 0시이고 적경은 왼쪽으로 커진다.
+ * u 는 0 이상 1 미만, v = 1 이 천구의 북극(그림의 맨 윗줄, three 의 flipY = true 기준).
+ */
+export function equatorialToUv(raHours: number, decDeg: number): [number, number] {
+  const u = 0.5 - raHours / 24;
+  return [((u % 1) + 1) % 1, 0.5 + decDeg / 180];
+}
+
+/** UV → 그림의 픽셀(x 오른쪽, y 아래쪽, 맨 윗줄이 0). 텍스처를 flipY = true 로 올리는 것과 같은 약속. */
+export function uvToPixel(u: number, v: number, width: number, height: number): [number, number] {
+  return [Math.min(width - 1, Math.floor(u * width)), Math.min(height - 1, Math.floor((1 - v) * height))];
+}
+
+/** 0~255 RGB 의 밝기. */
+export function luminance255(r: number, g: number, b: number): number {
+  return LUMA[0] * r + LUMA[1] * g + LUMA[2] * b;
+}
+
+/**
+ * 반지름 1 인 구. 정점은 (적경, 적위) 격자이고 방향 식은 starVectors 와 같다(x = cosδ cosα, y = cosδ sinα, z = sinδ).
+ * 이음매(적경 12시)는 u = 0 과 u = 1 두 번 넣는다. 삼각형은 구 안쪽에서 보면 반시계 방향(FrontSide).
+ */
+export function buildMilkyWayGeometry(columns = 48, rows = 24): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  for (let j = 0; j <= rows; j++) {
+    const decDeg = 90 - (180 * j) / rows;
+    const dec = decDeg * DEG;
+    for (let i = 0; i <= columns; i++) {
+      // 왼쪽 끝(u = 0)이 적경 12시, 오른쪽으로 갈수록 적경이 작아진다.
+      const raHours = (0.5 - i / columns) * 24;
+      const ra = raHours * 15 * DEG;
+      positions.push(Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec));
+      const [u, v] = equatorialToUv(raHours, decDeg);
+      // 마지막 열은 첫 열과 같은 자리지만 u = 1 이어야 이음매에서 그림이 거꾸로 감기지 않는다.
+      uvs.push(i === columns && u < 0.5 ? u + 1 : u, v);
+    }
+  }
+  const index: number[] = [];
+  const at = (i: number, j: number) => j * (columns + 1) + i;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < columns; i++) {
+      const a = at(i, j);
+      const b = at(i + 1, j);
+      const c = at(i + 1, j + 1);
+      const d = at(i, j + 1);
+      if (j !== 0) index.push(a, d, b); // 북극 줄은 한 점으로 모이므로 위쪽 삼각형이 없다
+      if (j !== rows - 1) index.push(b, d, c); // 남극 줄도 마찬가지
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+const VERTEX = /* glsl */ `
+uniform float uRadius;
+varying vec2 vUv;
+varying float vUp;
+void main() {
+  vUv = uv;
+  vec4 world = modelMatrix * vec4(position * uRadius, 1.0);
+  vUp = world.y / uRadius;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D uMap;
+uniform float uGain;
+varying vec2 vUv;
+varying float vUp;
+
+const vec3 LUMA = vec3(${LUMA.map((x) => x.toFixed(4)).join(', ')});
+// 그림의 아주 어두운 바탕은 빼고 띠만 남긴다. 세기와 빛깔은 작성자 판단.
+const float FLOOR = 0.02;
+const float STRENGTH = 0.55;
+const vec3 TINT = vec3(0.86, 0.9, 1.0);
+
+void main() {
+  if (vUp < 0.0) discard; // 지평선 아래
+  float lum = dot(texture2D(uMap, vUv).rgb, LUMA);
+  float band = max(lum - FLOOR, 0.0) / (1.0 - FLOOR);
+  // 지평선 가까이에서는 대기에 묻혀 흐려진다.
+  float fade = smoothstep(0.0, 0.12, vUp);
+  gl_FragColor = vec4(TINT * band * STRENGTH * uGain * fade, 1.0);
+}
+`;
+
+export interface MilkyWay {
+  readonly object: THREE.Mesh;
+  /** 내려받은 그림을 GPU 텍스처로 올린다. null 이면 은하수를 그리지 않는다. */
+  setImage(image: TexImageSource | null): void;
+  /** 0~1 (skyLook 의 milkyWayGain). 0 이면 그리기 호출도 하지 않는다. */
+  setGain(gain: number): void;
+  dispose(): void;
+}
+
+export function createMilkyWay(radius: number): MilkyWay {
+  const geometry = buildMilkyWayGeometry();
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: null },
+      uGain: { value: 0 },
+      uRadius: { value: radius },
+    },
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+    side: THREE.FrontSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const object = new THREE.Mesh(geometry, material);
+  object.frustumCulled = false; // 위치는 셰이더에서 반지름을 곱해 정한다
+  object.renderOrder = -1; // 별보다 먼저(뒤에) 그린다
+  object.visible = false;
+
+  let texture: THREE.Texture | null = null;
+  let gain = 0;
+  const refresh = () => {
+    object.visible = texture !== null && gain > 0.001;
+  };
+
+  return {
+    object,
+    setImage(image) {
+      texture?.dispose();
+      texture = null;
+      if (image) {
+        texture = new THREE.Texture(image);
+        texture.flipY = true; // v = 1 이 그림의 맨 윗줄(천구 북극). equatorialToUv 의 약속.
+        texture.colorSpace = THREE.NoColorSpace; // 셰이더가 값을 그대로 쓴다
+        texture.wrapS = THREE.RepeatWrapping; // 적경 12시 이음매에서 둘러 감는다
+        texture.wrapT = THREE.ClampToEdgeWrapping;
+        texture.needsUpdate = true;
+      }
+      material.uniforms.uMap.value = texture;
+      refresh();
+    },
+    setGain(value) {
+      gain = value;
+      material.uniforms.uGain.value = value;
+      refresh();
+    },
+    dispose() {
+      texture?.dispose();
+      geometry.dispose();
+      material.dispose();
+    },
+  };
+}
