@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "astronomy-engine": "^2.1.19",
+    "astronomy-engine": "2.1.19",
     "three": "^0.187.0"
   },
   "devDependencies": {
