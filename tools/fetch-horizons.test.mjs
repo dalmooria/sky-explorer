@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BODIES, PLACES, TIMES, parseAll, parseDate } from './fetch-horizons.mjs';
+import { BODIES, PLACES, TIMES, parseAll, parseDate, parseResponse, validateRows } from './fetch-horizons.mjs';
 
 const fixture = JSON.parse(
   fs.readFileSync(new URL('../tests/fixtures/horizons.v1.json', import.meta.url), 'utf8'),
@@ -45,5 +45,34 @@ describe('Horizons fixture', () => {
 
   it('is reproducible from the raw responses', () => {
     expect(parseAll()).toEqual(fixture.rows);
+  });
+});
+
+describe('strict parsing of Horizons responses', () => {
+  const raw = fs.readFileSync(new URL('../tests/fixtures/raw/seoul-jupiter.txt', import.meta.url), 'utf8');
+
+  it('rejects a non-numeric cell such as n.a., naming place, body and line', () => {
+    const bad = raw.replace('  42.349070,', '  n.a.,');
+    expect(bad).not.toBe(raw);
+    expect(() => parseResponse(bad, 'seoul', 'jupiter')).toThrow(/seoul-jupiter.*line \d+.*n\.a\./);
+  });
+
+  it('rejects a number followed by junk', () => {
+    const bad = raw.replace('  42.349070,', '  42.349junk,');
+    expect(() => parseResponse(bad, 'seoul', 'jupiter')).toThrow(/seoul-jupiter.*42\.349junk/);
+  });
+
+  it('accepts the real response unchanged', () => {
+    expect(parseResponse(raw, 'seoul', 'jupiter')).toHaveLength(TIMES.length);
+  });
+
+  it('validateRows wants 168 rows covering every place, body and time once', () => {
+    const rows = parseAll();
+    expect(() => validateRows(rows)).not.toThrow();
+    expect(() => validateRows(rows.slice(1))).toThrow(/168/);
+    const dup = [...rows.slice(1), rows[1]];
+    expect(() => validateRows(dup)).toThrow();
+    const wrongTime = rows.map((r, i) => (i === 0 ? { ...r, utc: '2026-11-20T12:01:00Z' } : r));
+    expect(() => validateRows(wrongTime)).toThrow();
   });
 });

@@ -72,10 +72,24 @@ describe('stars.v1.json', () => {
     expect(missing).toEqual([]);
   });
 
-  it('adds no star only because of a constellation line (all line stars are within the limit)', () => {
-    const used = new Set(constellations.constellations.flatMap((c) => c.lines.flat()));
-    const faint = data.stars.filter((r) => used.has(r[F.hip]) && r[F.mag] > 6.5);
-    expect(faint).toEqual([]);
+  it('adds no star only because of a constellation line (line rule changes nothing for the shipped data)', () => {
+    expect(data.stars.filter((r) => r[F.mag] > data.magLimit)).toEqual([]);
+    // 실은 별 목록을 HYG 꼴의 CSV 로 되돌려 빌더에 다시 넣는다. 선의 HIP 을 줘도, 등급 조건만 줘도 같은 개수여야 한다.
+    const q = (v) => (v === null || v === undefined ? '' : String(v));
+    const csvText = [
+      '"id","hip","proper","ra","dec","pmra","pmdec","mag","ci"',
+      ...data.stars.map((r) =>
+        [r[F.id], r[F.hip], data.names[String(r[F.id])], r[F.raHours], r[F.decDeg], r[F.pmRaMasYr], r[F.pmDecMasYr], r[F.mag], r[F.ci]]
+          .map(q)
+          .join(','),
+      ),
+    ].join('\n');
+    const lineHips = new Set(constellations.constellations.flatMap((c) => c.lines.flat()));
+    const withLines = buildStars(csvText, { lineHips });
+    const magnitudeOnly = buildStars(csvText, { lineHips: new Set() });
+    expect(magnitudeOnly.stars.length).toBe(data.stars.length);
+    expect(withLines.stars.length).toBe(magnitudeOnly.stars.length);
+    expect(withLines.stars).toEqual(data.stars);
   });
 
   it('names refer to existing star ids', () => {

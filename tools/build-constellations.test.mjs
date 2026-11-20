@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { convertLine, parseKoNames } from './build-constellations.mjs';
+import { convertLine, officialIau, parseKoNames } from './build-constellations.mjs';
 
 const data = JSON.parse(
   fs.readFileSync(new URL('../public/data/constellations.v1.json', import.meta.url), 'utf8'),
@@ -86,5 +86,18 @@ describe('parseKoNames', () => {
     expect(m.get('Ant')).toBe('공기펌프자리');
     expect(m.get('Cam')).toBe('기린자리');
     expect(m.size).toBe(3);
+  });
+});
+
+describe('Tra -> TrA alias guard', () => {
+  it('maps Stellarium "Tra" to TrA when the Latin name is Triangulum Australe', () => {
+    expect(officialIau({ iau: 'Tra', common_name: { native: 'Triangulum Australe' } })).toBe('TrA');
+  });
+  it('throws when "Tra" carries another Latin name', () => {
+    expect(() => officialIau({ iau: 'Tra', common_name: { native: 'Triangulum' } })).toThrow(/Triangulum Australe/);
+    expect(() => officialIau({ iau: 'Tra' })).toThrow();
+  });
+  it('leaves other codes alone', () => {
+    expect(officialIau({ iau: 'Ori', common_name: { native: 'Orion' } })).toBe('Ori');
   });
 });

@@ -56,6 +56,30 @@ describe('skyLook stays finite over the reference instants', () => {
     expect(instants.some(([p, t]) => p === 'tromso' && t.startsWith('2026-12'))).toBe(true);
   });
 
+  test('Tromsø polar-night twilight (2026-12-21T12:00Z): stars partly visible, zenith between night and day (Review Focus 3)', () => {
+    const tromso = PLACES.find((p) => p.id === 'tromso')!;
+    const when = new Date('2026-12-21T12:00:00Z');
+    const sunAlt = bodyState('sun', tromso, when).horizontal.altDeg;
+    expect(sunAlt).toBeLessThan(-2);
+    expect(sunAlt).toBeGreaterThan(-14);
+    const moon = bodyState('moon', tromso, when);
+    const look = skyLook(sunAlt, moonWash(moon.horizontal.altDeg, moon.illuminatedFraction), 1);
+    expect(look.starGain).toBeGreaterThan(0);
+    expect(look.starGain).toBeLessThan(1);
+    const night = luminance(skyLook(-90, 0, 1).zenith);
+    const day = luminance(skyLook(90, 0, 1).zenith);
+    expect(luminance(look.zenith)).toBeGreaterThan(night);
+    expect(luminance(look.zenith)).toBeLessThan(day);
+  });
+
+  test('Tromsø midnight sun (2026-06-21T00:00Z): no stars', () => {
+    const tromso = PLACES.find((p) => p.id === 'tromso')!;
+    const when = new Date('2026-06-21T00:00:00Z');
+    const moon = bodyState('moon', tromso, when);
+    const look = skyLook(bodyState('sun', tromso, when).horizontal.altDeg, moonWash(moon.horizontal.altDeg, moon.illuminatedFraction), 1);
+    expect(look.starGain).toBe(0);
+  });
+
   test.each(instants)('%s %s', (placeId, utc) => {
     const place = PLACES.find((p) => p.id === placeId)!;
     const when = new Date(utc);

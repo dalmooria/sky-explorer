@@ -73,6 +73,17 @@ export function parseDate(text) {
   return `${m[1]}-${pad(month)}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`;
 }
 
+const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// A whole cell must be one finite number: "n.a." or "42.349junk" is an error, not NaN or 42.349.
+function parseNumber(cell, what, place, body, lineNo) {
+  const v = Number(cell);
+  if (cell === undefined || !NUMBER.test(cell) || !Number.isFinite(v)) {
+    throw new Error(`${place}-${body} line ${lineNo}: bad ${what} "${cell}"`);
+  }
+  return v;
+}
+
 export function parseResponse(text, place, body) {
   const lines = text.split('\n');
   const soe = lines.findIndex((l) => l.startsWith('$$SOE'));
@@ -87,19 +98,34 @@ export function parseResponse(text, place, body) {
   const idx = {
     az: col('Azi'), alt: col('Elev'), mag: col('APmag'), illum: col('Illu%'), diam: col('Ang-diam'),
   };
-  return lines.slice(soe + 1, eoe).map((line) => {
+  return lines.slice(soe + 1, eoe).map((line, i) => {
+    const lineNo = soe + 2 + i; // 1-based line number in the response
     const c = line.split(',').map((s) => s.trim());
+    const num = (key, what) => parseNumber(c[idx[key]], what, place, body, lineNo);
     return {
       body,
       place,
       utc: parseDate(c[0]),
-      azDeg: parseFloat(c[idx.az]),
-      altDeg: parseFloat(c[idx.alt]),
-      mag: parseFloat(c[idx.mag]),
-      illumPct: parseFloat(c[idx.illum]),
-      diamArcsec: parseFloat(c[idx.diam]),
+      azDeg: num('az', 'azimuth'),
+      altDeg: num('alt', 'elevation'),
+      mag: num('mag', 'APmag'),
+      illumPct: num('illum', 'Illu%'),
+      diamArcsec: num('diam', 'Ang-diam'),
     };
   });
+}
+
+// Before the fixture is replaced: one row for every place x body x requested time, nothing else.
+export function validateRows(rows) {
+  const expected = Object.keys(PLACES).length * Object.keys(BODIES).length * TIMES.length;
+  if (rows.length !== expected) throw new Error(`Expected ${expected} rows, got ${rows.length}`);
+  const seen = new Set();
+  for (const r of rows) {
+    const key = `${r.place}|${r.body}|${r.utc}`;
+    if (!(r.place in PLACES) || !(r.body in BODIES) || !TIMES.includes(r.utc)) throw new Error(`Unexpected row ${key}`);
+    if (seen.has(key)) throw new Error(`Duplicate row ${key}`);
+    seen.add(key);
+  }
 }
 
 async function fetchAll() {
@@ -136,6 +162,7 @@ if (isMain) {
   }
   if (!parseOnly) await fetchAll();
   const rows = parseAll();
+  validateRows(rows);
   if (process.argv.includes('--fetched')) {
     fetched = process.argv[process.argv.indexOf('--fetched') + 1];
   }

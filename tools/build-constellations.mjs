@@ -67,7 +67,7 @@ export function parseKoNames(wikitext) {
 // Fixed alias, guarded by the Latin name so it cannot silently apply to a different constellation.
 const IAU_ALIASES = { Tra: { iau: 'TrA', latin: 'Triangulum Australe' } };
 
-function officialIau(c) {
+export function officialIau(c) {
   const alias = IAU_ALIASES[c.iau];
   if (!alias) return c.iau;
   if (c.common_name?.native !== alias.latin) {
