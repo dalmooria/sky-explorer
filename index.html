@@ -4,9 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sky Explorer</title>
+    <link rel="icon" href="data:," />
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-      #sky { display: block; width: 100vw; height: 100vh; }
+      body {
+        position: relative;
+        font-family: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #sky { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+      #sky:active { cursor: grabbing; }
     </style>
   </head>
   <body>
