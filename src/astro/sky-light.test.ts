@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import horizons from '../../tests/fixtures/horizons.v1.json';
 import { bodyState } from './bodies';
-import { moonWash, starVisibility } from './sky-light';
+import { moonWash, nextDarkInstant, STAR_FULL_SUN_ALT_DEG, starVisibility } from './sky-light';
 import type { Place } from './types';
 
 const tromso: Place = { id: 'tromso', nameKo: '트롬쇠', latDeg: 69.65, lonDeg: 18.96, elevationM: 50, timeZone: 'Europe/Oslo' };
@@ -51,5 +51,27 @@ describe('Tromso polar day and night', () => {
     const when = '2026-12-21T12:00:00Z';
     expect(row(when).altDeg).toBeLessThan(0);
     expect(bodyState('sun', tromso, new Date(when)).horizontal.altDeg).toBeLessThan(0);
+  });
+});
+
+describe('nextDarkInstant', () => {
+  const seoul: Place = { id: 'seoul', nameKo: '서울', latDeg: 37.57, lonDeg: 126.98, elevationM: 50, timeZone: 'Asia/Seoul' };
+  const sunAlt = (p: Place, d: Date) => bodyState('sun', p, d).horizontal.altDeg;
+
+  test('Seoul at noon on 2026-11-20 finds the first instant the Sun is below -14 deg', () => {
+    const from = new Date('2026-11-20T03:00:00Z');
+    const t = nextDarkInstant(seoul, from);
+    expect(t).not.toBeNull();
+    expect(t!.getTime()).toBeGreaterThan(from.getTime());
+    expect(t!.getTime() - from.getTime()).toBeLessThan(24 * 3_600_000);
+    expect(sunAlt(seoul, t!)).toBeLessThanOrEqual(STAR_FULL_SUN_ALT_DEG + 0.01);
+    expect(sunAlt(seoul, new Date(t!.getTime() - 60_000))).toBeGreaterThan(STAR_FULL_SUN_ALT_DEG);
+  });
+  test('returns from itself when it is already dark', () => {
+    const from = new Date('2026-11-20T15:00:00Z');
+    expect(nextDarkInstant(seoul, from)!.getTime()).toBe(from.getTime());
+  });
+  test('Tromso at midsummer has no dark within 24 hours', () => {
+    expect(nextDarkInstant(tromso, new Date('2026-06-21T10:00:00Z'))).toBeNull();
   });
 });

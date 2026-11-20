@@ -14,8 +14,9 @@ export function createDebugOverlay(container: HTMLElement, canvas: HTMLCanvasEle
   box.className = 'debug-overlay';
   Object.assign(box.style, {
     position: 'absolute',
-    right: '8px',
-    bottom: '8px',
+    left: '8px',
+    top: '50%',
+    transform: 'translateY(-50%)',
     padding: '8px',
     background: 'rgba(0, 0, 0, 0.6)',
     color: '#9fe8a8',

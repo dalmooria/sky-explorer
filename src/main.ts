@@ -1,8 +1,10 @@
 import { loadSkyData } from './data/load';
-import { PLACES } from './data/places';
 import { QUALITY_SETTINGS, qualityFromSearch } from './sky/quality';
 import { SkyScene, type View } from './sky/sky-scene';
-import { instantToLocal, localToInstant } from './time/zoned';
+import { createConditionStore, type ConditionStore, initialConditions } from './state/conditions';
+import { loadLastPlace, saveLastPlace } from './state/last-place';
+import { createControls } from './ui/controls';
+import './ui/controls.css';
 import { createDebugOverlay } from './ui/debug-overlay';
 import { startIdleFade } from './ui/idle-fade';
 import { loadWithRetry, showMessage } from './ui/load-error';
@@ -10,7 +12,7 @@ import { loadWithRetry, showMessage } from './ui/load-error';
 declare global {
   interface Window {
     /** `?debug=1` 에서만: 자동 브라우저 시험용. */
-    __sky?: { scene: SkyScene; stats: () => ReturnType<SkyScene['stats']> };
+    __sky?: { scene: SkyScene; stats: () => ReturnType<SkyScene['stats']>; store: ConditionStore };
   }
 }
 
@@ -35,14 +37,22 @@ async function start(): Promise<void> {
     return;
   }
 
-  // 서울, 오늘(현지) 21:00
-  const place = PLACES[0];
-  const today = instantToLocal(place.timeZone, new Date());
-  scene.update(place, localToInstant(place.timeZone, { ...today, hour: 21, minute: 0 }));
+  // 마지막으로 본 도시(없으면 서울)의 오늘 현지 21:00
+  const store = createConditionStore(initialConditions(new Date(), loadLastPlace()));
+  let lastPlaceId = store.get().place.id;
+  store.subscribe((c) => {
+    scene.update(c.place, c.instant);
+    if (c.place.id !== lastPlaceId) {
+      lastPlaceId = c.place.id;
+      saveLastPlace(c.place);
+    }
+  });
+  scene.update(store.get().place, store.get().instant);
   scene.setOptions({ lines: true, names: false });
 
   let view: View = { azDeg: 180, altDeg: 35, fovDeg: 70 };
   scene.setView(view);
+  const controls = createControls({ container: document.body, store, scene, initialView: view });
 
   // 그리기 크기와 이름표 자리는 캔버스가 화면에서 실제로 차지하는 크기(CSS) 하나만 따른다.
   // innerHeight 는 iOS Safari 에서 캔버스의 CSS 높이와 다를 수 있다.
@@ -83,6 +93,7 @@ async function start(): Promise<void> {
       altDeg: Math.min(MAX_ALT_DEG, Math.max(MIN_ALT_DEG, view.altDeg + dy * degPerPx)),
     };
     scene.setView(view);
+    controls.setView(view);
   });
   const endDrag = (e: PointerEvent) => {
     if (e.pointerId === dragId) dragId = null;
@@ -96,7 +107,7 @@ async function start(): Promise<void> {
 
   if (debug) {
     createDebugOverlay(document.body, canvas, scene);
-    window.__sky = { scene, stats: () => scene.stats() };
+    window.__sky = { scene, stats: () => scene.stats(), store };
   }
 }
 

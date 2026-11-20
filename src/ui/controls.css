@@ -1,0 +1,91 @@
+/* 조절 화면. 하늘 위에 얹는 어두운 반투명 판: 밝은 낮하늘에서도 어두운 밤하늘에서도 글자가 읽힌다. */
+.ctl-panel {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  padding: 6px;
+  color: #f2f5fb;
+  background: rgba(8, 12, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  font-size: 15px;
+  line-height: 1.35;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ctl-panel[hidden], .ctl-popover[hidden], .ctl-stopmark[hidden] { display: none; }
+
+.ctl-top-left { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right) - 190px); }
+.ctl-top-right { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 6px; align-items: stretch; width: 132px; }
+.ctl-bottom {
+  left: calc(8px + env(safe-area-inset-left));
+  right: calc(8px + env(safe-area-inset-right));
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.ctl-guidance {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 100%;
+  margin-bottom: 8px;
+  width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  text-align: center;
+}
+.ctl-guidance-text { margin: 0; font-size: 16px; }
+
+.ctl-row, .ctl-steps, .ctl-actions, .ctl-datepicker { display: flex; flex-wrap: wrap; gap: 6px; }
+.ctl-popover { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+
+/* 모든 누르는 것은 44 CSS 픽셀 이상. */
+.ctl-btn, .ctl-select {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 15px;
+  color: #f2f5fb;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ctl-select { background: #151b2e; }
+.ctl-btn:active { background: rgba(255, 255, 255, 0.28); }
+.ctl-toggle[aria-pressed="true"], .ctl-action[aria-pressed="true"] { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; }
+.ctl-item { text-align: left; }
+.ctl-item[aria-current="true"] { border-color: #ffd479; box-shadow: inset 0 0 0 1px #ffd479; }
+.ctl-btn:focus-visible, .ctl-select:focus-visible, .ctl-slider:focus-visible { outline: 3px solid #ffd479; outline-offset: 2px; }
+
+.ctl-compass { min-height: 44px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+
+.ctl-timerow { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
+.ctl-slider { flex: 1 1 auto; min-width: 0; width: 100%; height: 44px; margin: 0; cursor: pointer; accent-color: #ffd479; touch-action: pan-y; }
+.ctl-slider::-webkit-slider-thumb { width: 28px; height: 28px; }
+.ctl-slider::-moz-range-thumb { width: 28px; height: 28px; }
+.ctl-timelabel { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* 흘려보내는 동안에는 멈추는 단추가 흐려지지 않는다. 흐려진 도구도 눌림은 받는다(pointer-events 를 끄지 않는다). */
+body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1; }
+
+/* 좁은 화면: 아래 조절을 줄로 접는다. */
+@media (max-width: 599px) {
+  .ctl-bottom { flex-direction: column; align-items: stretch; gap: 6px; }
+  .ctl-steps { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: 4px; }
+  .ctl-steps .ctl-btn { padding: 4px 2px; font-size: 13px; }
+  .ctl-timerow { flex: 0 0 auto; }
+  .ctl-actions { display: grid; grid-template-columns: 56px 1fr 1fr; gap: 4px; }
+  .ctl-actions .ctl-btn { padding: 4px 6px; font-size: 14px; }
+  .ctl-top-left { max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right) - 148px); }
+  .ctl-top-right { width: 124px; }
+}
+@media (prefers-reduced-motion: reduce) { .ctl-btn { transition: none; } }

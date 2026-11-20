@@ -1,0 +1,335 @@
+import { bodyState } from '../astro/bodies';
+import { nextDarkInstant, starVisibility } from '../astro/sky-light';
+import type { Place } from '../astro/types';
+import { PLACES } from '../data/places';
+import type { ConditionStore } from '../state/conditions';
+import type { SkyScene, View } from '../sky/sky-scene';
+import { instantToLocal, localToInstant, shiftDate } from '../time/zoned';
+import { createDatePicker } from './controls-date';
+import { button, div, pad2 } from './dom';
+import { createPlayback, type Playback, type PlaybackMode } from './playback';
+
+export const DAY_GUIDANCE = '밤이 되면 별이 보여. 시간을 돌려 볼까?';
+export const POLAR_DAY_GUIDANCE = '이 계절에는 여기에 밤이 오지 않아. 다른 도시나 다른 계절로 가 볼까?';
+
+const CARDINALS = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'] as const;
+/** 방위(북 0°, 동 90°)를 여덟 방향 낱말로. */
+export function cardinal(azDeg: number): string {
+  const a = ((azDeg % 360) + 360) % 360;
+  return CARDINALS[Math.round(a / 45) % 8];
+}
+
+/** 한 프레임이 이보다 길면(탭이 가려졌다 돌아온 경우 등) 이만큼만 흐른 것으로 친다. */
+const MAX_FRAME_MS = 250;
+const SLIDER_STEP_MIN = 5;
+/** 낮 안내가 "밤이 없는 곳인지" 다시 알아보는 간격. 버튼을 누를 때는 항상 새로 계산한다. */
+const POLAR_CHECK_BUCKET_MS = 3_600_000;
+
+export interface ControlsDeps {
+  container: HTMLElement;
+  store: ConditionStore;
+  scene: Pick<SkyScene, 'setOptions' | 'setAdaptation'>;
+  initialView: View;
+  requestFrame?: (cb: FrameRequestCallback) => number;
+  cancelFrame?: (id: number) => void;
+  now?: () => Date;
+}
+
+export interface Controls {
+  setView(view: View): void;
+  stopPlayback(): void;
+  destroy(): void;
+}
+
+export function createControls(deps: ControlsDeps): Controls {
+  const { container, store, scene } = deps;
+  const requestFrame = deps.requestFrame ?? ((cb) => window.requestAnimationFrame(cb));
+  const cancelFrame = deps.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
+  const now = deps.now ?? (() => new Date());
+  const tz = () => store.get().place.timeZone;
+
+  // ---- 위 왼쪽: 도시와 날짜
+  const topLeft = div('ctl-panel ctl-top-left idle-fade');
+  const placeBtn = button('ctl-btn ctl-place', '');
+  placeBtn.setAttribute('aria-expanded', 'false');
+  const dateBtn = button('ctl-btn ctl-date', '');
+  dateBtn.setAttribute('aria-expanded', 'false');
+  const header = div('ctl-row');
+  header.append(placeBtn, dateBtn);
+
+  const placeList = div('ctl-popover');
+  placeList.hidden = true;
+  placeList.setAttribute('role', 'group');
+  placeList.setAttribute('aria-label', '도시 고르기');
+  const placeButtons = new Map<string, HTMLButtonElement>();
+  for (const p of PLACES) {
+    const b = button('ctl-btn ctl-item', p.nameKo);
+    b.addEventListener('click', () => {
+      stopPlayback();
+      store.setPlace(p);
+      setOpen(null);
+    });
+    placeButtons.set(p.id, b);
+    placeList.appendChild(b);
+  }
+
+  const picker = createDatePicker(tz, () => store.get().instant, (when) => {
+    stopPlayback();
+    store.setInstant(when);
+  });
+  const pickerPanel = div('ctl-popover');
+  pickerPanel.hidden = true;
+  const pickerClose = button('ctl-btn ctl-item', '닫기');
+  pickerClose.addEventListener('click', () => setOpen(null));
+  pickerPanel.append(picker.element, pickerClose);
+  topLeft.append(header, placeList, pickerPanel);
+
+  type Open = 'place' | 'date' | null;
+  let open: Open = null;
+  function setOpen(which: Open): void {
+    open = which;
+    placeList.hidden = which !== 'place';
+    pickerPanel.hidden = which !== 'date';
+    placeBtn.setAttribute('aria-expanded', String(which === 'place'));
+    dateBtn.setAttribute('aria-expanded', String(which === 'date'));
+    topLeft.classList.toggle('is-open', which !== null);
+  }
+  placeBtn.addEventListener('click', () => setOpen(open === 'place' ? null : 'place'));
+  dateBtn.addEventListener('click', () => setOpen(open === 'date' ? null : 'date'));
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && open) {
+      const was = open;
+      setOpen(null);
+      (was === 'place' ? placeBtn : dateBtn).focus();
+    }
+  };
+  document.addEventListener('keydown', onKey);
+
+  // ---- 위 오른쪽: 나침반과 켜고 끄기
+  const topRight = div('ctl-panel ctl-top-right idle-fade');
+  const compass = div('ctl-compass');
+  const options = { lines: true, names: false };
+  const toggle = (text: string, key: 'lines' | 'names') => {
+    const b = button('ctl-btn ctl-toggle', text);
+    const sync = () => b.setAttribute('aria-pressed', String(options[key]));
+    sync();
+    b.addEventListener('click', () => {
+      options[key] = !options[key];
+      sync();
+      scene.setOptions({ ...options });
+    });
+    return b;
+  };
+  topRight.append(compass, toggle('별자리 선', 'lines'), toggle('별자리 이름', 'names'));
+
+  // ---- 아래: 날짜 넘기기, 시각, 흘려보내기
+  const bottom = div('ctl-panel ctl-bottom idle-fade');
+  const steps = div('ctl-steps');
+  const stepDefs: Array<[string, string, { days?: number; months?: number }]> = [
+    ['◀ 하루', '하루 전으로', { days: -1 }],
+    ['하루 ▶', '하루 뒤로', { days: 1 }],
+    ['◀ 한 달', '한 달 전으로', { months: -1 }],
+    ['한 달 ▶', '한 달 뒤로', { months: 1 }],
+    ['◀ 계절', '계절(석 달) 전으로', { months: -3 }],
+    ['계절 ▶', '계절(석 달) 뒤로', { months: 3 }],
+  ];
+  for (const [text, label, by] of stepDefs) {
+    const b = button('ctl-btn ctl-step', text, label);
+    b.addEventListener('click', () => {
+      stopPlayback();
+      store.setInstant(shiftDate(tz(), store.get().instant, by));
+    });
+    steps.appendChild(b);
+  }
+
+  const timeRow = div('ctl-timerow');
+  const timeLabel = document.createElement('span');
+  timeLabel.className = 'ctl-timelabel';
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.className = 'ctl-slider';
+  slider.min = '0';
+  slider.max = String(24 * 60 - 1);
+  slider.step = String(SLIDER_STEP_MIN);
+  slider.setAttribute('aria-label', '하루 안의 시각');
+  slider.addEventListener('input', () => {
+    stopPlayback();
+    const v = Number(slider.value);
+    const cur = instantToLocal(tz(), store.get().instant);
+    store.setInstant(localToInstant(tz(), { ...cur, hour: Math.floor(v / 60), minute: v % 60 }));
+    // 건너뛴 시각이면 store 가 바뀌지 않아 알림이 없다. 슬라이더는 실제 시각으로 돌려 놓는다.
+    renderTime();
+  });
+  timeRow.append(slider, timeLabel);
+
+  const actions = div('ctl-actions');
+  const nowBtn = button('ctl-btn ctl-action', '지금');
+  nowBtn.addEventListener('click', () => {
+    stopPlayback();
+    store.setInstant(now());
+  });
+  const playBtns = new Map<Exclude<PlaybackMode, 'off'>, HTMLButtonElement>();
+  const playLabels: Array<[Exclude<PlaybackMode, 'off'>, string]> = [
+    ['night', '하룻밤 흘려보내기'],
+    ['year', '한 해 넘겨 보기'],
+  ];
+  for (const [mode, text] of playLabels) {
+    const b = button('ctl-btn ctl-action', '');
+    const mark = document.createElement('span');
+    mark.className = 'ctl-stopmark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = '■ ';
+    mark.hidden = true;
+    b.append(mark, document.createTextNode(text));
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => (mode === playMode ? stopPlayback() : startPlayback(mode)));
+    playBtns.set(mode, b);
+    actions.appendChild(b);
+  }
+  actions.prepend(nowBtn);
+  bottom.append(steps, timeRow, actions);
+
+  // ---- 낮 안내
+  const guidance = div('ctl-panel ctl-guidance');
+  guidance.setAttribute('role', 'status');
+  const guidanceText = document.createElement('p');
+  guidanceText.className = 'ctl-guidance-text';
+  const toNight = button('ctl-btn ctl-action', '밤으로 가기');
+  guidance.append(guidanceText, toNight);
+  guidance.hidden = true;
+  const polarCache = new Map<string, boolean>();
+  const showDayGuidance = (polar: boolean) => {
+    guidanceText.textContent = polar ? POLAR_DAY_GUIDANCE : DAY_GUIDANCE;
+    toNight.hidden = polar;
+  };
+  toNight.addEventListener('click', () => {
+    const c = store.get();
+    const dark = nextDarkInstant(c.place, c.instant);
+    if (!dark) {
+      polarCache.set(polarKey(c.place, c.instant), true);
+      showDayGuidance(true);
+      return;
+    }
+    stopPlayback();
+    store.setInstant(dark);
+    scene.setAdaptation(0);
+  });
+  const polarKey = (p: Place, t: Date) => `${p.id}:${Math.floor(t.getTime() / POLAR_CHECK_BUCKET_MS)}`;
+
+  bottom.appendChild(guidance);
+  container.append(topLeft, topRight, bottom);
+
+  // ---- 그리기
+  function renderTime(): void {
+    const l = instantToLocal(tz(), store.get().instant);
+    slider.value = String(l.hour * 60 + l.minute);
+    slider.setAttribute('aria-valuetext', `${l.hour}시 ${l.minute}분`);
+    timeLabel.textContent = `${pad2(l.hour)}:${pad2(l.minute)}`;
+  }
+  function render(): void {
+    const c = store.get();
+    const l = instantToLocal(c.place.timeZone, c.instant);
+    placeBtn.textContent = c.place.nameKo;
+    placeBtn.setAttribute('aria-label', `도시: ${c.place.nameKo}. 눌러서 바꾸기`);
+    dateBtn.textContent = `${l.year}년 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
+    dateBtn.setAttribute('aria-label', `${dateBtn.textContent}. 눌러서 날짜 고르기`);
+    for (const [id, b] of placeButtons) {
+      if (id === c.place.id) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    }
+    picker.sync(l);
+    renderTime();
+    renderGuidance();
+  }
+  function renderGuidance(): void {
+    if (playMode !== 'off') {
+      guidance.hidden = true;
+      return;
+    }
+    const c = store.get();
+    const alt = bodyState('sun', c.place, c.instant).horizontal.altDeg;
+    if (starVisibility(alt) === 0) {
+      guidance.hidden = false;
+      const key = polarKey(c.place, c.instant);
+      let polar = polarCache.get(key);
+      if (polar === undefined) {
+        polar = nextDarkInstant(c.place, c.instant) === null;
+        polarCache.set(key, polar);
+        if (polarCache.size > 200) polarCache.clear();
+      }
+      showDayGuidance(polar);
+    } else {
+      guidance.hidden = true;
+    }
+  }
+  function renderCompass(view: View): void {
+    const az = ((view.azDeg % 360) + 360) % 360;
+    compass.textContent = `${cardinal(az)} ${Math.round(az) % 360}°`;
+    compass.setAttribute('aria-label', `보는 방향: ${cardinal(az)}쪽`);
+    compass.setAttribute('role', 'img');
+  }
+
+  // ---- 흘려보내기: requestAnimationFrame 고리 하나
+  let playMode: PlaybackMode = 'off';
+  let playback: Playback = createPlayback('off');
+  let frameId: number | null = null;
+  let lastT: number | null = null;
+
+  function atRangeEnd(): boolean {
+    const l = instantToLocal(tz(), store.get().instant);
+    return l.year === 2100 && l.month === 12 && l.day === 31 && l.hour === 23 && l.minute === 59;
+  }
+  const tick = (t: number) => {
+    frameId = null;
+    if (playMode === 'off') return;
+    const elapsed = lastT === null ? 0 : Math.min(MAX_FRAME_MS, Math.max(0, t - lastT));
+    lastT = t;
+    const c = store.get();
+    store.setInstant(playback.advance(c, elapsed));
+    if (atRangeEnd()) {
+      stopPlayback();
+      return;
+    }
+    frameId = requestFrame(tick);
+  };
+  function startPlayback(mode: Exclude<PlaybackMode, 'off'>): void {
+    playMode = mode;
+    playback = createPlayback(mode);
+    lastT = null;
+    syncPlayUi();
+    if (frameId === null) frameId = requestFrame(tick);
+    renderGuidance();
+  }
+  function stopPlayback(): void {
+    if (playMode === 'off') return;
+    playMode = 'off';
+    playback.reset();
+    if (frameId !== null) cancelFrame(frameId);
+    frameId = null;
+    syncPlayUi();
+    renderGuidance();
+  }
+  function syncPlayUi(): void {
+    for (const [mode, b] of playBtns) {
+      const on = mode === playMode;
+      b.setAttribute('aria-pressed', String(on));
+      b.querySelector<HTMLElement>('.ctl-stopmark')!.hidden = !on;
+    }
+    bottom.classList.toggle('is-playing', playMode !== 'off');
+  }
+
+  const unsubscribe = store.subscribe(render);
+  render();
+  renderCompass(deps.initialView);
+
+  return {
+    setView: renderCompass,
+    stopPlayback,
+    destroy() {
+      stopPlayback();
+      unsubscribe();
+      document.removeEventListener('keydown', onKey);
+      for (const el of [topLeft, topRight, bottom]) el.remove();
+    },
+  };
+}

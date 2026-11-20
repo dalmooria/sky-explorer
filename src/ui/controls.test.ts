@@ -1,0 +1,218 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest';
+import { bodyState } from '../astro/bodies';
+import { starVisibility } from '../astro/sky-light';
+import { PLACES } from '../data/places';
+import { createConditionStore, initialConditions, type ConditionStore } from '../state/conditions';
+import { instantToLocal } from '../time/zoned';
+import { cardinal, createControls, DAY_GUIDANCE, POLAR_DAY_GUIDANCE, type Controls } from './controls';
+import { MAX_YEAR, MIN_YEAR } from './controls-date';
+
+const tromso = PLACES.find((p) => p.id === 'tromso')!;
+
+let store: ConditionStore;
+let controls: Controls;
+let scene: { setOptions: Mock<(o: { lines: boolean; names: boolean }) => void>; setAdaptation: Mock<(v: number) => void> };
+let frames: FrameRequestCallback[];
+
+function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): void {
+  store = createConditionStore(initial);
+  scene = { setOptions: vi.fn<(o: { lines: boolean; names: boolean }) => void>(), setAdaptation: vi.fn<(v: number) => void>() };
+  frames = [];
+  controls = createControls({
+    container: document.body,
+    store,
+    scene,
+    initialView: { azDeg: 180, altDeg: 35, fovDeg: 70 },
+    requestFrame: (cb) => frames.push(cb),
+    cancelFrame: () => {},
+  });
+}
+afterEach(() => {
+  controls.destroy();
+  document.body.replaceChildren();
+});
+
+const byText = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!;
+const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+const local = () => instantToLocal(store.get().place.timeZone, store.get().instant);
+
+describe('controls', () => {
+  beforeEach(() => setup());
+
+  test('season-forward four times advances 12 months at the same local time', () => {
+    const before = local();
+    for (let i = 0; i < 4; i++) click(byText('계절 ▶'));
+    const after = local();
+    expect(after).toEqual({ ...before, year: before.year + 1 });
+  });
+
+  test('choosing a city calls setPlace and keeps the instant', () => {
+    const t = store.get().instant.getTime();
+    click(byText('서울'));
+    click(byText('시드니'));
+    expect(store.get().place.id).toBe('sydney');
+    expect(store.get().instant.getTime()).toBe(t);
+  });
+
+  test('date picker only offers 1900..2100 and adapts day count to the month', () => {
+    const year = document.querySelector<HTMLSelectElement>('select[data-unit="year"]')!;
+    const opts = [...year.options].map((o) => Number(o.value));
+    expect(Math.min(...opts)).toBe(MIN_YEAR);
+    expect(Math.max(...opts)).toBe(MAX_YEAR);
+    const month = document.querySelector<HTMLSelectElement>('select[data-unit="month"]')!;
+    const day = document.querySelector<HTMLSelectElement>('select[data-unit="day"]')!;
+    year.value = '2024';
+    month.value = '2';
+    month.dispatchEvent(new Event('change'));
+    expect(day.options.length).toBe(29);
+    year.value = '2100';
+    year.dispatchEvent(new Event('change'));
+    expect(day.options.length).toBe(28);
+    expect(local()).toMatchObject({ year: 2100, month: 2, hour: 21, minute: 0 });
+  });
+
+  test('date picker keeps the chosen date within range even at the edges', () => {
+    store.setInstant(new Date('2200-01-01T00:00:00Z'));
+    expect(local().year).toBe(2100);
+    const year = document.querySelector<HTMLSelectElement>('select[data-unit="year"]')!;
+    expect(Number(year.value)).toBe(2100);
+  });
+
+  test('toggles call setOptions and reflect aria-pressed', () => {
+    const names = byText('별자리 이름');
+    expect(names.getAttribute('aria-pressed')).toBe('false');
+    click(names);
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true });
+    expect(names.getAttribute('aria-pressed')).toBe('true');
+    click(byText('별자리 선'));
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
+  });
+
+  test('time slider sets the local time of the current local date', () => {
+    const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(slider.step).toBe('5');
+    slider.value = String(5 * 60 + 30);
+    slider.dispatchEvent(new Event('input'));
+    expect(local()).toMatchObject({ year: 2026, month: 11, day: 20, hour: 5, minute: 30 });
+  });
+
+  test('slider follows the instant when it changes by other means', () => {
+    click(byText('하루 ▶'));
+    store.setInstant(new Date('2026-11-21T01:00:00Z')); // 서울 10:00
+    expect(document.querySelector<HTMLInputElement>('input[type="range"]')!.value).toBe(String(10 * 60));
+  });
+
+  test('"지금" jumps to the real current time', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2027-03-04T05:06:00Z'));
+      controls.destroy();
+      document.body.replaceChildren();
+      store = createConditionStore(initialConditions(new Date('2026-11-20T03:00:00Z')));
+      controls = createControls({ container: document.body, store, scene, initialView: { azDeg: 0, altDeg: 0, fovDeg: 70 }, now: () => new Date() });
+      click(byText('지금'));
+      expect(store.get().instant.toISOString()).toBe('2027-03-04T05:06:00.000Z');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('every button has non-empty accessible text', () => {
+    const buttons = [...document.querySelectorAll('button')];
+    expect(buttons.length).toBeGreaterThanOrEqual(15);
+    for (const b of buttons) {
+      expect(((b.getAttribute('aria-label') ?? b.textContent) || '').trim().length, b.outerHTML).toBeGreaterThan(0);
+    }
+  });
+
+  test('compass names the cardinal direction', () => {
+    expect(cardinal(0)).toBe('북');
+    expect(cardinal(359)).toBe('북');
+    expect(cardinal(135)).toBe('남동');
+    expect(document.querySelector('.ctl-compass')!.textContent).toContain('남');
+    controls.setView({ azDeg: 92, altDeg: 10, fovDeg: 70 });
+    expect(document.querySelector('.ctl-compass')!.textContent).toContain('동');
+  });
+});
+
+describe('daytime guidance', () => {
+  test('appears when the Sun is up, and "밤으로 가기" moves to a dark instant and restarts adaptation', () => {
+    setup();
+    const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
+    expect(guidance.hidden).toBe(true); // 서울 21:00
+    store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 12:00
+    expect(guidance.hidden).toBe(false);
+    expect(guidance.textContent).toContain(DAY_GUIDANCE);
+    click(byText('밤으로 가기'));
+    const c = store.get();
+    const alt = bodyState('sun', c.place, c.instant).horizontal.altDeg;
+    expect(starVisibility(alt)).toBe(1);
+    expect(scene.setAdaptation).toHaveBeenCalledWith(0);
+    expect(guidance.hidden).toBe(true);
+  });
+
+  test('shows the polar-day copy and no button where the night never comes', () => {
+    setup({ place: tromso, instant: new Date('2026-06-21T10:00:00Z') });
+    const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
+    expect(guidance.hidden).toBe(false);
+    expect(guidance.textContent).toContain(POLAR_DAY_GUIDANCE);
+    expect(byText('밤으로 가기').hidden).toBe(true);
+  });
+
+  test('hidden while playback runs', () => {
+    setup({ place: PLACES[0], instant: new Date('2026-11-20T03:00:00Z') });
+    const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
+    expect(guidance.hidden).toBe(false);
+    click(byText('하룻밤 흘려보내기'));
+    expect(guidance.hidden).toBe(true);
+  });
+});
+
+describe('playback buttons', () => {
+  beforeEach(() => setup());
+
+  test('start, run on frames, stop by pressing again; other mode replaces', () => {
+    const night = byText('하룻밤 흘려보내기');
+    const year = byText('한 해 넘겨 보기');
+    click(night);
+    expect(night.getAttribute('aria-pressed')).toBe('true');
+    const t0 = store.get().instant.getTime();
+    frames.shift()!(1000);
+    frames.shift()!(2000);
+    expect(store.get().instant.getTime()).toBeGreaterThan(t0);
+    click(year);
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+    expect(year.getAttribute('aria-pressed')).toBe('true');
+    click(year);
+    expect(year.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('.ctl-bottom')!.classList.contains('is-playing')).toBe(false);
+  });
+
+  test('manual changes stop playback', () => {
+    const night = byText('하룻밤 흘려보내기');
+    click(night);
+    click(byText('하루 ▶'));
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  test('year playback keeps local time and stops at the end of the range', () => {
+    store.setInstant(new Date('2100-12-30T12:00:00Z'));
+    const before = local();
+    click(byText('한 해 넘겨 보기'));
+    let last = 0;
+    for (let i = 0; i < 40 && frames.length; i++) frames.shift()!((last += 250));
+    expect(byText('한 해 넘겨 보기').getAttribute('aria-pressed')).toBe('false');
+    expect(local()).toMatchObject({ year: 2100, month: 12, day: 31 });
+    expect(before.hour).toBe(21);
+  });
+
+  test('changing the city stops playback', () => {
+    const night = byText('하룻밤 흘려보내기');
+    click(night);
+    click(byText('서울'));
+    click(byText('시드니'));
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+    expect(store.get().place.id).toBe('sydney');
+  });
+});
