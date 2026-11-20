@@ -19,3 +19,20 @@ Sources, pinned:
 
 Wikimedia asks automated clients to send a descriptive User-Agent; the script sends a generic one.
 To move to a newer Stellarium commit or Wikipedia revision, change the pinned constants in the script, re-run with `--fetch`, and review the diff.
+
+## Star catalog (`tools/build-stars.mjs`)
+
+Re-download and rebuild:
+
+    node tools/build-stars.mjs --fetch
+
+Source, pinned:
+
+- HYG database v4.4, repository https://codeberg.org/astronexus/hyg (the old GitHub repository astronexus/HYG-Database is archived and has no v4.4), commit `53e3df311869e813ace5f1ad2ec4ce909f13256c`
+  - https://codeberg.org/astronexus/hyg/media/commit/53e3df311869e813ace5f1ad2ec4ce909f13256c/data/hyg/CURRENT/hyg_v44.csv.gz -> `hyg_v44.csv.gz`
+  - The file is stored with Git LFS, so use the `/media/` URL (`/raw/` returns only the pointer file).
+  - sha256 `00b349893b9a53106dd488d8371e8d2fa586043e500bb3cdb8bff3931682197d` (the script refuses any other file).
+  - Licence: CC BY-SA 4.0 (repository `LICENSE`).
+
+The script reads `public/data/constellations.v1.json`, so run `build-constellations.mjs` first.
+
