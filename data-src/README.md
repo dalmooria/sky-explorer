@@ -1,0 +1,21 @@
+# data-src
+
+Downloaded source files for the data build tools. Everything here except this README is git-ignored.
+
+## Constellation lines and Korean names (`tools/build-constellations.mjs`)
+
+Re-download and rebuild:
+
+    node tools/build-constellations.mjs --fetch
+
+Sources, pinned:
+
+- Stellarium `stellarium-skycultures`, commit `2d80ce70984c14bba7da2d31a0f9b27e292861c9`
+  - https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/2d80ce70984c14bba7da2d31a0f9b27e292861c9/western/index.json  -> `stellarium-western-index.json`
+  - https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/2d80ce70984c14bba7da2d31a0f9b27e292861c9/western/description.md -> `stellarium-western-description.md` (licence: "Text and data: CC BY-SA")
+- Korean Wikipedia, page "국제천문연맹 지정 별자리" (the 88 IAU constellations), revision 40397389 (CC BY-SA 4.0)
+  - https://ko.wikipedia.org/w/index.php?title=%EA%B5%AD%EC%A0%9C%EC%B2%9C%EB%AC%B8%EC%97%B0%EB%A7%B9_%EC%A7%80%EC%A0%95_%EB%B3%84%EC%9E%90%EB%A6%AC&oldid=40397389
+  - fetched through the MediaWiki API (`action=parse&oldid=40397389&prop=wikitext|revid`) -> `ko-constellations.json`
+
+Wikimedia asks automated clients to send a descriptive User-Agent; the script sends a generic one.
+To move to a newer Stellarium commit or Wikipedia revision, change the pinned constants in the script, re-run with `--fetch`, and review the diff.

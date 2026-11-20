@@ -1,3 +1,5 @@
 node_modules
 dist
 .superpowers/
+data-src/*
+!data-src/README.md
