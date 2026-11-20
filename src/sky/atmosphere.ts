@@ -17,7 +17,7 @@ export interface SkyLook {
   milkyWayGain: number;
 }
 
-// 밤: 천정은 깊은 남색, 지평선은 조금 옅다(시안의 #03040f → #141a44 쪽).
+// 밤: 천정은 깊은 남색(#03040f 쯤), 지평선은 조금 옅다(#141a44 쯤).
 const NIGHT_ZENITH: Rgb = [0.012, 0.016, 0.059];
 const NIGHT_HORIZON: Rgb = [0.05, 0.066, 0.17];
 // 박명: 하늘이 푸르게 밝아지고, 지평선은 해 쪽이 따뜻해진다.

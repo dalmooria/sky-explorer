@@ -16,6 +16,14 @@
 
 사용자 대기. 저장소 생성, 첫 푸시는 실행자가 하지 않는다. GitHub Pages는 켜지 않는다. 푸시 전에 공개 전 점검(개인 경로, 로컬 주소 검색)을 다시 하고 `public/data/stars.LICENSE.md`와 `ATTRIBUTION.md`가 들어 있는지 확인한다.
 
+푸시 전 점검 순서:
+
+1. 작업 트리에서 개인 경로·로컬 주소를 검색한다(위 점검).
+2. `public/data/stars.LICENSE.md`와 `ATTRIBUTION.md`가 들어 있는지 확인한다.
+3. 커밋 기록의 작성자·커미터 이름과 전자우편을 확인한다. 작업 트리 검색으로는 잡히지 않는다.
+   `git log --format='%an <%ae>%n%cn <%ce>' | sort -u`
+   공개해도 되는 신원만 나오는지 보고, 아니라면 첫 공개 푸시 전에 기록을 다시 쓸지(예: 공개용 또는 no-reply 주소로) 사용자가 정한다. 첫 푸시 뒤에는 되돌리기 어렵다.
+
 ## 1. 처음 불러오는 용량
 
 `npm run build` 뒤 `npm run measure:size`로 잰다. 스크립트가 `dist/index.html`이 가리키는 스크립트·스타일 파일과 `dist/data/`의 데이터 파일(`.md` 제외)을 찾아 파일마다 `node:zlib` gzip(레벨 9)으로 압축한 크기를 낸다. 파일 이름은 코드에 적혀 있지 않다.

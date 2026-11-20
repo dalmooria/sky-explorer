@@ -24,6 +24,10 @@ export function yearsSinceJ2000(when: Date): number {
  * Groombridge 1830 의 √(pmra² + pmdec²) 가 알려진 전체 고유운동 7.058″/년과 같고,
  * 이 해석으로 100년 이동이 0.1961° 가 된다(곱해지지 않은 값으로 보면 0.1839°).
  * 그래서 적경의 변화는 pmra ÷ cos(적위) 이다.
+ *
+ * 돌려주는 적경·적위는 범위를 맞추지 않는다: 극에서 1° 도 안 되는 별은 적경이 24시를 크게 넘거나
+ * 적위가 90° 를 넘을 수 있다(cos/sin 으로만 쓰므로 방향은 맞다). 화면(GPU)은 이 함수가 아니라
+ * 방향 벡터에 고유운동 벡터를 더하는 식을 쓴다.
  */
 export function starAtEpoch(star: StarPosition, when: Date): { raHours: number; decDeg: number } {
   const years = yearsSinceJ2000(when);
