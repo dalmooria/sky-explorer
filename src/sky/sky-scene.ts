@@ -10,16 +10,14 @@ import { createGround, type Ground } from './ground';
 import { createSkyLabels, type SkyLabels } from './labels';
 import { createMeteors, type Meteors } from './meteors';
 import { createMilkyWay, type MilkyWay } from './milky-way';
+import { DEFAULT_SKY_OPTIONS, type SkyOptions } from './sky-options';
 import { orientCamera, rotationMatrix, type View } from './orientation';
 import { QUALITY_SETTINGS, type Quality } from './quality';
 import { createStarField, starVectors, type StarField } from './star-field';
 
 export type { View } from './orientation';
 
-export interface SkyOptions {
-  lines: boolean;
-  names: boolean;
-}
+export type { SkyOptions } from './sky-options';
 
 export interface SkyEffects {
   meteors: boolean;
@@ -113,7 +111,7 @@ export class SkyScene {
   private labelsDirty = true;
   private conditions: { place: Place; when: Date } | null = null;
   private view: View = { azDeg: 180, altDeg: 35, fovDeg: 70 };
-  private options: SkyOptions = { lines: true, names: false };
+  private options: SkyOptions = { ...DEFAULT_SKY_OPTIONS };
   private lastFrameTime: number | null = null;
   private frameTimes: number[] = [];
   private lastStats = { drawCalls: 0, triangles: 0 };

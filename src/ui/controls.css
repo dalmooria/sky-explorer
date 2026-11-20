@@ -29,8 +29,8 @@
 .ctl-guidance {
   left: 50%;
   transform: translateX(-50%);
-  bottom: 100%;
-  margin-bottom: 8px;
+  /* 아래 판 위에 뜬다. 아래 판은 넓은 화면에서 한 줄, 좁은 화면에서 여러 줄이다. */
+  bottom: calc(120px + env(safe-area-inset-bottom));
   width: min(420px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
@@ -79,6 +79,7 @@ body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1
 
 /* 좁은 화면: 아래 조절을 줄로 접는다. */
 @media (max-width: 599px) {
+  .ctl-guidance { bottom: calc(250px + env(safe-area-inset-bottom)); }
   .ctl-bottom { flex-direction: column; align-items: stretch; gap: 6px; }
   .ctl-steps { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: 4px; }
   .ctl-steps .ctl-btn { padding: 4px 2px; font-size: 13px; }

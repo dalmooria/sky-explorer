@@ -1,8 +1,8 @@
-import { instantToLocal, localToInstant, type LocalFields } from '../time/zoned';
+import { instantToLocal, localToInstant, MAX_LOCAL, MIN_LOCAL, type LocalFields } from '../time/zoned';
 import { div } from './dom';
 
-export const MIN_YEAR = 1900;
-export const MAX_YEAR = 2100;
+export const MIN_YEAR = MIN_LOCAL.year;
+export const MAX_YEAR = MAX_LOCAL.year;
 
 export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(2001, month, 0)).getUTCDate() + (month === 2 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 1 : 0);

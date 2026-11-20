@@ -4,7 +4,8 @@ import type { Place } from '../astro/types';
 import { PLACES } from '../data/places';
 import type { ConditionStore } from '../state/conditions';
 import type { SkyScene, View } from '../sky/sky-scene';
-import { instantToLocal, localToInstant, shiftDate } from '../time/zoned';
+import { DEFAULT_SKY_OPTIONS } from '../sky/sky-options';
+import { instantToLocal, localToInstant, MAX_LOCAL, shiftDate } from '../time/zoned';
 import { createDatePicker } from './controls-date';
 import { button, div, pad2 } from './dom';
 import { createPlayback, type Playback, type PlaybackMode } from './playback';
@@ -21,7 +22,6 @@ export function cardinal(azDeg: number): string {
 
 /** 한 프레임이 이보다 길면(탭이 가려졌다 돌아온 경우 등) 이만큼만 흐른 것으로 친다. */
 const MAX_FRAME_MS = 250;
-const SLIDER_STEP_MIN = 5;
 /** 낮 안내가 "밤이 없는 곳인지" 다시 알아보는 간격. 버튼을 누를 때는 항상 새로 계산한다. */
 const POLAR_CHECK_BUCKET_MS = 3_600_000;
 
@@ -108,7 +108,7 @@ export function createControls(deps: ControlsDeps): Controls {
   // ---- 위 오른쪽: 나침반과 켜고 끄기
   const topRight = div('ctl-panel ctl-top-right idle-fade');
   const compass = div('ctl-compass');
-  const options = { lines: true, names: false };
+  const options = { ...DEFAULT_SKY_OPTIONS };
   const toggle = (text: string, key: 'lines' | 'names') => {
     const b = button('ctl-btn ctl-toggle', text);
     const sync = () => b.setAttribute('aria-pressed', String(options[key]));
@@ -150,7 +150,7 @@ export function createControls(deps: ControlsDeps): Controls {
   slider.className = 'ctl-slider';
   slider.min = '0';
   slider.max = String(24 * 60 - 1);
-  slider.step = String(SLIDER_STEP_MIN);
+  slider.step = '1'; // 눈금이 분 단위라 막대와 글자가 늘 같은 시각을 가리킨다. 23:59 까지 닿는다.
   slider.setAttribute('aria-label', '하루 안의 시각');
   slider.addEventListener('input', () => {
     stopPlayback();
@@ -199,7 +199,8 @@ export function createControls(deps: ControlsDeps): Controls {
   guidance.hidden = true;
   const polarCache = new Map<string, boolean>();
   const showDayGuidance = (polar: boolean) => {
-    guidanceText.textContent = polar ? POLAR_DAY_GUIDANCE : DAY_GUIDANCE;
+    const text = polar ? POLAR_DAY_GUIDANCE : DAY_GUIDANCE;
+    if (guidanceText.textContent !== text) guidanceText.textContent = text; // 같은 글을 다시 쓰면 읽어 주는 장치가 또 읽는다.
     toNight.hidden = polar;
   };
   toNight.addEventListener('click', () => {
@@ -216,8 +217,8 @@ export function createControls(deps: ControlsDeps): Controls {
   });
   const polarKey = (p: Place, t: Date) => `${p.id}:${Math.floor(t.getTime() / POLAR_CHECK_BUCKET_MS)}`;
 
-  bottom.appendChild(guidance);
-  container.append(topLeft, topRight, bottom);
+  // 안내는 흐려지는 아래 판 밖에 둔다: 밝은 낮하늘에서 흐려지면 안 보인다.
+  container.append(topLeft, topRight, bottom, guidance);
 
   // ---- 그리기
   function renderTime(): void {
@@ -277,7 +278,7 @@ export function createControls(deps: ControlsDeps): Controls {
 
   function atRangeEnd(): boolean {
     const l = instantToLocal(tz(), store.get().instant);
-    return l.year === 2100 && l.month === 12 && l.day === 31 && l.hour === 23 && l.minute === 59;
+    return l.year === MAX_LOCAL.year && l.month === MAX_LOCAL.month && l.day === MAX_LOCAL.day && l.hour === MAX_LOCAL.hour && l.minute === MAX_LOCAL.minute;
   }
   const tick = (t: number) => {
     frameId = null;
@@ -329,7 +330,7 @@ export function createControls(deps: ControlsDeps): Controls {
       stopPlayback();
       unsubscribe();
       document.removeEventListener('keydown', onKey);
-      for (const el of [topLeft, topRight, bottom]) el.remove();
+      for (const el of [topLeft, topRight, bottom, guidance]) el.remove();
     },
   };
 }

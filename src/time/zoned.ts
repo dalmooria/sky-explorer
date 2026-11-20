@@ -11,8 +11,9 @@ export interface LocalFields {
 }
 
 const DAY_MS = 86_400_000;
-const MIN_LOCAL: LocalFields = { year: 1900, month: 1, day: 1, hour: 0, minute: 0 };
-const MAX_LOCAL: LocalFields = { year: 2100, month: 12, day: 31, hour: 23, minute: 59 };
+/** 고를 수 있는 현지 날짜·시각의 처음과 끝. 범위의 단일 출처. */
+export const MIN_LOCAL: LocalFields = { year: 1900, month: 1, day: 1, hour: 0, minute: 0 };
+export const MAX_LOCAL: LocalFields = { year: 2100, month: 12, day: 31, hour: 23, minute: 59 };
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 

@@ -1,5 +1,6 @@
 import { loadSkyData } from './data/load';
 import { QUALITY_SETTINGS, qualityFromSearch } from './sky/quality';
+import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
 import { SkyScene, type View } from './sky/sky-scene';
 import { createConditionStore, type ConditionStore, initialConditions } from './state/conditions';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
@@ -48,7 +49,7 @@ async function start(): Promise<void> {
     }
   });
   scene.update(store.get().place, store.get().instant);
-  scene.setOptions({ lines: true, names: false });
+  scene.setOptions({ ...DEFAULT_SKY_OPTIONS });
 
   let view: View = { azDeg: 180, altDeg: 35, fovDeg: 70 };
   scene.setView(view);
