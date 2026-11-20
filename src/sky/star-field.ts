@@ -77,8 +77,20 @@ vec3 skyDirection() {
 }
 `;
 
-// --- 빛무리와 반짝임(꾸밈). 셰이더와 아래의 CPU 함수가 같은 상수를 쓴다. ---
+// --- 별의 밝기, 빛무리와 반짝임. 셰이더와 아래의 CPU 함수가 같은 상수와 같은 식 문자열을 쓴다. ---
+// 별의 몸(core)의 크기와 진하기는 등급만으로 정한다(밝기 순서는 별 목록을 따른다).
+// 꾸밈(빛무리, 반짝임)은 빛무리 쪽에만 걸린다. 반짝임은 빛무리를 밝히기만 해서 같은 고도·같은 위상이면
+// 밝은 별이 언제나 더 밝다.
 
+/** 셰이더가 쓰는 등급 범위. 이 밖의 등급은 끝값으로 본다. */
+const MAG_BRIGHTEST = -1.5;
+const MAG_FAINTEST = 6.5;
+/** 별의 몸의 진하기: 가장 어두운 별 CORE_ALPHA_MIN, 가장 밝은 별 CORE_ALPHA_MIN + CORE_ALPHA_SPAN. */
+const CORE_ALPHA_MIN = 0.3;
+const CORE_ALPHA_SPAN = 0.7;
+/** 별의 몸의 지름(CSS 픽셀): 가장 어두운 별 CORE_CSS_MIN, 1등급 밝아질 때마다 CORE_CSS_PER_MAG 씩. */
+const CORE_CSS_MIN = 1.0;
+const CORE_CSS_PER_MAG = 0.9;
 /** 이 등급보다 밝은 별만 반짝인다. */
 export const TWINKLE_MAX_MAG = 3.4;
 /** 빛무리가 시작되는 등급. 이보다 어두운 별은 빛무리가 없다. */
@@ -92,34 +104,98 @@ const TWINKLE_ZENITH = 0.06;
 const TWINKLE_HORIZON_EXTRA = 0.24;
 
 const glsl = (x: number) => x.toFixed(4);
+const clampedMag = `clamp(m, ${glsl(MAG_BRIGHTEST)}, ${glsl(MAG_FAINTEST)})`;
+
+/**
+ * 셰이더 식 문자열. GLSL 과 JS 에서 같은 뜻으로 읽히는 꼴(소수 상수, clamp/max/min/pow, 삼항 연산자)만 쓴다.
+ * 테스트가 이 문자열을 JS 로 계산해 아래 CPU 함수와 맞는지 확인한다. 변수 m 은 이미 clamp 된 등급이다.
+ */
+export const STAR_GLSL_EXPR = {
+  /** 등급 → 셰이더가 쓰는 등급(범위 밖은 끝값). 변수: m(등급 그대로). */
+  clampMag: clampedMag,
+  /** 별의 몸의 진하기. 반짝임과 무관하다. */
+  coreAlpha: `${glsl(CORE_ALPHA_MIN)} + ${glsl(CORE_ALPHA_SPAN)} * (${glsl(MAG_FAINTEST)} - m) / ${glsl(MAG_FAINTEST - MAG_BRIGHTEST)}`,
+  /** 별의 몸의 지름(CSS 픽셀). */
+  coreCss: `${glsl(CORE_CSS_MIN)} + (${glsl(MAG_FAINTEST)} - m) * ${glsl(CORE_CSS_PER_MAG)}`,
+  /** 빛무리 반지름(CSS 픽셀). 변수 glowScale. */
+  glowRadiusCss: `glowScale * ${glsl(GLOW_PX_PER_MAG)} * max(0.0, ${glsl(GLOW_START_MAG)} - m)`,
+  /** 빛무리 가운데의 진하기. 빛무리가 시작되는 등급에서 0 이다(끊김 없음). */
+  haloAlpha: `${glsl(HALO_ALPHA)} * clamp(${glsl(GLOW_START_MAG)} - m, 0.0, 1.0)`,
+  /** 반짝임 세기. 변수 sinAlt(고도의 사인). */
+  twinkleAmplitude: `m < ${glsl(TWINKLE_MAX_MAG)} ? ${glsl(TWINKLE_ZENITH)} + ${glsl(TWINKLE_HORIZON_EXTRA)} * (1.0 - clamp(sinAlt, 0.0, 1.0)) * (1.0 - clamp(sinAlt, 0.0, 1.0)) : 0.0`,
+  /** 빛무리에 곱하는 반짝임 배율. 변수 amp(세기), wave(−1~1 의 물결). 1 이상이라 빛무리를 밝히기만 한다. */
+  twinkleGain: `1.0 + amp * 0.5 * (1.0 + wave)`,
+  /** 조각 셰이더의 최종 진하기. 반짝임(vTwinkle)은 빛무리에만 곱한다. */
+  fragmentAlpha: `(vAlpha * core + halo * vTwinkle) * uGain`,
+} as const;
+
+const clampMagCpu = (mag: number) => Math.min(MAG_FAINTEST, Math.max(MAG_BRIGHTEST, mag));
+
+/** 등급 → 별의 몸의 진하기(반짝임과 gain 은 빼고). 반짝임과 무관하다. */
+export function coreAlpha(mag: number): number {
+  const m = clampMagCpu(mag);
+  return CORE_ALPHA_MIN + (CORE_ALPHA_SPAN * (MAG_FAINTEST - m)) / (MAG_FAINTEST - MAG_BRIGHTEST);
+}
+
+/** 등급 → 별의 몸의 지름(CSS 픽셀). */
+export function coreDiameterCss(mag: number): number {
+  return CORE_CSS_MIN + (MAG_FAINTEST - clampMagCpu(mag)) * CORE_CSS_PER_MAG;
+}
 
 /** 등급 → 빛무리 반지름(CSS 픽셀). 밝을수록 크다. glowScale 은 품질(high 1, low 0.5). */
 export function glowRadiusCss(mag: number, glowScale: number): number {
-  const m = Math.min(6.5, Math.max(-1.5, mag));
-  return glowScale * GLOW_PX_PER_MAG * Math.max(0, GLOW_START_MAG - m);
+  return glowScale * GLOW_PX_PER_MAG * Math.max(0, GLOW_START_MAG - clampMagCpu(mag));
 }
 
 /** 등급 → 빛무리 가운데의 진하기. GLOW_START_MAG 에서 0 이라 밝기가 등급에 따라 끊김 없이 이어진다. */
 export function haloAlpha(mag: number): number {
-  const m = Math.min(6.5, Math.max(-1.5, mag));
-  return HALO_ALPHA * Math.min(1, Math.max(0, GLOW_START_MAG - m));
+  return HALO_ALPHA * Math.min(1, Math.max(0, GLOW_START_MAG - clampMagCpu(mag)));
 }
 
 /** 별 가운데의 진하기(몸 + 빛무리, 반짝임과 gain 은 빼고). 셰이더의 식과 같다. */
 export function peakAlpha(mag: number): number {
-  const m = Math.min(6.5, Math.max(-1.5, mag));
-  return 0.3 + (0.7 * (6.5 - m)) / 8 + haloAlpha(m);
+  return coreAlpha(mag) + haloAlpha(mag);
 }
 
-/** 반짝임의 세기(밝기 변화의 최대 비율). sinAlt 는 고도의 사인: 지평선에 가까울수록 크다. */
+/**
+ * 반짝임의 세기: 빛무리 밝기가 늘어나는 최대 비율. sinAlt 는 고도의 사인: 지평선에 가까울수록 크다.
+ * 별의 몸에는 걸리지 않는다.
+ */
 export function twinkleAmplitude(mag: number, sinAlt: number): number {
-  if (!(mag < TWINKLE_MAX_MAG)) return 0;
+  if (!(clampMagCpu(mag) < TWINKLE_MAX_MAG)) return 0;
   const low = 1 - Math.min(1, Math.max(0, sinAlt));
   return TWINKLE_ZENITH + TWINKLE_HORIZON_EXTRA * low * low;
 }
 
+/** 빛무리에 곱하는 반짝임 배율. wave 는 −1~1 의 물결(셰이더의 0.8 sin t + 0.2 sin 2.7t). 1 ~ 1 + amp. */
+export function twinkleGain(amp: number, wave: number): number {
+  return 1 + amp * 0.5 * (1 + wave);
+}
+
+/**
+ * 셰이더의 밝기 식을 CPU 에서 계산한다(점의 가운데, gain 1). core 는 별의 몸, peak 는 몸 + 반짝이는 빛무리.
+ * twinkleOn 은 uTwinkle(움직임 줄이기면 꺼짐).
+ */
+export function starBrightness(mag: number, sinAlt: number, wave: number, twinkleOn = true): { core: number; peak: number } {
+  const core = coreAlpha(mag);
+  const twinkle = twinkleGain((twinkleOn ? 1 : 0) * twinkleAmplitude(mag, sinAlt), wave);
+  return { core, peak: core + haloAlpha(mag) * twinkle };
+}
+
+/** 셰이더의 식들을 GLSL 함수로 만든다. 이름은 CPU 함수와 같다. */
+const STAR_GLSL_FUNCTIONS = /* glsl */ `
+float clampMag(float m) { return ${STAR_GLSL_EXPR.clampMag}; }
+float coreAlpha(float m) { return ${STAR_GLSL_EXPR.coreAlpha}; }
+float coreCss(float m) { return ${STAR_GLSL_EXPR.coreCss}; }
+float glowRadiusCss(float m, float glowScale) { return ${STAR_GLSL_EXPR.glowRadiusCss}; }
+float haloAlpha(float m) { return ${STAR_GLSL_EXPR.haloAlpha}; }
+float twinkleAmplitude(float m, float sinAlt) { return ${STAR_GLSL_EXPR.twinkleAmplitude}; }
+float twinkleGain(float amp, float wave) { return ${STAR_GLSL_EXPR.twinkleGain}; }
+`;
+
 const VERTEX = /* glsl */ `
 ${PROPER_MOTION_GLSL}
+${STAR_GLSL_FUNCTIONS}
 uniform float uRadius;
 uniform float uPixelRatio;
 uniform float uMaxPointSize;
@@ -140,24 +216,23 @@ void main() {
   vUp = world.y;
   gl_Position = projectionMatrix * viewMatrix * world;
   // 밝을수록 크고 진하다(등급에 대해 단조). 가장 어두운 별도 1 기기 픽셀과 0 이 아닌 밝기를 갖는다.
-  float m = clamp(aMag, -1.5, 6.5);
-  float coreCss = 1.0 + (6.5 - m) * 0.9;
-  // 빛무리: 반지름은 등급의 함수(glowRadiusCss 와 같은 식). 점 하나를 빛무리만큼 키워 그린다.
-  float haloCss = uGlowScale * ${glsl(GLOW_PX_PER_MAG)} * max(0.0, ${glsl(GLOW_START_MAG)} - m);
-  float size = clamp((coreCss + 2.0 * haloCss) * uPixelRatio, 1.0, uMaxPointSize);
+  float m = clampMag(aMag);
+  float coreCssPx = coreCss(m);
+  // 빛무리: 점 하나를 빛무리만큼 키워 그린다.
+  float haloCss = glowRadiusCss(m, uGlowScale);
+  float size = clamp((coreCssPx + 2.0 * haloCss) * uPixelRatio, 1.0, uMaxPointSize);
   gl_PointSize = size;
-  vCoreFrac = clamp(coreCss * uPixelRatio, 1.0, size) / size;
-  vHalo = ${glsl(HALO_ALPHA)} * clamp(${glsl(GLOW_START_MAG)} - m, 0.0, 1.0); // haloAlpha 와 같은 식
-  vAlpha = 0.3 + 0.7 * (6.5 - m) / 8.0;
+  vCoreFrac = clamp(coreCssPx * uPixelRatio, 1.0, size) / size;
+  vHalo = haloAlpha(m);
+  vAlpha = coreAlpha(m);
   vColor = aColor;
 
-  // 반짝임: 밝은 별만, 지평선에 가까울수록 세게(twinkleAmplitude 와 같은 식). 별마다 빠르기와 위상이 다르다.
-  float low = 1.0 - clamp(world.y / uRadius, 0.0, 1.0);
-  float amp = m < ${glsl(TWINKLE_MAX_MAG)} ? ${glsl(TWINKLE_ZENITH)} + ${glsl(TWINKLE_HORIZON_EXTRA)} * low * low : 0.0;
+  // 반짝임: 밝은 별의 빛무리만, 지평선에 가까울수록 세게. 별마다 빠르기와 위상이 다르다.
+  float amp = uTwinkle * twinkleAmplitude(m, world.y / uRadius);
   float h = fract(sin(dot(position, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
   float speed = 0.8 + 2.4 * fract(h * 91.3458);
   float t = uTime * speed + h * 6.2832;
-  vTwinkle = 1.0 + uTwinkle * amp * (0.8 * sin(t) + 0.2 * sin(2.7 * t));
+  vTwinkle = twinkleGain(amp, 0.8 * sin(t) + 0.2 * sin(2.7 * t));
 }
 `;
 
@@ -177,7 +252,7 @@ void main() {
   // 또렷한 원(별의 몸)과, 가장자리에서 0 이 되는 빛무리. 색은 별 목록의 색 그대로.
   float core = 1.0 - smoothstep(0.6, 1.0, r / vCoreFrac);
   float halo = vHalo * pow(1.0 - r, 2.2);
-  gl_FragColor = vec4(vColor, (vAlpha * core + halo) * vTwinkle * uGain);
+  gl_FragColor = vec4(vColor, ${STAR_GLSL_EXPR.fragmentAlpha});
 }
 `;
 

@@ -7,13 +7,18 @@ import { horizontalToScene, rotationMatrix } from './orientation';
 import { QUALITY_SETTINGS } from './quality';
 import {
   buildStarAttributes,
+  coreAlpha,
+  coreDiameterCss,
   createStarField,
   directionAt,
   glowRadiusCss,
   haloAlpha,
   peakAlpha,
+  STAR_GLSL_EXPR,
+  starBrightness,
   TWINKLE_MAX_MAG,
   twinkleAmplitude,
+  twinkleGain,
 } from './star-field';
 import raw from '../../public/data/stars.v1.json';
 
@@ -174,5 +179,155 @@ describe('glow and twinkle (Task 8)', () => {
     expect(high.object.geometry.getAttribute('position').count).toBe(8920);
     high.dispose();
     low.dispose();
+  });
+});
+
+/**
+ * 셰이더 식 문자열을 JS 로 계산한다(테스트 전용). 식은 GLSL 과 JS 에서 같은 뜻인 꼴만 쓴다.
+ * GLSL 의 clamp/max/min/pow 를 넘겨 준다.
+ */
+function glslFn(expr: string, ...params: string[]): (...args: number[]) => number {
+  const helpers = {
+    clamp: (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x)),
+    max: Math.max,
+    min: Math.min,
+    pow: Math.pow,
+  };
+  const f = new Function(...Object.keys(helpers), ...params, `return (${expr});`) as (...a: unknown[]) => number;
+  return (...args: number[]) => f(...Object.values(helpers), ...args);
+}
+
+const shaderClampMag = glslFn(STAR_GLSL_EXPR.clampMag, 'm');
+const shaderCoreAlpha = glslFn(STAR_GLSL_EXPR.coreAlpha, 'm');
+const shaderHaloAlpha = glslFn(STAR_GLSL_EXPR.haloAlpha, 'm');
+const shaderTwinkleAmplitude = glslFn(STAR_GLSL_EXPR.twinkleAmplitude, 'm', 'sinAlt');
+const shaderTwinkleGain = glslFn(STAR_GLSL_EXPR.twinkleGain, 'amp', 'wave');
+const shaderFragmentAlpha = glslFn(STAR_GLSL_EXPR.fragmentAlpha, 'vAlpha', 'core', 'halo', 'vTwinkle', 'uGain');
+
+/** 셰이더 그대로의 밝기(점의 가운데: core 모양 1, 빛무리 모양 1). wave 는 −1~1 의 반짝임 물결. */
+function shaderCenter(mag: number, sinAlt: number, wave: number): { core: number; peak: number } {
+  const m = shaderClampMag(mag);
+  const twinkle = shaderTwinkleGain(shaderTwinkleAmplitude(m, sinAlt), wave);
+  return {
+    core: shaderFragmentAlpha(shaderCoreAlpha(m), 1, 0, twinkle, 1),
+    peak: shaderFragmentAlpha(shaderCoreAlpha(m), 1, shaderHaloAlpha(m), twinkle, 1),
+  };
+}
+
+const WAVES = Array.from({ length: 41 }, (_, i) => -1 + i / 20); // −1 … 1
+const SIN_ALTS = [0, 0.02, 0.05, 0.3, 0.7, 1];
+
+describe('twinkle keeps the brightness order (Task 8 review)', () => {
+  test('the shader uses the shared expressions', () => {
+    const field = createStarField(stars.slice(0, 3), 1000);
+    const material = field.object.material as THREE.ShaderMaterial;
+    expect(material.fragmentShader).toContain(`gl_FragColor = vec4(vColor, ${STAR_GLSL_EXPR.fragmentAlpha});`);
+    for (const key of ['clampMag', 'coreAlpha', 'coreCss', 'glowRadiusCss', 'haloAlpha', 'twinkleAmplitude', 'twinkleGain'] as const) {
+      expect(material.vertexShader).toContain(`return ${STAR_GLSL_EXPR[key]};`);
+    }
+    field.dispose();
+  });
+
+  test('shader expressions equal the CPU functions over the whole magnitude range', () => {
+    const shaderCoreCss = glslFn(STAR_GLSL_EXPR.coreCss, 'm');
+    const shaderGlow = glslFn(STAR_GLSL_EXPR.glowRadiusCss, 'm', 'glowScale');
+    for (let mag = -3; mag <= 8; mag += 0.01) {
+      const m = shaderClampMag(mag);
+      expect(shaderCoreAlpha(m)).toBeCloseTo(coreAlpha(mag), 10);
+      expect(shaderCoreCss(m)).toBeCloseTo(coreDiameterCss(mag), 10);
+      expect(shaderHaloAlpha(m)).toBeCloseTo(haloAlpha(mag), 10);
+      for (const scale of [QUALITY_SETTINGS.high.glowScale, QUALITY_SETTINGS.low.glowScale]) {
+        expect(shaderGlow(m, scale)).toBeCloseTo(glowRadiusCss(mag, scale), 10);
+      }
+      for (const sinAlt of SIN_ALTS) {
+        expect(shaderTwinkleAmplitude(m, sinAlt)).toBeCloseTo(twinkleAmplitude(mag, sinAlt), 10);
+        for (const wave of [-1, 0, 1]) {
+          const cpu = starBrightness(mag, sinAlt, wave);
+          const gpu = shaderCenter(mag, sinAlt, wave);
+          expect(gpu.core).toBeCloseTo(cpu.core, 10);
+          expect(gpu.peak).toBeCloseTo(cpu.peak, 10);
+        }
+      }
+    }
+    for (const amp of [0, 0.06, 0.3]) for (const wave of WAVES) expect(shaderTwinkleGain(amp, wave)).toBeCloseTo(twinkleGain(amp, wave), 10);
+  });
+
+  test('core brightness does not depend on the twinkle phase', () => {
+    for (const mag of [-1.5, 0, 1, 2.5, 3.39, 3.41, 5, 6.5]) {
+      for (const sinAlt of SIN_ALTS) {
+        const still = shaderCenter(mag, sinAlt, 0).core;
+        expect(still).toBeCloseTo(coreAlpha(mag), 10);
+        for (const wave of WAVES) expect(shaderCenter(mag, sinAlt, wave).core).toBe(still);
+      }
+    }
+  });
+
+  test('at the same altitude the brighter catalogue star never has a dimmer core, whatever either phase', () => {
+    const pairs: [number, number][] = [
+      [3.39, 3.41], // 반짝이는 별과 반짝이지 않는 별의 경계
+      [0.45, 0.5],
+      [1.98, 2.0],
+      [-1.46, -0.72],
+    ];
+    for (const [bright, faint] of pairs) {
+      for (const sinAlt of [0, 0.02, 0.05, 0.5, 1]) {
+        // 0 과 0.02 는 지평선 바로 위: 반짝임이 가장 세다.
+        for (const waveBright of WAVES) {
+          for (const waveFaint of WAVES) {
+            const a = shaderCenter(bright, sinAlt, waveBright).core;
+            const b = shaderCenter(faint, sinAlt, waveFaint).core;
+            expect(a).toBeGreaterThan(b);
+          }
+        }
+      }
+    }
+  });
+
+  test('core + halo peak is monotonic in magnitude at a fixed altitude and twinkle phase (−1.5 … 6.5)', () => {
+    const step = 0.01;
+    for (const sinAlt of SIN_ALTS) {
+      for (const wave of [-1, -0.5, 0, 0.5, 1]) {
+        let prev = shaderCenter(-1.5, sinAlt, wave).peak;
+        for (let i = 1; -1.5 + i * step <= 6.5 + 1e-9; i++) {
+          const next = shaderCenter(-1.5 + i * step, sinAlt, wave).peak;
+          expect(next).toBeLessThan(prev);
+          prev = next;
+        }
+      }
+    }
+  });
+
+  test('halo strength rises smoothly from zero where the glow begins (no step at magnitude 4)', () => {
+    expect(haloAlpha(4)).toBe(0);
+    for (let m = 3; m <= 4; m += 0.01) expect(Math.abs(haloAlpha(m) - haloAlpha(m + 0.01))).toBeLessThan(0.0051);
+    // 빛무리 반지름이 0 이면 진하기도 0, 반지름이 0 보다 크면 진하기도 0 보다 크다.
+    for (let m = -1.5; m <= 6.5; m += 0.05) expect(haloAlpha(m) > 0).toBe(glowRadiusCss(m, 1) > 0);
+  });
+
+  test('twinkle only brightens the halo, by at most the twinkle amplitude', () => {
+    for (const amp of [0, 0.06, 0.3]) {
+      for (const wave of WAVES) {
+        expect(twinkleGain(amp, wave)).toBeGreaterThanOrEqual(1);
+        expect(twinkleGain(amp, wave)).toBeLessThanOrEqual(1 + amp + 1e-12);
+      }
+    }
+    // 움직임 줄이기(uTwinkle 0): 반짝임 없음.
+    expect(starBrightness(1, 0, 1, false).peak).toBeCloseTo(peakAlpha(1), 12);
+  });
+});
+
+describe('quality reaches the star material', () => {
+  test('uGlowScale follows the glowScale option', () => {
+    for (const [q, want] of [
+      ['high', 1],
+      ['low', 0.5],
+    ] as const) {
+      const field = createStarField(stars.slice(0, 3), 1000, { glowScale: QUALITY_SETTINGS[q].glowScale });
+      expect((field.object.material as THREE.ShaderMaterial).uniforms.uGlowScale.value).toBe(want);
+      field.dispose();
+    }
+    const plain = createStarField(stars.slice(0, 3), 1000);
+    expect((plain.object.material as THREE.ShaderMaterial).uniforms.uGlowScale.value).toBe(1);
+    plain.dispose();
   });
 });

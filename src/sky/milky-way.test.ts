@@ -1,7 +1,8 @@
 import { decode } from 'jpeg-js';
 import { describe, expect, test } from 'vitest';
 import jpegDataUrl from '../../public/data/milky-way.jpg?inline';
-import { buildMilkyWayGeometry, equatorialToUv, luminance255, uvToPixel } from './milky-way';
+import type * as THREE from 'three';
+import { buildMilkyWayGeometry, createMilkyWay, equatorialToUv, luminance255, uvToPixel } from './milky-way';
 
 const DEG = Math.PI / 180;
 
@@ -105,5 +106,19 @@ describe('Milky Way sphere uses equatorialToUv', () => {
       worst = Math.max(worst, Math.min(du, 1 - du)); // 이음매에서 u = 0 과 1 은 같은 자리
     }
     expect(worst).toBeLessThan(1e-5);
+  });
+});
+
+describe('Milky Way texture', () => {
+  test('is uploaded with flipY = true, so the top row of the picture (north pole) is v = 1 as equatorialToUv says', () => {
+    const milkyWay = createMilkyWay(1000);
+    milkyWay.setImage({ width: 2, height: 1 } as unknown as TexImageSource);
+    const texture = (milkyWay.object.material as THREE.ShaderMaterial).uniforms.uMap.value as THREE.Texture;
+    expect(texture).not.toBeNull();
+    expect(texture.flipY).toBe(true);
+    // equatorialToUv 의 약속: 북극은 v = 1, uvToPixel 은 v = 1 을 그림의 맨 윗줄(y = 0)로 읽는다.
+    expect(equatorialToUv(0, 90)[1]).toBe(1);
+    expect(uvToPixel(0.5, 1, 1024, 512)[1]).toBe(0);
+    milkyWay.dispose();
   });
 });

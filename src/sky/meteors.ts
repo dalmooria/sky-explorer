@@ -140,8 +140,12 @@ export function createMeteors(radius: number, random: () => number = Math.random
       // 시작과 시작 사이를 지수 분포로 잡아 평균 간격이 정확히 40초가 되게 한다.
       while (now >= nextStart) {
         if (enabled && gain > 0.05 && flight === null) {
-          flight = launch(nextStart);
-          started++;
+          const f = launch(nextStart);
+          // 가려진 탭에서 돌아와 따라잡을 때, 이미 끝났을 별똥별은 보여 주지 않았으니 세지 않는다.
+          if (now - f.start < f.duration) {
+            flight = f;
+            started++;
+          }
         }
         nextStart += interval();
       }

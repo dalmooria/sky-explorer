@@ -78,4 +78,14 @@ describe('meteors', () => {
     expect(meteors.object.visible).toBe(false);
     meteors.dispose();
   });
+
+  test('a meteor that would already be over after a hidden-tab catch-up is neither shown nor counted', () => {
+    const meteors = createMeteors(900, () => 0.5);
+    meteors.update(0, true, 1);
+    // 첫 별똥별(27.73초 시작, 0.7초)은 100초에는 이미 끝났다. 다음 시작(약 55.5초, 83.2초)도 마찬가지다.
+    meteors.update(100, true, 1);
+    expect(meteors.object.visible).toBe(false);
+    expect(meteors.started).toBe(0);
+    meteors.dispose();
+  });
 });

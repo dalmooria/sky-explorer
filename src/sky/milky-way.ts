@@ -145,7 +145,9 @@ export function createMilkyWay(radius: number): MilkyWay {
       texture = null;
       if (image) {
         texture = new THREE.Texture(image);
-        texture.flipY = true; // v = 1 이 그림의 맨 윗줄(천구 북극). equatorialToUv 의 약속.
+        // flipY = true: three 가 그림을 뒤집어 올려 그림의 맨 윗줄이 v = 1 에 온다. equatorialToUv 는 적위 +90°(천구 북극)를
+        // v = 1 에 두고(그림의 맨 윗줄이 북극), uvToPixel 도 v = 1 을 맨 윗줄로 읽는다. false 면 하늘이 남북으로 뒤집힌다.
+        texture.flipY = true;
         texture.colorSpace = THREE.NoColorSpace; // 셰이더가 값을 그대로 쓴다
         texture.wrapS = THREE.RepeatWrapping; // 적경 12시 이음매에서 둘러 감는다
         texture.wrapT = THREE.ClampToEdgeWrapping;

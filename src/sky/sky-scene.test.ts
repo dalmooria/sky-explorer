@@ -269,10 +269,12 @@ describe('Milky Way picture', () => {
   test('is uploaded again after a context restore', async () => {
     await Promise.resolve();
     scene.setAdaptation(1);
+    const beforeLoss = scene.ambience().milkyWayTextureVersion;
+    expect(beforeLoss).toBeGreaterThan(0); // 처음 불러온 그림은 이미 올라가 있다
     canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(scene.ambience().milkyWayVisible).toBe(true);
-    expect(scene.ambience().milkyWayTextureVersion).toBeGreaterThan(0);
+    expect(scene.ambience().milkyWayTextureVersion).toBeGreaterThan(beforeLoss);
   });
 
   test('a failed download leaves the sky drawing without it, without throwing', async () => {
@@ -334,5 +336,32 @@ describe('effects', () => {
 
   test('twinkle is on by default', () => {
     expect(scene.ambience().twinkle).toBe(true);
+  });
+});
+
+describe('quality reaches the star material', () => {
+  const glowScaleOf = (sky: SkyScene) => {
+    const layers = (sky as unknown as { layers: { stars: { object: THREE.Points } } }).layers;
+    return (layers.stars.object.material as THREE.ShaderMaterial).uniforms.uGlowScale.value as number;
+  };
+
+  test('quality low halves the glow, high and default keep it', () => {
+    expect(glowScaleOf(scene)).toBe(1);
+    for (const [quality, want] of [
+      ['low', 0.5],
+      ['high', 1],
+    ] as const) {
+      scene.dispose();
+      scene = new SkyScene(canvas, data, { ...deps(), quality });
+      expect(glowScaleOf(scene)).toBe(want);
+    }
+  });
+
+  test('quality low survives a context restore', () => {
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), quality: 'low' });
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(glowScaleOf(scene)).toBe(0.5);
   });
 });
