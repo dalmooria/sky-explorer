@@ -18,12 +18,13 @@ const REAL_MS_PER_DAY = 1000 / YEAR_DAYS_PER_REAL_SECOND;
 // 1000/60 ms 를 60번 쌓아도 하루 경계에서 부동소수점 오차로 한 칸 모자라지 않게 한다.
 const EPSILON = 1e-6;
 
-export function createPlayback(mode: PlaybackMode): Playback {
+/** initialWall: year 모드에서 지킬 현지 시·분. 없으면 처음 advance 때의 현지 시·분. */
+export function createPlayback(mode: PlaybackMode, initialWall?: WallTime): Playback {
   let carry = 0;
   /** night: 아직 순간에 더하지 못한 하늘 시간의 소수 부분(ms). 프레임마다 반올림하면 오차가 쌓인다. */
   let skyFraction = 0;
   /** year: 처음 advance 때의 현지 시·분. 서머타임으로 한 날 밀려도 다음 날에는 이 시각으로 돌아온다. */
-  let wall: WallTime | null = null;
+  let wall: WallTime | null = initialWall ?? null;
   return {
     advance(c, elapsedMs) {
       if (mode === 'off' || !(elapsedMs > 0)) return c.instant;
@@ -47,7 +48,7 @@ export function createPlayback(mode: PlaybackMode): Playback {
     reset() {
       carry = 0;
       skyFraction = 0;
-      wall = null;
+      wall = initialWall ?? null;
     },
   };
 }

@@ -319,6 +319,7 @@ export function createControls(deps: ControlsDeps): Controls {
   // ---- 흘려보내기: requestAnimationFrame 고리 하나
   let playMode: PlaybackMode = 'off';
   let playback: Playback = createPlayback('off');
+  let playWall: WallTime | null = null;
   let frameId: number | null = null;
   let lastT: number | null = null;
 
@@ -332,7 +333,10 @@ export function createControls(deps: ControlsDeps): Controls {
     const elapsed = lastT === null ? 0 : Math.min(MAX_FRAME_MS, Math.max(0, t - lastT));
     lastT = t;
     const c = store.get();
-    store.setInstant(playback.advance(c, elapsed));
+    const next = playback.advance(c, elapsed);
+    // 한 해 넘겨 보기는 뜻한 시각을 지킨다: 멈춘 뒤 날짜를 옮겨도 서머타임으로 밀린 시각이 남지 않는다.
+    if (playWall) setInstantWithWall(next, playWall);
+    else store.setInstant(next);
     if (atRangeEnd()) {
       stopPlayback();
       return;
@@ -341,7 +345,8 @@ export function createControls(deps: ControlsDeps): Controls {
   };
   function startPlayback(mode: Exclude<PlaybackMode, 'off'>): void {
     playMode = mode;
-    playback = createPlayback(mode);
+    playWall = mode === 'year' ? intendedWall() : null;
+    playback = createPlayback(mode, playWall ?? undefined);
     lastT = null;
     syncPlayUi();
     if (frameId === null) frameId = requestFrame(tick);

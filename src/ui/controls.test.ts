@@ -209,6 +209,26 @@ describe('intended wall time across a DST gap (New York)', () => {
     day.dispatchEvent(new Event('change'));
     expect(local()).toEqual({ year: 2026, month: 3, day: 10, hour: 2, minute: 30 });
   });
+  test('year playback across the gap keeps the wall time for later day steps', () => {
+    setup({ place: ny, instant: localToInstant(ny.timeZone, { year: 2026, month: 3, day: 7, hour: 2, minute: 30 }) });
+    click(byText('한 해 넘겨 보기'));
+    frames.shift()!(0);
+    frames.shift()!(250); // 하루: 03-08, 02:30 이 없어 03:30
+    expect(local()).toEqual({ year: 2026, month: 3, day: 8, hour: 3, minute: 30 });
+    click(byText('한 해 넘겨 보기')); // 멈춤
+    click(byText('하루 ▶'));
+    expect(local()).toEqual({ year: 2026, month: 3, day: 9, hour: 2, minute: 30 });
+  });
+
+  test('year playback started on the gap day uses the remembered wall time', () => {
+    setup({ place: ny, instant: localToInstant(ny.timeZone, { year: 2026, month: 3, day: 7, hour: 2, minute: 30 }) });
+    click(byText('하루 ▶')); // 03-08 03:30, 뜻한 시각은 02:30
+    click(byText('한 해 넘겨 보기'));
+    frames.shift()!(0);
+    frames.shift()!(250);
+    expect(local()).toEqual({ year: 2026, month: 3, day: 9, hour: 2, minute: 30 });
+  });
+
   test('a time set by other means replaces the remembered wall time', () => {
     setup({ place: ny, instant: localToInstant(ny.timeZone, { year: 2026, month: 3, day: 7, hour: 2, minute: 30 }) });
     click(byText('하루 ▶')); // 03-08 03:30
