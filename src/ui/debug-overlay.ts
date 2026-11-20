@@ -1,5 +1,6 @@
 import type { SkyScene } from '../sky/sky-scene';
 import { SYSTEM_FONT } from '../sky/labels';
+import './debug-overlay.css';
 
 /**
  * `?debug=1` 전용 화면 구석 표시: 프레임 수, 그리기 호출 수, 삼각형 수, 점 크기 상한,
@@ -12,11 +13,9 @@ export function createDebugOverlay(container: HTMLElement, canvas: HTMLCanvasEle
 
   const box = document.createElement('div');
   box.className = 'debug-overlay';
+  // 자리는 debug-overlay.css 에서 정한다. 조절 판(z-index 5)과 열린 목록(6)보다 아래에 그려 아무것도 가리지 않는다.
   Object.assign(box.style, {
     position: 'absolute',
-    left: '8px',
-    top: '50%',
-    transform: 'translateY(-50%)',
     padding: '8px',
     background: 'rgba(0, 0, 0, 0.6)',
     color: '#9fe8a8',
@@ -24,17 +23,18 @@ export function createDebugOverlay(container: HTMLElement, canvas: HTMLCanvasEle
     fontSize: '12px',
     lineHeight: '1.5',
     borderRadius: '6px',
-    zIndex: '10',
+    zIndex: '4',
   });
   const text = document.createElement('pre');
   text.style.margin = '0 0 6px';
+  text.style.whiteSpace = 'pre-wrap';
   text.style.font = 'inherit';
 
   const makeButton = (label: string) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = label;
-    Object.assign(b.style, { minWidth: '44px', minHeight: '44px', marginRight: '6px', fontFamily: SYSTEM_FONT, fontSize: '14px' });
+    Object.assign(b.style, { minWidth: '44px', minHeight: '44px', fontFamily: SYSTEM_FONT, fontSize: '14px' });
     return b;
   };
   const lose = makeButton('컨텍스트 잃기');
@@ -58,26 +58,34 @@ export function createDebugOverlay(container: HTMLElement, canvas: HTMLCanvasEle
   canvas.addEventListener('webglcontextrestored', onRestored);
   sync();
 
-  box.append(text, lose, restore);
+  const buttons = document.createElement('div');
+  buttons.className = 'debug-overlay-buttons';
+  buttons.append(lose, restore);
+  box.append(text, buttons);
   container.appendChild(box);
+
+  // 도시·날짜 목록이 열려 있는 동안에는 겹치는 자리에서 눌림을 가로채지 않게 감춘다.
+  const syncVisibility = () => {
+    box.style.display = container.querySelector('.ctl-top-left.is-open') ? 'none' : '';
+  };
+  const observer = new MutationObserver(syncVisibility);
+  observer.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  syncVisibility();
 
   const refresh = () => {
     const s = scene.stats();
     text.textContent = [
-      `fps ${s.fps.toFixed(1)}`,
-      `그리기 호출 ${s.drawCalls}`,
+      `fps ${s.fps.toFixed(1)} · 호출 ${s.drawCalls}`,
       `삼각형 ${s.triangles.toLocaleString('en-US')}`,
-      `점 크기 상한 ${scene.maxPointSize()}px`,
-      lost ? '컨텍스트 잃음' : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
+      `점 크기 상한 ${scene.maxPointSize()}px${lost ? ' · 컨텍스트 잃음' : ''}`,
+    ].join('\n');
   };
   refresh();
   const timer = window.setInterval(refresh, 500);
 
   return () => {
     window.clearInterval(timer);
+    observer.disconnect();
     canvas.removeEventListener('webglcontextlost', onLost);
     canvas.removeEventListener('webglcontextrestored', onRestored);
     box.remove();
