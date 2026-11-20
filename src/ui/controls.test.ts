@@ -277,6 +277,35 @@ describe('daytime guidance', () => {
     expect(document.querySelector('.ctl-bottom')!.classList.contains('idle-fade')).toBe(true);
   });
 
+  test('hidden while the city list or the date picker is open, back when it closes', () => {
+    setup({ place: PLACES[0], instant: new Date('2026-11-20T03:00:00Z') });
+    const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
+    expect(guidance.hidden).toBe(false);
+    click(byText('서울')); // 도시 목록 열기
+    expect(guidance.hidden).toBe(true);
+    click(byText('서울')); // 닫기
+    expect(guidance.hidden).toBe(false);
+    click(document.querySelector('.ctl-date')!);
+    expect(guidance.hidden).toBe(true);
+    // 열린 채로 날짜가 바뀌어도(다시 그려도) 숨은 채로 있다.
+    store.setInstant(new Date('2026-11-21T03:00:00Z'));
+    expect(guidance.hidden).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(guidance.hidden).toBe(false);
+  });
+
+  test('sits in the same non-fading dock as the bottom panel, directly above it', () => {
+    setup({ place: PLACES[0], instant: new Date('2026-11-20T03:00:00Z') });
+    const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
+    const bottom = document.querySelector<HTMLElement>('.ctl-bottom')!;
+    const dock = guidance.parentElement!;
+    expect(dock.classList.contains('ctl-dock')).toBe(true);
+    expect(bottom.parentElement).toBe(dock);
+    expect(guidance.nextElementSibling).toBe(bottom);
+    for (const el of document.querySelectorAll('.idle-fade')) expect(el.contains(guidance)).toBe(false);
+    expect(dock.closest('.idle-fade')).toBeNull();
+  });
+
   test('re-rendering does not rewrite an unchanged message', () => {
     setup({ place: PLACES[0], instant: new Date('2026-11-20T03:00:00Z') });
     const text = document.querySelector('.ctl-guidance-text')!;

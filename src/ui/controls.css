@@ -17,21 +17,32 @@
 
 .ctl-top-left { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right) - 190px); }
 .ctl-top-right { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 6px; align-items: stretch; width: 132px; }
-.ctl-bottom {
+/*
+ * 아래 받침: 낮 안내와 아래 판을 위에서 아래로 쌓는다. 받침 자체는 흐려지지 않고(아래 판만 .idle-fade),
+ * 안내는 아래 판의 실제 높이 바로 위에 놓인다. 받침의 빈 곳은 누름을 하늘로 흘려보낸다.
+ */
+.ctl-dock {
+  position: absolute;
+  z-index: 5;
   left: calc(8px + env(safe-area-inset-left));
   right: calc(8px + env(safe-area-inset-right));
   bottom: calc(8px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: none;
+}
+.ctl-dock > .ctl-panel { position: relative; pointer-events: auto; }
+.ctl-bottom {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
 }
 .ctl-guidance {
-  left: 50%;
-  transform: translateX(-50%);
-  /* 아래 판 위에 뜬다. 아래 판은 넓은 화면에서 한 줄, 좁은 화면에서 여러 줄이다. */
-  bottom: calc(120px + env(safe-area-inset-bottom));
-  width: min(420px, calc(100vw - 32px));
+  align-self: center;
+  width: min(420px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -69,17 +80,49 @@
 .ctl-compass { min-height: 44px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
 
 .ctl-timerow { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
-.ctl-slider { flex: 1 1 auto; min-width: 0; width: 100%; height: 44px; margin: 0; cursor: pointer; accent-color: #ffd479; touch-action: pan-y; }
-.ctl-slider::-webkit-slider-thumb { width: 28px; height: 28px; }
-.ctl-slider::-moz-range-thumb { width: 28px; height: 28px; }
+/* 막대와 손잡이를 직접 그린다: appearance 를 꺼야 손잡이 크기가 WebKit/Blink 에서도 먹는다. 누르는 높이는 44px 그대로. */
+.ctl-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.ctl-slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.4); }
+.ctl-slider::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.4); }
+.ctl-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  margin-top: -11px; /* (6 − 28) / 2: 막대 가운데에 */
+  border: 2px solid #0b1020;
+  border-radius: 50%;
+  background: #ffd479;
+}
+.ctl-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid #0b1020;
+  border-radius: 50%;
+  background: #ffd479;
+}
 .ctl-timelabel { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 
 /* 흘려보내는 동안에는 멈추는 단추가 흐려지지 않는다. 흐려진 도구도 눌림은 받는다(pointer-events 를 끄지 않는다). */
 body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1; }
+/* 열린 목록은 아래 받침보다 위에 그린다(낮은 가로 화면에서 목록이 아래 판까지 내려올 수 있다). */
+.ctl-top-left.is-open { z-index: 6; }
 
 /* 좁은 화면: 아래 조절을 줄로 접는다. */
 @media (max-width: 599px) {
-  .ctl-guidance { bottom: calc(250px + env(safe-area-inset-bottom)); }
   .ctl-bottom { flex-direction: column; align-items: stretch; gap: 6px; }
   .ctl-steps { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: 4px; }
   .ctl-steps .ctl-btn { padding: 4px 2px; font-size: 13px; }
@@ -88,5 +131,14 @@ body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1
   .ctl-actions .ctl-btn { padding: 4px 6px; font-size: 14px; }
   .ctl-top-left { max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right) - 148px); }
   .ctl-top-right { width: 124px; }
+}
+/*
+ * 낮은 가로 화면: 안내를 한 줄(글 + 단추)로 눕혀 높이를 줄이고, 위 오른쪽 판(너비 132px, 좁으면 124px) 아래로
+ * 들어가지 않게 양쪽에서 그 너비만큼 비운다.
+ */
+@media (max-height: 500px) {
+  .ctl-guidance { flex-direction: row; width: min(520px, calc(100% - 2 * (132px + 8px))); padding: 6px 10px; text-align: left; }
+  .ctl-guidance-text { flex: 1 1 auto; font-size: 15px; }
+  .ctl-guidance .ctl-btn { flex: 0 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) { .ctl-btn { transition: none; } }

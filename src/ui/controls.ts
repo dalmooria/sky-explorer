@@ -122,6 +122,8 @@ export function createControls(deps: ControlsDeps): Controls {
     placeBtn.setAttribute('aria-expanded', String(which === 'place'));
     dateBtn.setAttribute('aria-expanded', String(which === 'date'));
     topLeft.classList.toggle('is-open', which !== null);
+    // 낮 안내가 열린 목록을 가리지 않게 목록이 열린 동안에는 숨긴다.
+    renderGuidance();
   }
   placeBtn.addEventListener('click', () => setOpen(open === 'place' ? null : 'place'));
   dateBtn.addEventListener('click', () => setOpen(open === 'date' ? null : 'date'));
@@ -259,7 +261,10 @@ export function createControls(deps: ControlsDeps): Controls {
   const polarKey = (p: Place, t: Date) => `${p.id}:${Math.floor(t.getTime() / POLAR_CHECK_BUCKET_MS)}`;
 
   // 안내는 흐려지는 아래 판 밖에 둔다: 밝은 낮하늘에서 흐려지면 안 보인다.
-  container.append(topLeft, topRight, bottom, guidance);
+  // 아래 판과 함께 흐려지지 않는 받침(dock)에 넣어 아래 판 바로 위에 쌓는다. 아래 판의 높이를 짐작하지 않는다.
+  const dock = div('ctl-dock');
+  dock.append(guidance, bottom);
+  container.append(topLeft, topRight, dock);
 
   // ---- 그리기
   function renderTime(): void {
@@ -284,7 +289,7 @@ export function createControls(deps: ControlsDeps): Controls {
     renderGuidance();
   }
   function renderGuidance(): void {
-    if (playMode !== 'off') {
+    if (playMode !== 'off' || open !== null) {
       guidance.hidden = true;
       return;
     }
@@ -371,7 +376,7 @@ export function createControls(deps: ControlsDeps): Controls {
       stopPlayback();
       unsubscribe();
       document.removeEventListener('keydown', onKey);
-      for (const el of [topLeft, topRight, bottom, guidance]) el.remove();
+      for (const el of [topLeft, topRight, dock]) el.remove();
     },
   };
 }

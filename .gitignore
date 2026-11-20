@@ -3,3 +3,6 @@ dist
 .superpowers/
 data-src/*
 !data-src/README.md
+.DS_Store
+.env*
+*.log
