@@ -63,6 +63,11 @@ export interface ConstellationLines {
 
 const BASE_OPACITY = 0.45;
 
+/** 별의 보임 정도(0~1)에 따른 선의 불투명도. 0이면 선도 보이지 않는다. */
+export function lineOpacity(gain: number): number {
+  return BASE_OPACITY * (Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 0);
+}
+
 export function createConstellationLines(data: Pick<SkyData, 'byHip' | 'constellations'>, radius: number): ConstellationLines {
   const attrs = buildLineAttributes(data);
   const geometry = new THREE.BufferGeometry();
@@ -87,8 +92,8 @@ export function createConstellationLines(data: Pick<SkyData, 'byHip' | 'constell
   return {
     object,
     setYears: (years) => (u.uYears.value = years),
-    // 낮에는 별처럼 선도 흐려진다. 완전히 사라지지 않게 아래를 0.25 로 둔다.
-    setGain: (gain) => (u.uOpacity.value = BASE_OPACITY * (0.25 + 0.75 * gain)),
+    // 선은 별과 함께 흐려진다: 별이 보이지 않는 한낮(starVisibility 0)에는 선도 다 사라진다.
+    setGain: (gain) => (u.uOpacity.value = lineOpacity(gain)),
     dispose: () => {
       geometry.dispose();
       material.dispose();

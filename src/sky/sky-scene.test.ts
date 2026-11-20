@@ -108,10 +108,16 @@ describe('context loss (Review Focus 1)', () => {
 
   test('restored: rebuilds scene resources and draws the next frame', () => {
     const generation = scene.generation;
+    // 옛 층을 떼고 새 층을 붙였는지: 자식 수가 잃기 전과 같아야 한다(떼지 않으면 늘어난다).
+    const internals = scene as unknown as { scene: THREE.Scene; skyGroup: THREE.Group };
+    const sceneChildren = internals.scene.children.length;
+    const skyChildren = internals.skyGroup.children.length;
     canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
     const before = renderer.render.mock.calls.length;
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(scene.generation).toBe(generation + 1);
+    expect(internals.scene.children.length).toBe(sceneChildren);
+    expect(internals.skyGroup.children.length).toBe(skyChildren);
     flushFrame();
     expect(renderer.render.mock.calls.length).toBeGreaterThan(before);
   });
@@ -175,6 +181,34 @@ describe('dispose', () => {
     expect(renderer.render.mock.calls.length).toBe(before);
     expect(document.querySelector('.sky-labels')).toBeNull();
     expect(renderer.dispose).toHaveBeenCalled();
+  });
+
+  test('removes exactly the listeners it added', () => {
+    scene.dispose();
+    const canvasAdd = vi.spyOn(canvas, 'addEventListener');
+    const canvasRemove = vi.spyOn(canvas, 'removeEventListener');
+    const docAdd = vi.spyOn(document, 'addEventListener');
+    const docRemove = vi.spyOn(document, 'removeEventListener');
+    const mql = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    scene = new SkyScene(canvas, data, { ...deps(), matchMedia: () => mql as unknown as MediaQueryList });
+    const added = (spy: typeof canvasAdd | typeof docAdd, type: string) =>
+      spy.mock.calls.find((c) => c[0] === type)?.[1];
+    const lost = added(canvasAdd, 'webglcontextlost');
+    const restored = added(canvasAdd, 'webglcontextrestored');
+    const visibility = added(docAdd, 'visibilitychange');
+    const motion = mql.addEventListener.mock.calls[0]?.[1];
+    expect([lost, restored, visibility, motion].every((f) => typeof f === 'function')).toBe(true);
+
+    scene.dispose();
+    expect(canvasRemove).toHaveBeenCalledWith('webglcontextlost', lost, false);
+    expect(canvasRemove).toHaveBeenCalledWith('webglcontextrestored', restored, false);
+    expect(docRemove).toHaveBeenCalledWith('visibilitychange', visibility, false);
+    expect(mql.removeEventListener).toHaveBeenCalledWith('change', motion);
+    // onContextLost 에는 dispose 확인이 없다: 듣고 있다면 preventDefault 를 부를 것이다.
+    const ev = new Event('webglcontextlost', { cancelable: true });
+    canvas.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    vi.restoreAllMocks();
   });
 });
 

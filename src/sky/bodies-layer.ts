@@ -5,7 +5,9 @@ import { horizontalToScene } from './orientation';
 
 /**
  * 해·달·행성. bodyState 의 방위·고도(장면 좌표)에 직접 놓으므로 별의 회전 묶음 밖에 있다.
- * 그리기 호출 3번: 행성 점 묶음 1, 달 1, 해 1. 천왕성과 해왕성은 그리지 않는다(3단계).
+ * 그리기 호출 4번: 행성 점 묶음 1, 해·달 빛무리 1, 달 1, 해 1. 천왕성과 해왕성은 그리지 않는다(3단계).
+ * 해와 달 원판은 실제 겉보기 지름 그대로 그린다(크게 그리면 뒤의 별과 행성을 가린다).
+ * 작은 화면에서도 찾을 수 있게 둘레에 더하기 섞기 빛무리를 둔다. 빛무리는 밝게만 할 뿐 아무것도 가리지 않는다.
  */
 
 const PLANETS: { id: BodyId; color: [number, number, number] }[] = [
@@ -16,11 +18,10 @@ const PLANETS: { id: BodyId; color: [number, number, number] }[] = [
   { id: 'saturn', color: [0.98, 0.89, 0.68] },
 ];
 
-/**
- * 해와 달 원판을 실제 겉보기 지름의 몇 배로 그릴지(작성자 판단).
- * 실제 크기(약 0.5°)로는 시야각 70°에서 몇 픽셀이라 달의 모양을 알아볼 수 없다. 위치는 바꾸지 않는다.
- */
-export const DISC_SCALE = 3;
+/** 해·달 빛무리 점의 지름(CSS 픽셀). 원판이 1픽셀보다 작아져도 이 점이 그 자리를 보여 준다. */
+export const GLOW_SIZE_CSS_PX = 28;
+/** 빛무리 한가운데의 세기. 낮게 두어 둘레의 어두운 별이 묻히지 않게 한다. */
+const GLOW_PEAK = 0.3;
 
 const DEG = Math.PI / 180;
 const ARCSEC = DEG / 3600;
@@ -52,6 +53,41 @@ void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
   gl_FragColor = vec4(vColor, (1.0 - smoothstep(0.7, 1.0, d)) * uGain);
+}
+`;
+
+const GLOW_VERTEX = /* glsl */ `
+uniform float uPixelRatio;
+uniform float uMaxPointSize;
+uniform float uSize;
+attribute float aStrength;
+attribute vec3 aColor;
+varying vec3 vColor;
+varying float vStrength;
+varying float vUp;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vUp = world.y;
+  gl_Position = projectionMatrix * viewMatrix * world;
+  // 적어도 기기 픽셀 1개: 원판이 아무리 작아도 그 자리가 사라지지 않는다.
+  gl_PointSize = clamp(uSize * uPixelRatio, 1.0, max(1.0, uMaxPointSize));
+  vColor = aColor;
+  vStrength = aStrength;
+}
+`;
+
+/** 더하기 섞기라 뒤에 있는 것을 어둡게 하거나 가리지 않는다. 가운데 픽셀은 항상 밝다. */
+const GLOW_FRAGMENT = /* glsl */ `
+uniform float uPeak;
+varying vec3 vColor;
+varying float vStrength;
+varying float vUp;
+void main() {
+  if (vUp < 0.0) discard;
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  if (d > 1.0) discard;
+  float a = uPeak * vStrength * (exp(-d * d * 6.0) - exp(-6.0)) / (1.0 - exp(-6.0));
+  gl_FragColor = vec4(vColor, a); // AdditiveBlending: 색 × a 를 뒤에 더한다
 }
 `;
 
@@ -149,6 +185,32 @@ export function createBodiesLayer(radius: number): BodiesLayer {
   planets.renderOrder = 2;
   object.add(planets);
 
+  // 해와 달의 빛무리: 점 2개(0 = 해, 1 = 달). 원판보다 먼저 그려 달의 어두운 쪽을 밝히지 않는다.
+  const glowGeometry = new THREE.BufferGeometry();
+  const glowPos = new THREE.BufferAttribute(new Float32Array(2 * 3), 3);
+  const glowStrength = new THREE.BufferAttribute(new Float32Array([1, 1]), 1);
+  glowGeometry.setAttribute('position', glowPos);
+  glowGeometry.setAttribute('aStrength', glowStrength);
+  glowGeometry.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array([1.0, 0.92, 0.7, 0.85, 0.9, 1.0]), 3));
+  const glowMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uPixelRatio: { value: 1 },
+      uMaxPointSize: { value: 64 },
+      uSize: { value: GLOW_SIZE_CSS_PX },
+      uPeak: { value: GLOW_PEAK },
+    },
+    vertexShader: GLOW_VERTEX,
+    fragmentShader: GLOW_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const glow = new THREE.Points(glowGeometry, glowMaterial);
+  glow.name = 'sun-moon-glow';
+  glow.frustumCulled = false;
+  glow.renderOrder = 2;
+  object.add(glow);
+
   // 달과 해: 보는 사람을 향한 사각형 하나씩
   const quad = new THREE.PlaneGeometry(1, 1);
   const moonMaterial = new THREE.ShaderMaterial({
@@ -166,6 +228,8 @@ export function createBodiesLayer(radius: number): BodiesLayer {
   });
   const moon = new THREE.Mesh(quad, moonMaterial);
   const sun = new THREE.Mesh(quad, sunMaterial);
+  moon.name = 'moon-disc';
+  sun.name = 'sun-disc';
   for (const m of [moon, sun]) {
     m.frustumCulled = false;
     m.renderOrder = 3;
@@ -176,7 +240,8 @@ export function createBodiesLayer(radius: number): BodiesLayer {
   const placeDisc = (mesh: THREE.Mesh, state: BodyState) => {
     mesh.position.set(...horizontalToScene(state.horizontal, discRadius));
     mesh.lookAt(0, 0, 0);
-    const size = 2 * discRadius * Math.tan((state.angularDiameterArcsec * ARCSEC * DISC_SCALE) / 2);
+    // 실제 겉보기 지름 그대로(배율 1).
+    const size = 2 * discRadius * Math.tan((state.angularDiameterArcsec * ARCSEC) / 2);
     mesh.scale.set(size, size, 1);
     mesh.updateMatrixWorld();
   };
@@ -196,6 +261,12 @@ export function createBodiesLayer(radius: number): BodiesLayer {
       const moonState = bodyState('moon', place, when);
       placeDisc(sun, sunState);
       placeDisc(moon, moonState);
+      glowPos.setXYZ(0, ...horizontalToScene(sunState.horizontal, discRadius));
+      glowPos.setXYZ(1, ...horizontalToScene(moonState.horizontal, discRadius));
+      glowPos.needsUpdate = true;
+      // 달의 빛무리는 밝은 부분의 비율을 따른다. 삭 무렵에도 자리를 찾을 수 있게 조금은 남긴다.
+      glowStrength.setX(1, 0.15 + 0.85 * moonState.illuminatedFraction);
+      glowStrength.needsUpdate = true;
       const sunDir = new THREE.Vector3(...horizontalToScene(sunState.horizontal));
       moonMaterial.uniforms.uSunLocal.value.copy(moonSunLocal(moon.quaternion, sunDir, moonState.illuminatedFraction));
       return { sun: sunState, moon: moonState };
@@ -205,11 +276,19 @@ export function createBodiesLayer(radius: number): BodiesLayer {
       // 바탕 하늘이 밝을 때 달의 어두운 쪽이 검은 원으로 보이지 않게 한다.
       moonMaterial.uniforms.uNight.value = gain;
     },
-    setPixelRatio: (ratio) => (planetMaterial.uniforms.uPixelRatio.value = ratio),
-    setPointSizeLimit: (px) => (planetMaterial.uniforms.uMaxPointSize.value = Math.max(1, px)),
+    setPixelRatio: (ratio) => {
+      planetMaterial.uniforms.uPixelRatio.value = ratio;
+      glowMaterial.uniforms.uPixelRatio.value = ratio;
+    },
+    setPointSizeLimit: (px) => {
+      planetMaterial.uniforms.uMaxPointSize.value = Math.max(1, px);
+      glowMaterial.uniforms.uMaxPointSize.value = Math.max(1, px);
+    },
     dispose: () => {
       planetGeometry.dispose();
       planetMaterial.dispose();
+      glowGeometry.dispose();
+      glowMaterial.dispose();
       quad.dispose();
       moonMaterial.dispose();
       sunMaterial.dispose();

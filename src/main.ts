@@ -44,11 +44,14 @@ async function start(): Promise<void> {
   let view: View = { azDeg: 180, altDeg: 35, fovDeg: 70 };
   scene.setView(view);
 
+  // 그리기 크기와 이름표 자리는 캔버스가 화면에서 실제로 차지하는 크기(CSS) 하나만 따른다.
+  // innerHeight 는 iOS Safari 에서 캔버스의 CSS 높이와 다를 수 있다.
   const resize = () => {
-    scene.resize(window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+    scene.resize(canvas.clientWidth, canvas.clientHeight, Math.min(window.devicePixelRatio || 1, maxPixelRatio));
   };
   resize();
   window.addEventListener('resize', resize);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(canvas);
   window.addEventListener('orientationchange', () => {
     resize();
     // 일부 기기는 회전 직후 크기를 늦게 알려 준다.
@@ -68,7 +71,7 @@ async function start(): Promise<void> {
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId !== dragId) return;
-    const degPerPx = view.fovDeg / Math.max(1, window.innerHeight);
+    const degPerPx = view.fovDeg / Math.max(1, canvas.clientHeight);
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
@@ -86,6 +89,7 @@ async function start(): Promise<void> {
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('lostpointercapture', endDrag);
 
   // 한동안 입력이 없으면 조작 도구를 흐리게(작업 9의 도구가 `.idle-fade` 를 단다).
   startIdleFade(document.body);
