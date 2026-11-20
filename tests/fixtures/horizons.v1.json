@@ -1,0 +1,1686 @@
+{
+ "fetched": "2026-11-20",
+ "refraction": "airless",
+ "rows": [
+  {
+   "body": "sun",
+   "place": "seoul",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 311.538295,
+   "altDeg": -11.320446,
+   "mag": -26.708,
+   "illumPct": 100,
+   "diamArcsec": 1888.306
+  },
+  {
+   "body": "sun",
+   "place": "seoul",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 91.392401,
+   "altDeg": 42.500807,
+   "mag": -26.707,
+   "illumPct": 100,
+   "diamArcsec": 1887.983
+  },
+  {
+   "body": "sun",
+   "place": "seoul",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 278.387149,
+   "altDeg": -43.733228,
+   "mag": -26.768,
+   "illumPct": 100,
+   "diamArcsec": 1941.498
+  },
+  {
+   "body": "sun",
+   "place": "seoul",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 271.967863,
+   "altDeg": -43.225375,
+   "mag": -26.778,
+   "illumPct": 100,
+   "diamArcsec": 1950.08
+  },
+  {
+   "body": "sun",
+   "place": "seoul",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 51.613576,
+   "altDeg": -44.001856,
+   "mag": -26.757,
+   "illumPct": 100,
+   "diamArcsec": 1931.654
+  },
+  {
+   "body": "sun",
+   "place": "seoul",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 311.439329,
+   "altDeg": -11.231696,
+   "mag": -26.708,
+   "illumPct": 100,
+   "diamArcsec": 1888.925
+  },
+  {
+   "body": "moon",
+   "place": "seoul",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 107.333609,
+   "altDeg": -7.706302,
+   "mag": -11.939,
+   "illumPct": 93.03115,
+   "diamArcsec": 1914.22
+  },
+  {
+   "body": "moon",
+   "place": "seoul",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 58.019702,
+   "altDeg": -31.147481,
+   "mag": -9.672,
+   "illumPct": 41.24953,
+   "diamArcsec": 1854.851
+  },
+  {
+   "body": "moon",
+   "place": "seoul",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 188.353873,
+   "altDeg": 55.84289,
+   "mag": -11.328,
+   "illumPct": 78.69738,
+   "diamArcsec": 1908.376
+  },
+  {
+   "body": "moon",
+   "place": "seoul",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 138.4142,
+   "altDeg": 71.975453,
+   "mag": -11.958,
+   "illumPct": 90.37075,
+   "diamArcsec": 2000.209
+  },
+  {
+   "body": "moon",
+   "place": "seoul",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 13.588302,
+   "altDeg": -41.124065,
+   "mag": -6.617,
+   "illumPct": 5.84463,
+   "diamArcsec": 1834.919
+  },
+  {
+   "body": "moon",
+   "place": "seoul",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 229.623006,
+   "altDeg": 40.033661,
+   "mag": -10.223,
+   "illumPct": 51.04015,
+   "diamArcsec": 1947.187
+  },
+  {
+   "body": "mercury",
+   "place": "seoul",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 300.040975,
+   "altDeg": 2.390936,
+   "mag": -0.615,
+   "illumPct": 75.80442,
+   "diamArcsec": 5.828596
+  },
+  {
+   "body": "mercury",
+   "place": "seoul",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 78.760895,
+   "altDeg": 21.268511,
+   "mag": 0.883,
+   "illumPct": 28.73571,
+   "diamArcsec": 9.117976
+  },
+  {
+   "body": "mercury",
+   "place": "seoul",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 304.833192,
+   "altDeg": -52.678275,
+   "mag": -0.459,
+   "illumPct": 58.51595,
+   "diamArcsec": 6.810334
+  },
+  {
+   "body": "mercury",
+   "place": "seoul",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 275.749346,
+   "altDeg": -49.025891,
+   "mag": -0.865,
+   "illumPct": 98.60805,
+   "diamArcsec": 4.705135
+  },
+  {
+   "body": "mercury",
+   "place": "seoul",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 82.13272,
+   "altDeg": -32.233091,
+   "mag": 0.39,
+   "illumPct": 42.83755,
+   "diamArcsec": 8.163371
+  },
+  {
+   "body": "mercury",
+   "place": "seoul",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 314.564762,
+   "altDeg": -19.416303,
+   "mag": 4.356,
+   "illumPct": 2.85119,
+   "diamArcsec": 11.8526
+  },
+  {
+   "body": "venus",
+   "place": "seoul",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 290.211676,
+   "altDeg": 10.012621,
+   "mag": -4.648,
+   "illumPct": 14.37406,
+   "diamArcsec": 46.09585
+  },
+  {
+   "body": "venus",
+   "place": "seoul",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 70.766025,
+   "altDeg": 7.838503,
+   "mag": -4.023,
+   "illumPct": 72.83926,
+   "diamArcsec": 14.93466
+  },
+  {
+   "body": "venus",
+   "place": "seoul",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 329.933736,
+   "altDeg": -58.669132,
+   "mag": -4.875,
+   "illumPct": 18.49485,
+   "diamArcsec": 46.31542
+  },
+  {
+   "body": "venus",
+   "place": "seoul",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 348.614801,
+   "altDeg": -64.912089,
+   "mag": -4.68,
+   "illumPct": 42.59203,
+   "diamArcsec": 29.07338
+  },
+  {
+   "body": "venus",
+   "place": "seoul",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 93.143333,
+   "altDeg": -24.915436,
+   "mag": -4.025,
+   "illumPct": 75.95983,
+   "diamArcsec": 14.47921
+  },
+  {
+   "body": "venus",
+   "place": "seoul",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 343.022965,
+   "altDeg": -36.646878,
+   "mag": -4.72,
+   "illumPct": 24.62802,
+   "diamArcsec": 38.83115
+  },
+  {
+   "body": "mars",
+   "place": "seoul",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 338.733264,
+   "altDeg": -31.907291,
+   "mag": 1.387,
+   "illumPct": 96.24787,
+   "diamArcsec": 4.288973
+  },
+  {
+   "body": "mars",
+   "place": "seoul",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 139.490022,
+   "altDeg": 66.345923,
+   "mag": 1.346,
+   "illumPct": 95.60176,
+   "diamArcsec": 4.386766
+  },
+  {
+   "body": "mars",
+   "place": "seoul",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 40.148837,
+   "altDeg": -28.265111,
+   "mag": 0.558,
+   "illumPct": 89.53465,
+   "diamArcsec": 7.381646
+  },
+  {
+   "body": "mars",
+   "place": "seoul",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 59.124274,
+   "altDeg": -18.28468,
+   "mag": 0.04,
+   "illumPct": 91.48382,
+   "diamArcsec": 9.365408
+  },
+  {
+   "body": "mars",
+   "place": "seoul",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 264.581036,
+   "altDeg": 36.056085,
+   "mag": -0.903,
+   "illumPct": 98.2283,
+   "diamArcsec": 13.07423
+  },
+  {
+   "body": "mars",
+   "place": "seoul",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 283.74037,
+   "altDeg": 16.40664,
+   "mag": 1.731,
+   "illumPct": 96.17325,
+   "diamArcsec": 4.027284
+  },
+  {
+   "body": "jupiter",
+   "place": "seoul",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 147.088232,
+   "altDeg": 25.147625,
+   "mag": -2.546,
+   "illumPct": 99.89205,
+   "diamArcsec": 45.06864
+  },
+  {
+   "body": "jupiter",
+   "place": "seoul",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 76.402644,
+   "altDeg": 17.154908,
+   "mag": -1.827,
+   "illumPct": 99.78992,
+   "diamArcsec": 32.08472
+  },
+  {
+   "body": "jupiter",
+   "place": "seoul",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 42.34907,
+   "altDeg": -27.831322,
+   "mag": -2.119,
+   "illumPct": 99.13159,
+   "diamArcsec": 37.93659
+  },
+  {
+   "body": "jupiter",
+   "place": "seoul",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 65.53926,
+   "altDeg": -8.774067,
+   "mag": -2.337,
+   "illumPct": 99.39373,
+   "diamArcsec": 41.62534
+  },
+  {
+   "body": "jupiter",
+   "place": "seoul",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 267.487449,
+   "altDeg": 30.511976,
+   "mag": -2.477,
+   "illumPct": 99.76808,
+   "diamArcsec": 43.98631
+  },
+  {
+   "body": "jupiter",
+   "place": "seoul",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 205.964591,
+   "altDeg": 45.180755,
+   "mag": -2.142,
+   "illumPct": 99.21643,
+   "diamArcsec": 39.13642
+  },
+  {
+   "body": "saturn",
+   "place": "seoul",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 124.621339,
+   "altDeg": 6.232829,
+   "mag": 0.079,
+   "illumPct": 99.99441,
+   "diamArcsec": 18.33585
+  },
+  {
+   "body": "saturn",
+   "place": "seoul",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 216.693324,
+   "altDeg": 49.868957,
+   "mag": 0.813,
+   "illumPct": 99.72785,
+   "diamArcsec": 17.20412
+  },
+  {
+   "body": "saturn",
+   "place": "seoul",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 176.379947,
+   "altDeg": 53.255498,
+   "mag": 0.557,
+   "illumPct": 99.83876,
+   "diamArcsec": 18.98755
+  },
+  {
+   "body": "saturn",
+   "place": "seoul",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 222.573415,
+   "altDeg": 44.801493,
+   "mag": 0.696,
+   "illumPct": 99.73202,
+   "diamArcsec": 18.0335
+  },
+  {
+   "body": "saturn",
+   "place": "seoul",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 16.737853,
+   "altDeg": -47.604071,
+   "mag": 0.77,
+   "illumPct": 99.9524,
+   "diamArcsec": 16.16378
+  },
+  {
+   "body": "saturn",
+   "place": "seoul",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 196.432256,
+   "altDeg": 45.751102,
+   "mag": 0.614,
+   "illumPct": 99.77658,
+   "diamArcsec": 17.99618
+  },
+  {
+   "body": "sun",
+   "place": "quito",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 66.234196,
+   "altDeg": 10.4726,
+   "mag": -26.708,
+   "illumPct": 100,
+   "diamArcsec": 1888.336
+  },
+  {
+   "body": "sun",
+   "place": "quito",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 293.805517,
+   "altDeg": -10.25185,
+   "mag": -26.707,
+   "illumPct": 100,
+   "diamArcsec": 1887.915
+  },
+  {
+   "body": "sun",
+   "place": "quito",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 110.360726,
+   "altDeg": 14.276404,
+   "mag": -26.768,
+   "illumPct": 100,
+   "diamArcsec": 1941.577
+  },
+  {
+   "body": "sun",
+   "place": "quito",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 113.871234,
+   "altDeg": 11.079731,
+   "mag": -26.778,
+   "illumPct": 100,
+   "diamArcsec": 1950.154
+  },
+  {
+   "body": "sun",
+   "place": "quito",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 246.871015,
+   "altDeg": 80.265283,
+   "mag": -26.757,
+   "illumPct": 100,
+   "diamArcsec": 1931.794
+  },
+  {
+   "body": "sun",
+   "place": "quito",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 66.240213,
+   "altDeg": 10.341212,
+   "mag": -26.708,
+   "illumPct": 100,
+   "diamArcsec": 1888.954
+  },
+  {
+   "body": "moon",
+   "place": "quito",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 251.149981,
+   "altDeg": 18.301811,
+   "mag": -11.996,
+   "illumPct": 93.68532,
+   "diamArcsec": 1928.884
+  },
+  {
+   "body": "moon",
+   "place": "quito",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 278.815623,
+   "altDeg": 67.692064,
+   "mag": -9.678,
+   "illumPct": 40.31226,
+   "diamArcsec": 1899.978
+  },
+  {
+   "body": "moon",
+   "place": "quito",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 281.260132,
+   "altDeg": -69.150123,
+   "mag": -11.262,
+   "illumPct": 78.63777,
+   "diamArcsec": 1852.841
+  },
+  {
+   "body": "moon",
+   "place": "quito",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 305.100573,
+   "altDeg": -46.868689,
+   "mag": -11.872,
+   "illumPct": 89.95969,
+   "diamArcsec": 1942.216
+  },
+  {
+   "body": "moon",
+   "place": "quito",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 52.503093,
+   "altDeg": 71.082944,
+   "mag": -6.719,
+   "illumPct": 6.0679,
+   "diamArcsec": 1884.206
+  },
+  {
+   "body": "moon",
+   "place": "quito",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 87.853181,
+   "altDeg": -80.380152,
+   "mag": -10.175,
+   "illumPct": 51.33183,
+   "diamArcsec": 1893.53
+  },
+  {
+   "body": "mercury",
+   "place": "quito",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 64.850794,
+   "altDeg": -7.327212,
+   "mag": -0.615,
+   "illumPct": 75.80721,
+   "diamArcsec": 5.82856
+  },
+  {
+   "body": "mercury",
+   "place": "quito",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 292.095587,
+   "altDeg": 13.409753,
+   "mag": 0.884,
+   "illumPct": 28.73094,
+   "diamArcsec": 9.117908
+  },
+  {
+   "body": "mercury",
+   "place": "quito",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 104.429158,
+   "altDeg": 33.132424,
+   "mag": -0.459,
+   "illumPct": 58.51388,
+   "diamArcsec": 6.810729
+  },
+  {
+   "body": "mercury",
+   "place": "quito",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 115.255223,
+   "altDeg": 17.301368,
+   "mag": -0.865,
+   "illumPct": 98.60752,
+   "diamArcsec": 4.705283
+  },
+  {
+   "body": "mercury",
+   "place": "quito",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 247.027214,
+   "altDeg": 53.730661,
+   "mag": 0.39,
+   "illumPct": 42.84031,
+   "diamArcsec": 8.163936
+  },
+  {
+   "body": "mercury",
+   "place": "quito",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 70.128031,
+   "altDeg": 18.204472,
+   "mag": 4.357,
+   "illumPct": 2.84902,
+   "diamArcsec": 11.85317
+  },
+  {
+   "body": "venus",
+   "place": "quito",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 66.56297,
+   "altDeg": -19.608915,
+   "mag": -4.648,
+   "illumPct": 14.38082,
+   "diamArcsec": 46.09309
+  },
+  {
+   "body": "venus",
+   "place": "quito",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 293.086149,
+   "altDeg": 28.873565,
+   "mag": -4.023,
+   "illumPct": 72.83625,
+   "diamArcsec": 14.93486
+  },
+  {
+   "body": "venus",
+   "place": "quito",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 104.095177,
+   "altDeg": 48.382389,
+   "mag": -4.875,
+   "illumPct": 18.49174,
+   "diamArcsec": 46.3242
+  },
+  {
+   "body": "venus",
+   "place": "quito",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 114.057233,
+   "altDeg": 57.323494,
+   "mag": -4.681,
+   "illumPct": 42.59034,
+   "diamArcsec": 29.07716
+  },
+  {
+   "body": "venus",
+   "place": "quito",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 246.82646,
+   "altDeg": 41.618078,
+   "mag": -4.025,
+   "illumPct": 75.96194,
+   "diamArcsec": 14.47979
+  },
+  {
+   "body": "venus",
+   "place": "quito",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 68.170596,
+   "altDeg": 48.430643,
+   "mag": -4.72,
+   "illumPct": 24.62328,
+   "diamArcsec": 38.83634
+  },
+  {
+   "body": "mars",
+   "place": "quito",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 65.236466,
+   "altDeg": 42.885194,
+   "mag": 1.387,
+   "illumPct": 96.24743,
+   "diamArcsec": 4.289074
+  },
+  {
+   "body": "mars",
+   "place": "quito",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 296.629199,
+   "altDeg": -45.440186,
+   "mag": 1.346,
+   "illumPct": 95.60209,
+   "diamArcsec": 4.386623
+  },
+  {
+   "body": "mars",
+   "place": "quito",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 324.762648,
+   "altDeg": 72.331381,
+   "mag": 0.558,
+   "illumPct": 89.53562,
+   "diamArcsec": 7.382
+  },
+  {
+   "body": "mars",
+   "place": "quito",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 291.510297,
+   "altDeg": 57.390839,
+   "mag": 0.04,
+   "illumPct": 91.48549,
+   "diamArcsec": 9.36587
+  },
+  {
+   "body": "mars",
+   "place": "quito",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 59.697336,
+   "altDeg": -54.105292,
+   "mag": -0.903,
+   "illumPct": 98.22906,
+   "diamArcsec": 13.07314
+  },
+  {
+   "body": "mars",
+   "place": "quito",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 66.419372,
+   "altDeg": -28.571945,
+   "mag": 1.731,
+   "illumPct": 96.17379,
+   "diamArcsec": 4.027227
+  },
+  {
+   "body": "jupiter",
+   "place": "quito",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 246.365347,
+   "altDeg": -30.670737,
+   "mag": -2.546,
+   "illumPct": 99.89201,
+   "diamArcsec": 45.06823
+  },
+  {
+   "body": "jupiter",
+   "place": "quito",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 292.181481,
+   "altDeg": 18.09163,
+   "mag": -1.827,
+   "illumPct": 99.78986,
+   "diamArcsec": 32.08472
+  },
+  {
+   "body": "jupiter",
+   "place": "quito",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 318.697377,
+   "altDeg": 71.662559,
+   "mag": -2.119,
+   "illumPct": 99.13166,
+   "diamArcsec": 37.93703
+  },
+  {
+   "body": "jupiter",
+   "place": "quito",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 289.681802,
+   "altDeg": 46.080161,
+   "mag": -2.337,
+   "illumPct": 99.39385,
+   "diamArcsec": 41.62567
+  },
+  {
+   "body": "jupiter",
+   "place": "quito",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 64.990257,
+   "altDeg": -49.017177,
+   "mag": -2.477,
+   "illumPct": 99.76813,
+   "diamArcsec": 43.98578
+  },
+  {
+   "body": "jupiter",
+   "place": "quito",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 240.527524,
+   "altDeg": -81.479671,
+   "mag": -2.142,
+   "illumPct": 99.21641,
+   "diamArcsec": 39.13585
+  },
+  {
+   "body": "saturn",
+   "place": "quito",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 247.553512,
+   "altDeg": -2.058878,
+   "mag": 0.079,
+   "illumPct": 99.99441,
+   "diamArcsec": 18.33584
+  },
+  {
+   "body": "saturn",
+   "place": "quito",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 318.015858,
+   "altDeg": -85.879157,
+   "mag": 0.813,
+   "illumPct": 99.72784,
+   "diamArcsec": 17.20399
+  },
+  {
+   "body": "saturn",
+   "place": "quito",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 271.553901,
+   "altDeg": -62.377801,
+   "mag": 0.557,
+   "illumPct": 99.83876,
+   "diamArcsec": 18.98739
+  },
+  {
+   "body": "saturn",
+   "place": "quito",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 77.670038,
+   "altDeg": -86.682161,
+   "mag": 0.696,
+   "illumPct": 99.73203,
+   "diamArcsec": 18.03336
+  },
+  {
+   "body": "saturn",
+   "place": "quito",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 75.266274,
+   "altDeg": 75.302013,
+   "mag": 0.77,
+   "illumPct": 99.9524,
+   "diamArcsec": 16.1639
+  },
+  {
+   "body": "saturn",
+   "place": "quito",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 248.136179,
+   "altDeg": -74.942497,
+   "mag": 0.614,
+   "illumPct": 99.77657,
+   "diamArcsec": 17.99604
+  },
+  {
+   "body": "sun",
+   "place": "sydney",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 254.852901,
+   "altDeg": -62.698803,
+   "mag": -26.708,
+   "illumPct": 100,
+   "diamArcsec": 1888.252
+  },
+  {
+   "body": "sun",
+   "place": "sydney",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 29.973245,
+   "altDeg": 26.306851,
+   "mag": -26.707,
+   "illumPct": 100,
+   "diamArcsec": 1887.965
+  },
+  {
+   "body": "sun",
+   "place": "sydney",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 207.945795,
+   "altDeg": -31.251524,
+   "mag": -26.768,
+   "illumPct": 100,
+   "diamArcsec": 1941.512
+  },
+  {
+   "body": "sun",
+   "place": "sydney",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 209.138306,
+   "altDeg": -26.684657,
+   "mag": -26.778,
+   "illumPct": 100,
+   "diamArcsec": 1950.099
+  },
+  {
+   "body": "sun",
+   "place": "sydney",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 112.161126,
+   "altDeg": -23.095473,
+   "mag": -26.757,
+   "illumPct": 100,
+   "diamArcsec": 1931.679
+  },
+  {
+   "body": "sun",
+   "place": "sydney",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 255.001787,
+   "altDeg": -62.586499,
+   "mag": -26.708,
+   "illumPct": 100,
+   "diamArcsec": 1888.87
+  },
+  {
+   "body": "moon",
+   "place": "sydney",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 89.512231,
+   "altDeg": 33.226394,
+   "mag": -11.959,
+   "illumPct": 92.93923,
+   "diamArcsec": 1936.585
+  },
+  {
+   "body": "moon",
+   "place": "sydney",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 97.972495,
+   "altDeg": -18.058306,
+   "mag": -9.669,
+   "illumPct": 41.02843,
+   "diamArcsec": 1861.286
+  },
+  {
+   "body": "moon",
+   "place": "sydney",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 318.695544,
+   "altDeg": 42.472601,
+   "mag": -11.325,
+   "illumPct": 78.76867,
+   "diamArcsec": 1903.523
+  },
+  {
+   "body": "moon",
+   "place": "sydney",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 347.629611,
+   "altDeg": 30.635677,
+   "mag": -11.936,
+   "illumPct": 90.26818,
+   "diamArcsec": 1984.902
+  },
+  {
+   "body": "moon",
+   "place": "sydney",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 117.474281,
+   "altDeg": -51.516667,
+   "mag": -6.679,
+   "illumPct": 6.18186,
+   "diamArcsec": 1831.177
+  },
+  {
+   "body": "moon",
+   "place": "sydney",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 288.670092,
+   "altDeg": 23.725697,
+   "mag": -10.189,
+   "illumPct": 50.44057,
+   "diamArcsec": 1939.154
+  },
+  {
+   "body": "mercury",
+   "place": "sydney",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 271.210978,
+   "altDeg": -47.369323,
+   "mag": -0.615,
+   "illumPct": 75.80467,
+   "diamArcsec": 5.82843
+  },
+  {
+   "body": "mercury",
+   "place": "sydney",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 51.646063,
+   "altDeg": 13.990536,
+   "mag": 0.883,
+   "illumPct": 28.73493,
+   "diamArcsec": 9.117914
+  },
+  {
+   "body": "mercury",
+   "place": "sydney",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 188.614234,
+   "altDeg": -43.589271,
+   "mag": -0.459,
+   "illumPct": 58.5164,
+   "diamArcsec": 6.810365
+  },
+  {
+   "body": "mercury",
+   "place": "sydney",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 202.276951,
+   "altDeg": -28.569828,
+   "mag": -0.865,
+   "illumPct": 98.60793,
+   "diamArcsec": 4.705174
+  },
+  {
+   "body": "mercury",
+   "place": "sydney",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 104.660062,
+   "altDeg": 2.409875,
+   "mag": 0.39,
+   "illumPct": 42.83633,
+   "diamArcsec": 8.163613
+  },
+  {
+   "body": "mercury",
+   "place": "sydney",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 236.386939,
+   "altDeg": -65.978683,
+   "mag": 4.356,
+   "illumPct": 2.85021,
+   "diamArcsec": 11.85208
+  },
+  {
+   "body": "venus",
+   "place": "sydney",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 274.583647,
+   "altDeg": -35.242548,
+   "mag": -4.648,
+   "illumPct": 14.37372,
+   "diamArcsec": 46.09179
+  },
+  {
+   "body": "venus",
+   "place": "sydney",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 63.102607,
+   "altDeg": 3.404514,
+   "mag": -4.023,
+   "illumPct": 72.8388,
+   "diamArcsec": 14.93462
+  },
+  {
+   "body": "venus",
+   "place": "sydney",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 167.317547,
+   "altDeg": -45.87068,
+   "mag": -4.875,
+   "illumPct": 18.49532,
+   "diamArcsec": 46.31616
+  },
+  {
+   "body": "venus",
+   "place": "sydney",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 155.206337,
+   "altDeg": -39.78135,
+   "mag": -4.68,
+   "illumPct": 42.59228,
+   "diamArcsec": 29.07395
+  },
+  {
+   "body": "venus",
+   "place": "sydney",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 101.487447,
+   "altDeg": 14.111848,
+   "mag": -4.025,
+   "illumPct": 75.95928,
+   "diamArcsec": 14.47957
+  },
+  {
+   "body": "venus",
+   "place": "sydney",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 152.320773,
+   "altDeg": -68.199852,
+   "mag": -4.72,
+   "illumPct": 24.62503,
+   "diamArcsec": 38.82988
+  },
+  {
+   "body": "mars",
+   "place": "sydney",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 162.072403,
+   "altDeg": -73.1742,
+   "mag": 1.387,
+   "illumPct": 96.24764,
+   "diamArcsec": 4.288937
+  },
+  {
+   "body": "mars",
+   "place": "sydney",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 350.13972,
+   "altDeg": 37.071496,
+   "mag": 1.346,
+   "illumPct": 95.60177,
+   "diamArcsec": 4.386739
+  },
+  {
+   "body": "mars",
+   "place": "sydney",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 94.499671,
+   "altDeg": -32.546051,
+   "mag": 0.558,
+   "illumPct": 89.53482,
+   "diamArcsec": 7.38163
+  },
+  {
+   "body": "mars",
+   "place": "sydney",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 85.806913,
+   "altDeg": -14.13446,
+   "mag": 0.04,
+   "illumPct": 91.48416,
+   "diamArcsec": 9.365436
+  },
+  {
+   "body": "mars",
+   "place": "sydney",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 288.95806,
+   "altDeg": -2.986659,
+   "mag": -0.903,
+   "illumPct": 98.22782,
+   "diamArcsec": 13.07374
+  },
+  {
+   "body": "mars",
+   "place": "sydney",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 277.916155,
+   "altDeg": -26.73384,
+   "mag": 1.731,
+   "illumPct": 96.17318,
+   "diamArcsec": 4.02723
+  },
+  {
+   "body": "jupiter",
+   "place": "sydney",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 27.15471,
+   "altDeg": 74.740304,
+   "mag": -2.546,
+   "illumPct": 99.89204,
+   "diamArcsec": 45.06887
+  },
+  {
+   "body": "jupiter",
+   "place": "sydney",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 55.306044,
+   "altDeg": 10.971106,
+   "mag": -1.827,
+   "illumPct": 99.78991,
+   "diamArcsec": 32.08469
+  },
+  {
+   "body": "jupiter",
+   "place": "sydney",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 94.034772,
+   "altDeg": -30.595271,
+   "mag": -2.119,
+   "illumPct": 99.1316,
+   "diamArcsec": 37.93658
+  },
+  {
+   "body": "jupiter",
+   "place": "sydney",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 77.835581,
+   "altDeg": -5.903992,
+   "mag": -2.337,
+   "illumPct": 99.39376,
+   "diamArcsec": 41.62536
+  },
+  {
+   "body": "jupiter",
+   "place": "sydney",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 284.690902,
+   "altDeg": -7.296657,
+   "mag": -2.477,
+   "illumPct": 99.76805,
+   "diamArcsec": 43.98605
+  },
+  {
+   "body": "jupiter",
+   "place": "sydney",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 297.795811,
+   "altDeg": 40.691923,
+   "mag": -2.142,
+   "illumPct": 99.21637,
+   "diamArcsec": 39.1364
+  },
+  {
+   "body": "saturn",
+   "place": "sydney",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 81.10266,
+   "altDeg": 54.810557,
+   "mag": 0.079,
+   "illumPct": 99.99441,
+   "diamArcsec": 18.33591
+  },
+  {
+   "body": "saturn",
+   "place": "sydney",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 300.350653,
+   "altDeg": 32.322519,
+   "mag": 0.813,
+   "illumPct": 99.72785,
+   "diamArcsec": 17.2041
+  },
+  {
+   "body": "saturn",
+   "place": "sydney",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 324.632722,
+   "altDeg": 49.53831,
+   "mag": 0.557,
+   "illumPct": 99.83876,
+   "diamArcsec": 18.98754
+  },
+  {
+   "body": "saturn",
+   "place": "sydney",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 293.619241,
+   "altDeg": 29.465403,
+   "mag": 0.696,
+   "illumPct": 99.73202,
+   "diamArcsec": 18.03348
+  },
+  {
+   "body": "saturn",
+   "place": "sydney",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 124.784349,
+   "altDeg": -45.185168,
+   "mag": 0.77,
+   "illumPct": 99.95241,
+   "diamArcsec": 16.16378
+  },
+  {
+   "body": "saturn",
+   "place": "sydney",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 302.721908,
+   "altDeg": 46.371224,
+   "mag": 0.614,
+   "illumPct": 99.77657,
+   "diamArcsec": 17.99618
+  },
+  {
+   "body": "sun",
+   "place": "tromso",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 203.753798,
+   "altDeg": 42.306029,
+   "mag": -26.708,
+   "illumPct": 100,
+   "diamArcsec": 1888.375
+  },
+  {
+   "body": "sun",
+   "place": "tromso",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 16.999178,
+   "altDeg": 4.035049,
+   "mag": -26.707,
+   "illumPct": 100,
+   "diamArcsec": 1887.935
+  },
+  {
+   "body": "sun",
+   "place": "tromso",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 201.164709,
+   "altDeg": -0.839243,
+   "mag": -26.768,
+   "illumPct": 100,
+   "diamArcsec": 1941.555
+  },
+  {
+   "body": "sun",
+   "place": "tromso",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 197.831088,
+   "altDeg": -4.134023,
+   "mag": -26.778,
+   "illumPct": 100,
+   "diamArcsec": 1950.131
+  },
+  {
+   "body": "sun",
+   "place": "tromso",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 284.070885,
+   "altDeg": -9.389612,
+   "mag": -26.757,
+   "illumPct": 100,
+   "diamArcsec": 1931.698
+  },
+  {
+   "body": "sun",
+   "place": "tromso",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 203.579294,
+   "altDeg": 42.330891,
+   "mag": -26.709,
+   "illumPct": 100,
+   "diamArcsec": 1888.994
+  },
+  {
+   "body": "moon",
+   "place": "tromso",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 344.626712,
+   "altDeg": -38.345094,
+   "mag": -11.944,
+   "illumPct": 93.40955,
+   "diamArcsec": 1898.359
+  },
+  {
+   "body": "moon",
+   "place": "tromso",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 298.562645,
+   "altDeg": -7.725048,
+   "mag": -9.659,
+   "illumPct": 40.68856,
+   "diamArcsec": 1866.717
+  },
+  {
+   "body": "moon",
+   "place": "tromso",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 75.983266,
+   "altDeg": -1.610035,
+   "mag": -11.303,
+   "illumPct": 78.85715,
+   "diamArcsec": 1881.183
+  },
+  {
+   "body": "moon",
+   "place": "tromso",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 53.695339,
+   "altDeg": 11.2852,
+   "mag": -11.929,
+   "illumPct": 90.37958,
+   "diamArcsec": 1973.887
+  },
+  {
+   "body": "moon",
+   "place": "tromso",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 266.832069,
+   "altDeg": 12.022134,
+   "mag": -6.608,
+   "illumPct": 5.64788,
+   "diamArcsec": 1861.372
+  },
+  {
+   "body": "moon",
+   "place": "tromso",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 106.007415,
+   "altDeg": 5.441368,
+   "mag": -10.234,
+   "illumPct": 51.77781,
+   "diamArcsec": 1928.954
+  },
+  {
+   "body": "mercury",
+   "place": "tromso",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 179.265834,
+   "altDeg": 45.302335,
+   "mag": -0.615,
+   "illumPct": 75.80562,
+   "diamArcsec": 5.828741
+  },
+  {
+   "body": "mercury",
+   "place": "tromso",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 353.417765,
+   "altDeg": 1.20535,
+   "mag": 0.883,
+   "illumPct": 28.73381,
+   "diamArcsec": 9.117795
+  },
+  {
+   "body": "mercury",
+   "place": "tromso",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 220.340061,
+   "altDeg": 3.313998,
+   "mag": -0.459,
+   "illumPct": 58.51515,
+   "diamArcsec": 6.810585
+  },
+  {
+   "body": "mercury",
+   "place": "tromso",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 204.035167,
+   "altDeg": -5.645999,
+   "mag": -0.865,
+   "illumPct": 98.60793,
+   "diamArcsec": 4.705228
+  },
+  {
+   "body": "mercury",
+   "place": "tromso",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 305.673967,
+   "altDeg": -26.290539,
+   "mag": 0.39,
+   "illumPct": 42.84013,
+   "diamArcsec": 8.163409
+  },
+  {
+   "body": "mercury",
+   "place": "tromso",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 212.066145,
+   "altDeg": 36.565278,
+   "mag": 4.356,
+   "illumPct": 2.85078,
+   "diamArcsec": 11.85343
+  },
+  {
+   "body": "venus",
+   "place": "tromso",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 162.881383,
+   "altDeg": 41.705831,
+   "mag": -4.648,
+   "illumPct": 14.37773,
+   "diamArcsec": 46.09853
+  },
+  {
+   "body": "venus",
+   "place": "tromso",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 337.9245,
+   "altDeg": 1.199045,
+   "mag": -4.023,
+   "illumPct": 72.83788,
+   "diamArcsec": 14.9346
+  },
+  {
+   "body": "venus",
+   "place": "tromso",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 235.553229,
+   "altDeg": 1.980168,
+   "mag": -4.875,
+   "illumPct": 18.4944,
+   "diamArcsec": 46.3203
+  },
+  {
+   "body": "venus",
+   "place": "tromso",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 244.21012,
+   "altDeg": -4.400182,
+   "mag": -4.68,
+   "illumPct": 42.59223,
+   "diamArcsec": 29.07517
+  },
+  {
+   "body": "venus",
+   "place": "tromso",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 317.29668,
+   "altDeg": -32.998556,
+   "mag": -4.025,
+   "illumPct": 75.96142,
+   "diamArcsec": 14.47914
+  },
+  {
+   "body": "venus",
+   "place": "tromso",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 244.23986,
+   "altDeg": 24.062082,
+   "mag": -4.72,
+   "illumPct": 24.62856,
+   "diamArcsec": 38.83502
+  },
+  {
+   "body": "mars",
+   "place": "tromso",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 240.56076,
+   "altDeg": 28.980897,
+   "mag": 1.387,
+   "illumPct": 96.24788,
+   "diamArcsec": 4.289058
+  },
+  {
+   "body": "mars",
+   "place": "tromso",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 52.344413,
+   "altDeg": 6.468098,
+   "mag": 1.346,
+   "illumPct": 95.60179,
+   "diamArcsec": 4.386696
+  },
+  {
+   "body": "mars",
+   "place": "tromso",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 291.501562,
+   "altDeg": 7.25635,
+   "mag": 0.558,
+   "illumPct": 89.53535,
+   "diamArcsec": 7.381795
+  },
+  {
+   "body": "mars",
+   "place": "tromso",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 309.521706,
+   "altDeg": -1.607904,
+   "mag": 0.04,
+   "illumPct": 91.48474,
+   "diamArcsec": 9.365522
+  },
+  {
+   "body": "mars",
+   "place": "tromso",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 122.252159,
+   "altDeg": 29.384301,
+   "mag": -0.903,
+   "illumPct": 98.22909,
+   "diamArcsec": 13.07416
+  },
+  {
+   "body": "mars",
+   "place": "tromso",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 151.632778,
+   "altDeg": 39.035706,
+   "mag": 1.73,
+   "illumPct": 96.17358,
+   "diamArcsec": 4.027309
+  },
+  {
+   "body": "jupiter",
+   "place": "tromso",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 47.839177,
+   "altDeg": -34.787544,
+   "mag": -2.546,
+   "illumPct": 99.89205,
+   "diamArcsec": 45.0682
+  },
+  {
+   "body": "jupiter",
+   "place": "tromso",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 348.740431,
+   "altDeg": 1.031952,
+   "mag": -1.827,
+   "illumPct": 99.78989,
+   "diamArcsec": 32.08466
+  },
+  {
+   "body": "jupiter",
+   "place": "tromso",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 293.050114,
+   "altDeg": 5.996167,
+   "mag": -2.119,
+   "illumPct": 99.13164,
+   "diamArcsec": 37.93677
+  },
+  {
+   "body": "jupiter",
+   "place": "tromso",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 320.872208,
+   "altDeg": -2.33492,
+   "mag": -2.337,
+   "illumPct": 99.39379,
+   "diamArcsec": 41.62538
+  },
+  {
+   "body": "jupiter",
+   "place": "tromso",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 129.180792,
+   "altDeg": 30.068753,
+   "mag": -2.477,
+   "illumPct": 99.76812,
+   "diamArcsec": 43.98631
+  },
+  {
+   "body": "jupiter",
+   "place": "tromso",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 91.394465,
+   "altDeg": -3.751906,
+   "mag": -2.142,
+   "illumPct": 99.21648,
+   "diamArcsec": 39.13616
+  },
+  {
+   "body": "saturn",
+   "place": "tromso",
+   "utc": "1900-06-15T12:00:00Z",
+   "azDeg": 12.21852,
+   "altDeg": -42.414245,
+   "mag": 0.079,
+   "illumPct": 99.99441,
+   "diamArcsec": 18.33578
+  },
+  {
+   "body": "saturn",
+   "place": "tromso",
+   "utc": "2026-06-21T00:00:00Z",
+   "azDeg": 93.252993,
+   "altDeg": 4.662525,
+   "mag": 0.813,
+   "illumPct": 99.72784,
+   "diamArcsec": 17.20407
+  },
+  {
+   "body": "saturn",
+   "place": "tromso",
+   "utc": "2026-11-20T12:00:00Z",
+   "azDeg": 70.691095,
+   "altDeg": -6.060832,
+   "mag": 0.557,
+   "illumPct": 99.83876,
+   "diamArcsec": 18.98746
+  },
+  {
+   "body": "saturn",
+   "place": "tromso",
+   "utc": "2026-12-21T12:00:00Z",
+   "azDeg": 99.714684,
+   "altDeg": 4.526128,
+   "mag": 0.696,
+   "illumPct": 99.73203,
+   "diamArcsec": 18.03345
+  },
+  {
+   "body": "saturn",
+   "place": "tromso",
+   "utc": "2027-03-10T18:00:00Z",
+   "azDeg": 264.843135,
+   "altDeg": 5.667408,
+   "mag": 0.77,
+   "illumPct": 99.9524,
+   "diamArcsec": 16.16384
+  },
+  {
+   "body": "saturn",
+   "place": "tromso",
+   "utc": "2100-06-15T12:00:00Z",
+   "azDeg": 85.695282,
+   "altDeg": -7.329051,
+   "mag": 0.614,
+   "illumPct": 99.7766,
+   "diamArcsec": 17.99611
+  }
+ ]
+}
