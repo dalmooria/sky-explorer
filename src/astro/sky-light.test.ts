@@ -1,0 +1,55 @@
+import { describe, expect, test } from 'vitest';
+import horizons from '../../tests/fixtures/horizons.v1.json';
+import { bodyState } from './bodies';
+import { moonWash, starVisibility } from './sky-light';
+import type { Place } from './types';
+
+const tromso: Place = { id: 'tromso', nameKo: '트롬쇠', latDeg: 69.65, lonDeg: 18.96, elevationM: 50, timeZone: 'Europe/Oslo' };
+
+describe('starVisibility', () => {
+  test('0 when the Sun is at or above -2 deg', () => {
+    expect(starVisibility(-2)).toBe(0);
+    expect(starVisibility(30)).toBe(0);
+  });
+  test('1 when the Sun is at or below -14 deg', () => {
+    expect(starVisibility(-14)).toBe(1);
+    expect(starVisibility(-60)).toBe(1);
+  });
+  test('linear in between', () => {
+    expect(starVisibility(-8)).toBeCloseTo(0.5, 10);
+  });
+});
+
+describe('moonWash', () => {
+  test('0 when the Moon is at or below the horizon, whatever the phase', () => {
+    expect(moonWash(0, 1)).toBe(0);
+    expect(moonWash(-20, 1)).toBe(0);
+  });
+  test('1 for a full Moon at 30 deg or higher', () => {
+    expect(moonWash(30, 1)).toBe(1);
+    expect(moonWash(80, 1)).toBe(1);
+  });
+  test('altitude ratio times illuminated fraction', () => {
+    expect(moonWash(15, 0.5)).toBeCloseTo(0.25, 10);
+  });
+});
+
+describe('Tromso polar day and night', () => {
+  const row = (utc: string) => {
+    const r = horizons.rows.find((x) => x.body === 'sun' && x.place === 'tromso' && x.utc === utc);
+    if (!r) throw new Error('missing fixture row ' + utc);
+    return r;
+  };
+  test('midnight sun on 2026-06-21T00:00Z', () => {
+    const when = '2026-06-21T00:00:00Z';
+    expect(row(when).altDeg).toBeGreaterThan(0);
+    const alt = bodyState('sun', tromso, new Date(when)).horizontal.altDeg;
+    expect(alt).toBeGreaterThan(0);
+    expect(starVisibility(alt)).toBe(0);
+  });
+  test('polar night on 2026-12-21T12:00Z', () => {
+    const when = '2026-12-21T12:00:00Z';
+    expect(row(when).altDeg).toBeLessThan(0);
+    expect(bodyState('sun', tromso, new Date(when)).horizontal.altDeg).toBeLessThan(0);
+  });
+});
