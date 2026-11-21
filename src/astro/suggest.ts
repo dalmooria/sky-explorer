@@ -1,0 +1,216 @@
+import { AstroTime, Rotation_EQJ_EQD, RotateVector, Vector } from 'astronomy-engine';
+import { clampInstant } from '../time/zoned';
+import type { Target } from '../targets/targets';
+import { bodyState } from './bodies';
+import { classify, skyClassOf, SUN_LIMIT_DEG, tooCloseToSun, type SkyClass } from './observability';
+import { moonWash } from './sky-light';
+import { starAtEpoch } from './stars';
+import { separationDeg, targetHorizontal } from './target-position';
+import type { Place } from './types';
+
+export type Suggestion =
+  | { kind: 'goTo'; instant: Date; quality: 'good' | 'ok'; withinDay: boolean } // 가장 이른 good. 1년 안에 good 이 없으면 가장 이른 ok
+  | { kind: 'neverRises' } // 고정 대상이 이 위도에서 지평선 위로 오르지 않는다
+  | { kind: 'noNight' } // 1년 안에 해가 기준 아래로 내려가는 때가 없다
+  | { kind: 'none' }; // 그 밖(1년 안에 찾지 못함, 또는 날짜 범위의 끝)
+
+export interface SkyTable {
+  sunAlt(when: Date): number;
+  moon(when: Date): { altDeg: number; wash: number };
+}
+
+const MIN = 60_000;
+const DAY = 86_400_000;
+const GRID_MS = 10 * MIN;
+const SEARCH_DAYS = 366;
+const DEG = Math.PI / 180;
+
+/**
+ * 장소마다 해와 달의 값을 기억해 두고 여러 대상이 함께 쓴다.
+ * 10분 격자의 값을 기억하고, 격자 사이는 직선으로 보간한다(해·달의 고도는 10분 사이에 거의 직선이다).
+ * 격자 위의 순간이면 보간 없이 그 값이다. 훑기는 격자 위의 순간만 보므로 큰 훑기는 계산을 서로 나눠 쓴다.
+ */
+export function createSkyTable(place: Place): SkyTable {
+  const sunGrid = new Map<number, number>();
+  const moonGrid = new Map<number, { altDeg: number; illum: number }>();
+  const sunAt = (k: number): number => {
+    let v = sunGrid.get(k);
+    if (v === undefined) {
+      v = bodyState('sun', place, new Date(k * GRID_MS)).horizontal.altDeg;
+      sunGrid.set(k, v);
+    }
+    return v;
+  };
+  const moonAt = (k: number): { altDeg: number; illum: number } => {
+    let v = moonGrid.get(k);
+    if (!v) {
+      const m = bodyState('moon', place, new Date(k * GRID_MS));
+      v = { altDeg: m.horizontal.altDeg, illum: m.illuminatedFraction };
+      moonGrid.set(k, v);
+    }
+    return v;
+  };
+  return {
+    sunAlt(when) {
+      const ms = when.getTime();
+      const k = Math.floor(ms / GRID_MS);
+      const f = (ms - k * GRID_MS) / GRID_MS;
+      const a = sunAt(k);
+      return f === 0 ? a : a + (sunAt(k + 1) - a) * f;
+    },
+    moon(when) {
+      const ms = when.getTime();
+      const k = Math.floor(ms / GRID_MS);
+      const f = (ms - k * GRID_MS) / GRID_MS;
+      const a = moonAt(k);
+      if (f === 0) return { altDeg: a.altDeg, wash: moonWash(a.altDeg, a.illum) };
+      const b = moonAt(k + 1);
+      const alt = a.altDeg + (b.altDeg - a.altDeg) * f;
+      return { altDeg: alt, wash: moonWash(alt, a.illum + (b.illum - a.illum) * f) };
+    },
+  };
+}
+
+interface Ctx {
+  t: Target;
+  place: Place;
+  table: SkyTable;
+  skyClass: SkyClass;
+  sunLimit: number;
+  isMoon: boolean;
+  maxMs: number;
+}
+
+function makeCtx(t: Target, place: Place, table: SkyTable): Ctx {
+  const skyClass = skyClassOf(t);
+  return {
+    t,
+    place,
+    table,
+    skyClass,
+    sunLimit: SUN_LIMIT_DEG[skyClass],
+    isMoon: t.kind === 'moon',
+    // 아주 먼 미래를 주면 범위의 끝으로 잘린다.
+    maxMs: clampInstant(place.timeZone, new Date(8.64e15)).getTime(),
+  };
+}
+
+/** 0 = 못 봄(below, tooBright), 1 = ok, 2 = good. 해가 기준보다 높으면 대상의 위치를 계산하지 않는다. */
+function levelAt(c: Ctx, ms: number): 0 | 1 | 2 {
+  const when = new Date(ms);
+  const sun = c.table.sunAlt(when);
+  if (sun > c.sunLimit) return 0;
+  let moonAlt = -90;
+  let wash = 0;
+  if (c.skyClass === 'faint') {
+    const m = c.table.moon(when);
+    moonAlt = m.altDeg;
+    wash = m.wash;
+  }
+  const hor = targetHorizontal(c.t, c.place, when);
+  const { state } = classify({ skyClass: c.skyClass, altDeg: hor.altDeg, sunAltDeg: sun, moonAltDeg: moonAlt, moonWash: wash, isMoon: c.isMoon });
+  return state === 'good' ? 2 : state === 'ok' ? 1 : 0;
+}
+
+/** prev(받아들이지 않음)와 cur(받아들임) 사이를 큰 간격부터 차례로 좁혀 처음 받아들이는 순간을 돌려준다. */
+function refine(prev: number, cur: number, stepsMs: number[], accept: (ms: number) => boolean): number {
+  for (const s of stepsMs) {
+    let t = s === MIN ? prev + MIN : (Math.floor(prev / s) + 1) * s;
+    let last = prev;
+    while (t < cur) {
+      if (accept(t)) {
+        cur = t;
+        break;
+      }
+      last = t;
+      t += s;
+    }
+    prev = last;
+  }
+  return cur;
+}
+
+/** [start, end] 를 stepMs 간격(격자 위의 순간)으로 훑어 처음 받아들이는 순간을 1분까지 좁힌다. */
+function scanWindow(start: number, end: number, stepMs: number, refineSteps: number[], accept: (ms: number) => boolean): number | null {
+  if (end < start) return null;
+  let prev: number | null = null;
+  let t = start;
+  for (;;) {
+    if (accept(t)) return prev === null ? t : refine(prev, t, refineSteps, accept);
+    prev = t;
+    if (t >= end) return null;
+    t = Math.min((Math.floor(t / stepMs) + 1) * stepMs, end);
+  }
+}
+
+/** 24시간(10분 간격), 그다음 하루씩 366일까지(30분 간격). 처음 받아들이는 순간. */
+function findFirst(c: Ctx, from: number, accept: (ms: number) => boolean): { ms: number; withinDay: boolean } | null {
+  const horizonEnd = Math.min(from + SEARCH_DAYS * DAY, c.maxMs);
+  const first = scanWindow(from, Math.min(from + DAY, horizonEnd), 10 * MIN, [MIN], accept);
+  if (first !== null) return { ms: first, withinDay: true };
+  for (let d = 1; d < SEARCH_DAYS; d++) {
+    const start = from + d * DAY;
+    if (start > horizonEnd) break;
+    const ms = scanWindow(start, Math.min(start + DAY, horizonEnd), 30 * MIN, [10 * MIN, MIN], accept);
+    if (ms !== null) return { ms, withinDay: false };
+  }
+  return null;
+}
+
+/** 그 날짜의 적도에서의 적위(고유운동과 세차·장동을 넣은 값). */
+function declinationOfDateDeg(t: Target, when: Date): number {
+  const src = t.star ?? { ...t.position!, pmRaMasYr: 0, pmDecMasYr: 0 };
+  const { raHours, decDeg } = starAtEpoch(src, when);
+  const ra = raHours * 15 * DEG;
+  const dec = decDeg * DEG;
+  const v = new Vector(Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec), new AstroTime(when));
+  const r = RotateVector(Rotation_EQJ_EQD(when), v);
+  return Math.asin(Math.max(-1, Math.min(1, r.z / Math.hypot(r.x, r.y, r.z)))) / DEG;
+}
+
+/** 고정 대상만. 최대 고도 = 90° − |위도 − 적위| 가 0 보다 작으면 지평선 위로 오르지 않는다. */
+function neverRises(t: Target, place: Place, when: Date): boolean {
+  if (t.body) return false;
+  return 90 - Math.abs(place.latDeg - declinationOfDateDeg(t, when)) < 0;
+}
+
+/** 지금 good 이면 null. */
+export function suggest(t: Target, place: Place, from: Date, table: SkyTable = createSkyTable(place)): Suggestion | null {
+  const start = clampInstant(place.timeZone, from);
+  if (neverRises(t, place, start)) return { kind: 'neverRises' };
+  const c = makeCtx(t, place, table);
+  const t0 = start.getTime();
+  if (levelAt(c, t0) === 2) return null;
+  const good = findFirst(c, t0, (ms) => levelAt(c, ms) === 2);
+  if (good) return { kind: 'goTo', instant: new Date(good.ms), quality: 'good', withinDay: good.withinDay };
+  const ok = findFirst(c, t0, (ms) => levelAt(c, ms) >= 1);
+  if (ok) return { kind: 'goTo', instant: new Date(ok.ms), quality: 'ok', withinDay: ok.withinDay };
+  // 366일 전체를 볼 수 있었던 경우에만 "밤이 없다"고 말한다(범위의 끝에서 잘렸다면 알 수 없다).
+  const end = t0 + SEARCH_DAYS * DAY;
+  if (end <= c.maxMs) {
+    let sawDark = false;
+    for (let ms = t0; !sawDark; ms = Math.min((Math.floor(ms / (30 * MIN)) + 1) * 30 * MIN, end)) {
+      sawDark = table.sunAlt(new Date(ms)) <= c.sunLimit;
+      if (ms >= end) break;
+    }
+    if (!sawDark) return { kind: 'noNight' };
+  }
+  return { kind: 'none' };
+}
+
+/** R22 의 경고에서 갈 곳: 해 가까이가 아니고 상태가 ok 이상인 가장 이른 순간(24시간, 그다음 366일). 없으면 null. */
+export function suggestClearOfSun(t: Target, place: Place, from: Date, shownFieldDeg: number, table: SkyTable = createSkyTable(place)): Date | null {
+  const start = clampInstant(place.timeZone, from);
+  if (neverRises(t, place, start)) return null;
+  const c = makeCtx(t, place, table);
+  const accept = (ms: number): boolean => {
+    if (levelAt(c, ms) < 1) return false;
+    const when = new Date(ms);
+    const sunAltDeg = table.sunAlt(when);
+    if (sunAltDeg <= -1) return true; // tooCloseToSun 은 해 고도 > −1° 일 때만 참
+    const sunHor = bodyState('sun', place, when).horizontal;
+    return !tooCloseToSun({ sunAltDeg, sunSeparationDeg: separationDeg(targetHorizontal(t, place, when), sunHor) }, shownFieldDeg);
+  };
+  const found = findFirst(c, start.getTime(), accept);
+  return found ? new Date(found.ms) : null;
+}
