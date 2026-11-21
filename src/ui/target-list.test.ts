@@ -4,6 +4,7 @@ import { sortByObservability, type Observability, type ObservabilityInfo } from 
 import type { Suggestion } from '../astro/suggest';
 import { PLACES } from '../data/places';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
+import { localToInstant } from '../time/zoned';
 import { TARGETS } from '../targets/targets';
 import { createOverlays, type Overlays } from './overlays';
 import { createTargetList, type TargetList } from './target-list';
@@ -200,7 +201,7 @@ describe('target list: rows', () => {
 describe('target list: no good target', () => {
   test('shows the sentence and a go-to button for the first target', () => {
     plan = { [ids[4]]: info('ok', 40) };
-    const instant = new Date('2026-11-21T14:00:00Z');
+    const instant = new Date('2026-11-20T14:00:00Z'); // the same night
     mocks.suggest = () => ({ kind: 'goTo', instant, quality: 'good', withinDay: true });
     list.open();
     expect(document.querySelector('.tl-scroll')!.textContent).toContain('지금은 보기 좋은 대상이 없어.');
@@ -232,7 +233,7 @@ describe('target list: no good target', () => {
     expect(document.querySelector<HTMLElement>('.tl-goto')!.hidden).toBe(true);
   });
 
-  test('suggest is computed on open, place change and when the condition newly becomes true, never per tick', () => {
+  test('suggest is computed on open, on a place change and when the remembered one stops being valid, never per tick', () => {
     mocks.suggest = () => ({ kind: 'none' });
     list.open();
     expect(mocks.suggestCalls).toHaveLength(1);
@@ -245,12 +246,16 @@ describe('target list: no good target', () => {
     expect(mocks.tables).toBe(2);
     store.setInstant(new Date(T0.getTime() + 30 * 60_000));
     expect(mocks.suggestCalls).toHaveLength(2);
-    // 좋은 대상이 생겼다가 다시 없어지면 새로 계산한다.
+    // 좋은 대상이 생겼다가 다시 없어져도, 기억한 답(첫 줄의 대상과 상태가 같고 6시간 안)은 그대로 맞다.
     plan = { [ids[0]]: info('good', 50) };
     store.setInstant(new Date(T0.getTime() + 31 * 60_000));
     expect(mocks.suggestCalls).toHaveLength(2);
     plan = {};
     store.setInstant(new Date(T0.getTime() + 32 * 60_000));
+    expect(mocks.suggestCalls).toHaveLength(2);
+    // 갈 곳이 없는 답은 6시간까지만 믿는다(1초 뒤).
+    clock += 1000;
+    store.setInstant(new Date(T0.getTime() + 7 * 60 * 60_000));
     expect(mocks.suggestCalls).toHaveLength(3);
     list.close();
     list.open();
@@ -563,7 +568,7 @@ describe('target list: every suggestion kind in the no-good block', () => {
   });
 
   test('goTo shows the button that calls onGoTo with that instant', () => {
-    const instant = new Date('2026-12-01T13:00:00Z');
+    const instant = new Date('2026-11-20T13:00:00Z'); // within the day
     mocks.suggest = () => ({ kind: 'goTo', instant, quality: 'ok', withinDay: true });
     list.open();
     const go = document.querySelector<HTMLElement>('.tl-goto')!;
@@ -571,5 +576,63 @@ describe('target list: every suggestion kind in the no-good block', () => {
     expect(go.textContent).toBe('볼 수 있는 시간으로 이동');
     click(go);
     expect(goTos).toEqual([instant]);
+  });
+});
+
+describe('target list: the go-to suggestion does not go stale (whole-phase review fix 1)', () => {
+  const seoul = PLACES.find((p) => p.id === 'seoul')!;
+  const local = (y: number, mo: number, d: number, h: number, mi = 0) => localToInstant(seoul.timeZone, { year: y, month: mo, day: d, hour: h, minute: mi });
+  const goBtn = () => document.querySelector<HTMLElement>('.tl-goto')!;
+
+  test('Seoul, noon 21 Nov → noon 22 Nov with no good target: the button goes to 22 Nov, never back to 21 Nov 18:18', () => {
+    mocks.obs = null;
+    mocks.suggest = null;
+    store.setPlace(seoul);
+    store.setInstant(local(2026, 11, 21, 12));
+    list.open();
+    click(goBtn());
+    expect(goTos.at(-1)).toEqual(local(2026, 11, 21, 18, 18));
+    clock += 2000;
+    const next = local(2026, 11, 22, 12);
+    store.setInstant(next);
+    expect(document.querySelector<HTMLElement>('.tl-none')!.hidden).toBe(false);
+    click(goBtn());
+    expect(goTos.at(-1)!.getTime()).toBeGreaterThan(next.getTime());
+    expect(goTos.at(-1)!.getTime() - next.getTime()).toBeLessThan(86_400_000);
+  });
+
+  test('100 playback ticks with no good target and the same first row compute at most twice', () => {
+    mocks.suggest = () => ({ kind: 'none' });
+    list.open();
+    for (let i = 1; i <= 100; i++) {
+      clock += 16;
+      store.setInstant(new Date(T0.getTime() + i * (4 * 86_400_000) / 60));
+    }
+    expect(mocks.suggestCalls.length).toBeLessThanOrEqual(2);
+  });
+
+  test('property: 200 random jumps, the shown button never moves the instant backwards', () => {
+    const MIN = 60_000;
+    // 모든 대상이 below 이고, 첫 줄의 대상은 순간마다 바뀐다. 가짜 suggest 는 지금 순간 뒤의 어떤 때를 돌려준다.
+    mocks.obs = (id) => info('below', (ids.indexOf(id) * 37 + Math.floor(store.get().instant.getTime() / 3_600_000)) % 60 - 70);
+    mocks.suggest = () => {
+      const from = store.get().instant.getTime();
+      return { kind: 'goTo', instant: new Date(from + (1 + (Math.floor(from / MIN) % 3000)) * MIN), quality: 'good', withinDay: true };
+    };
+    list.open();
+    let seed = 11;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let pressed = 0;
+    for (let k = 0; k < 200; k++) {
+      clock += k % 3 === 0 ? 100 : 1500; // 가끔은 1초 안에 다시 뛴다(기다리는 동안)
+      store.setInstant(new Date(store.get().instant.getTime() + Math.round((rand() - 0.5) * 20 * 86_400_000)));
+      if (goBtn().hidden) continue;
+      const before = store.get().instant.getTime();
+      goTos.length = 0;
+      click(goBtn());
+      pressed++;
+      expect(goTos[0].getTime(), `#${k}`).toBeGreaterThan(before);
+    }
+    expect(pressed).toBeGreaterThan(100);
   });
 });

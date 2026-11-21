@@ -11,6 +11,7 @@ import { DRAWERS, type DrawInput, type DrawResult, type ObserveFrame } from '../
 import { NAKED_EYE, type Equipment } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
+import { localToInstant } from '../time/zoned';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { TARGETS, type TargetKind } from '../targets/targets';
 import { createOverlays, type Overlays } from './overlays';
@@ -89,6 +90,12 @@ let onOpenMap: ReturnType<typeof vi.fn<() => void>>;
 let onGoTo: ReturnType<typeof vi.fn<(instant: Date) => void>>;
 let sceneActive: boolean[];
 let size: { width: number; height: number };
+/** 제안을 다시 구하는 간격을 재는 시계(ms)와, 기다린 뒤의 예약(시험이 돌린다). */
+let clock: number;
+let timers: Array<{ fn: () => void; ms: number; cancelled: boolean }>;
+const runTimers = () => {
+  for (const t of timers.splice(0)) if (!t.cancelled) t.fn();
+};
 
 const ALL_KINDS: TargetKind[] = ['moon', 'planet', 'double', 'openCluster', 'globular', 'nebula', 'galaxy'];
 const drawers = (): typeof DRAWERS =>
@@ -114,6 +121,8 @@ function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?
   drawn = [];
   drawerResult = { notes: [] };
   size = { width: 300, height: 300 };
+  clock = 0;
+  timers = [];
   onOpenList = vi.fn<() => void>(); onOpenMap = vi.fn<() => void>(); onGoTo = vi.fn<(instant: Date) => void>();
   screen = createObserveScreen({
     container, store, overlays, skyStars: STARS,
@@ -123,6 +132,12 @@ function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?
     requestFrame: (cb) => rafQueue.push(cb),
     cancelFrame: (id) => void (rafQueue[id - 1] = null),
     drawers: opts.drawers ?? drawers(),
+    now: () => clock,
+    schedule: (fn, ms) => {
+      const t = { fn, ms, cancelled: false };
+      timers.push(t);
+      return () => void (t.cancelled = true);
+    },
     ...opts.extra,
   });
 }
@@ -465,7 +480,8 @@ describe('상의 방향 안내', () => {
 describe('볼 수 없을 때', () => {
   test('below: 그리는 함수가 불리지 않고 상태 문장과 제안의 글·단추가 보인다', () => {
     mocks.obs = () => info('below', { altDeg: -20 });
-    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
+    // 같은 날 밤(2시간 뒤)
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-20T14:00:00Z'), quality: 'good', withinDay: true });
     screen.open();
     expect(drawn).toHaveLength(0);
     expect(guideText()).toContain(STATE_TEXT.below);
@@ -473,7 +489,7 @@ describe('볼 수 없을 때', () => {
     expect(go.hidden).toBe(false);
     expect(go.textContent).toBe('보기 좋은 시간으로 이동');
     click(go);
-    expect(onGoTo).toHaveBeenCalledWith(new Date('2026-11-21T14:00:00Z'));
+    expect(onGoTo).toHaveBeenCalledWith(new Date('2026-11-20T14:00:00Z'));
   });
   test('below 이고 오늘은 어려우면 글이 보이고, 지금 이 도시에서 못 뜨면 "다른 도시 살펴보기"', () => {
     mocks.obs = () => info('below', { altDeg: -20 });
@@ -732,11 +748,13 @@ describe('제안 다시 계산하기 (시트와 같은 때)', () => {
     runFrame();
     expect(mocks.suggestCalls).toBe(3);
     mocks.obs = () => info('tooBright', { sunAltDeg: 10 });
+    clock += 1000; // 상태만 바뀌면 1초에 한 번까지(재생 중에 매 프레임 구하지 않게)
     store.setInstant(new Date(T0.getTime() + 300_000));
     runFrame();
     expect(mocks.suggestCalls).toBe(4);
   });
   test('기억한 순간이 과거가 되면 다시 계산한다', () => {
+    clock += 1000;
     store.setInstant(new Date(T0.getTime() + 3600_000 + 60_000));
     runFrame();
     expect(mocks.suggestCalls).toBe(2);
@@ -1089,5 +1107,158 @@ describe('높이가 200 에 못 미치는 가로 화면 (NEW-2)', () => {
     expect(root().classList.contains('os-landscape')).toBe(true);
     expect(root().classList.contains('os-tight')).toBe(false);
     expect(root().style.getPropertyValue('--os-side')).toBe('572px');
+  });
+});
+
+describe('기억한 제안이 낡지 않는다 (전체 검토 고침 1)', () => {
+  const TROMSO = PLACES.find((p) => p.id === 'tromso')!;
+  const local = (p: typeof SEOUL, y: number, mo: number, d: number, h: number, mi = 0) => localToInstant(p.timeZone, { year: y, month: mo, day: d, hour: h, minute: mi });
+  const reopen = (place: typeof SEOUL, instant: Date, targetId: string) => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ targetId });
+    store.setPlace(place);
+    store.setInstant(instant);
+    screen.open();
+  };
+  const go = () => q<HTMLButtonElement>('.os-goto');
+  const jump = (when: Date) => {
+    clock += 2000; // 사용자가 날짜를 고르는 데는 1초보다 오래 걸린다
+    store.setInstant(when);
+    runFrame();
+  };
+
+  test('트롬쇠, 알비레오, 맨눈: 12월 21일에 열고 6월 21일로 옮기면 "오늘은 보기 어려워."와 9월 1일로 가는 단추', () => {
+    reopen(TROMSO, local(TROMSO, 2026, 12, 21, 12), 'albireo');
+    expect(go().hidden).toBe(false);
+    expect(go().textContent).toBe('보기 좋은 시간으로 이동');
+    const june = local(TROMSO, 2026, 6, 21, 12);
+    jump(june);
+    expect(q('.os-suggest').textContent).toBe('오늘은 보기 어려워.');
+    expect(go().textContent).toBe('볼 수 있는 날로 이동');
+    click(go());
+    const dest = onGoTo.mock.calls.at(-1)![0];
+    expect(dest.getTime()).toBeGreaterThan(june.getTime());
+    expect(dest.toISOString().slice(0, 16)).toBe('2026-09-01T22:03');
+  });
+
+  test('서울, 알비레오: 2100-12-31 23:59 에 열고 2026-11-21 23:59 로 옮기면 "가까운 날에는 보기 어려워."가 남지 않고 11월 22일 18:18 로 가는 단추', () => {
+    reopen(SEOUL, local(SEOUL, 2100, 12, 31, 23, 59), 'albireo');
+    expect(q('.os-suggest').textContent).toBe('가까운 날에는 보기 어려워.');
+    expect(go().hidden).toBe(true);
+    const from = local(SEOUL, 2026, 11, 21, 23, 59);
+    jump(from);
+    expect(q('.os-suggest').textContent).not.toBe('가까운 날에는 보기 어려워.');
+    expect(go().hidden).toBe(false);
+    click(go());
+    expect(onGoTo.mock.calls.at(-1)![0]).toEqual(local(SEOUL, 2026, 11, 22, 18, 18));
+  });
+
+  test('서울, 토성: "◀ 하루"(뒤로 하루) 하면 오늘 밤이 아니라 그 날 밤으로 간다', () => {
+    reopen(SEOUL, local(SEOUL, 2026, 11, 21, 12), 'saturn');
+    click(go());
+    const tonight = onGoTo.mock.calls.at(-1)![0];
+    const yesterdayNoon = local(SEOUL, 2026, 11, 20, 12);
+    jump(yesterdayNoon);
+    click(go());
+    const dest = onGoTo.mock.calls.at(-1)![0];
+    expect(dest.getTime()).toBeGreaterThan(yesterdayNoon.getTime());
+    expect(dest.getTime()).toBeLessThan(tonight.getTime() - 12 * 3_600_000);
+  });
+
+  test('1초 안에 뒤로 옮기면 다시 구할 때까지 단추를 숨기고, 기다림이 끝나면 맞는 단추가 나온다', () => {
+    reopen(TROMSO, local(TROMSO, 2026, 12, 21, 12), 'albireo');
+    clock += 100;
+    store.setInstant(local(TROMSO, 2026, 6, 21, 12));
+    runFrame();
+    expect(go().hidden).toBe(true);
+    expect(q('.os-suggest').hidden).toBe(true);
+    expect(timers.filter((t) => !t.cancelled)).toHaveLength(1);
+    clock += 1000;
+    runTimers();
+    runFrame();
+    expect(go().textContent).toBe('볼 수 있는 날로 이동');
+  });
+
+  test('재생 100 프레임: 상태가 그대로면 제안은 두 번 이하로 구한다(밤과 한 해 넘겨 보기)', () => {
+    mocks.obs = () => info('below', { altDeg: -20 });
+    for (const [skyMsPerFrame, answer] of [
+      [10_000, { kind: 'goTo', instant: new Date(T0.getTime() + 30 * 86_400_000), quality: 'good', withinDay: false }],
+      [4 * 86_400_000 / 60, { kind: 'none' }],
+    ] as const) {
+      mocks.suggest = () => answer as Suggestion;
+      mocks.suggestCalls = 0;
+      click(btn('닫기'));
+      store.setInstant(T0);
+      screen.open();
+      for (let i = 1; i <= 100; i++) {
+        clock += 16;
+        store.setInstant(new Date(T0.getTime() + i * skyMsPerFrame));
+        runFrame();
+      }
+      expect(mocks.suggestCalls, JSON.stringify(answer)).toBeLessThanOrEqual(2);
+      expect(mocks.suggestCalls).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  test('성질: 아무 순간으로 200번 뛰어도, 보이는 단추는 순간을 앞으로만 옮기고 상태를 나쁘게 하지 않는다(대상 셋)', () => {
+    // 가짜 하늘: 대상마다 주기와 위상이 다른 상태의 띠. suggest 는 그 띠에서 처음 good(없으면 ok)인 순간을 찾는다(1분 단위).
+    const RANK: Record<Observability, number> = { below: 0, tooBright: 1, ok: 2, good: 3 };
+    const MIN = 60_000;
+    const model: Record<string, { periodMin: number; phaseMin: number }> = {
+      saturn: { periodMin: 1440, phaseMin: 0 },
+      albireo: { periodMin: 1436, phaseMin: 300 },
+      andromeda: { periodMin: 7 * 1440, phaseMin: 2000 },
+    };
+    const stateAt = (id: string, ms: number): Observability => {
+      const m = model[id];
+      const x = (((Math.floor(ms / MIN) + m.phaseMin) % m.periodMin) + m.periodMin) % m.periodMin / m.periodMin;
+      return x < 0.4 ? 'below' : x < 0.55 ? 'tooBright' : x < 0.7 ? 'ok' : x < 0.9 ? 'good' : 'ok';
+    };
+    mocks.obs = (id) => info(stateAt(id, store.get().instant.getTime()), { altDeg: 30 });
+    let current = '';
+    mocks.suggest = (id) => {
+      current = id;
+      const from = Math.ceil(store.get().instant.getTime() / MIN) * MIN;
+      if (stateAt(id, store.get().instant.getTime()) === 'good') return null;
+      for (const want of ['good', 'ok'] as const) {
+        for (let ms = from; ms < from + 14 * 1440 * MIN; ms += MIN) {
+          const st = stateAt(id, ms);
+          if (st === want || (want === 'ok' && st === 'good')) {
+            return { kind: 'goTo', instant: new Date(ms), quality: want, withinDay: ms - from <= 1440 * MIN };
+          }
+        }
+      }
+      return { kind: 'none' };
+    };
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let pressed = 0;
+    for (const id of Object.keys(model)) {
+      click(btn('닫기'));
+      store.setTarget(id);
+      store.setInstant(T0);
+      screen.open();
+      for (let k = 0; k < 200; k++) {
+        clock += 1500;
+        const jumpMs = Math.round((rand() - 0.5) * 2 * 20 * 86_400_000);
+        store.setInstant(new Date(store.get().instant.getTime() + jumpMs));
+        runFrame();
+        if (go().hidden) continue;
+        const before = store.get().instant.getTime();
+        const stateBefore = stateAt(id, before);
+        onGoTo.mockClear();
+        click(go());
+        const dest = onGoTo.mock.calls[0][0] as Date;
+        pressed++;
+        expect(dest.getTime(), `${id} #${k}`).toBeGreaterThan(before);
+        expect(RANK[stateAt(id, dest.getTime())], `${id} #${k}`).toBeGreaterThanOrEqual(RANK[stateBefore]);
+        // 단추의 "오늘 안" 말은 갈 곳까지의 거리와 맞다
+        const within = dest.getTime() - before <= 1440 * MIN;
+        if (within) expect(go().textContent).not.toMatch(/날로 이동$/);
+        else expect(go().textContent).toMatch(/날로 이동$/);
+      }
+    }
+    expect(current).not.toBe('');
+    expect(pressed).toBeGreaterThan(100);
   });
 });

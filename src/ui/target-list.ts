@@ -1,10 +1,11 @@
 import { observability, sortByObservability, type Observability, type ObservabilityInfo } from '../astro/observability';
-import { createSkyTable, suggest, type SkyTable, type Suggestion } from '../astro/suggest';
+import { createSkyTable, suggest, type SkyTable } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import type { ConditionStore } from '../state/conditions';
 import { TARGETS, type Target, type TargetKind } from '../targets/targets';
 import { button, div } from './dom';
 import type { CloseReason, Overlays } from './overlays';
+import { createSuggestionCache, liveSuggestion } from './suggestion-memo';
 import { STATE_TEXT, suggestionText } from './target-sheet';
 
 /** 순서를 다시 놓는 가장 짧은 간격. 재생 중 줄이 뛰어다니지 않게 한다. */
@@ -136,8 +137,6 @@ export function createTargetList(deps: TargetListDeps): TargetList {
   let shownOrder: string[] = [];
   let lastReorderMs = -Infinity;
   let table: { key: string; table: SkyTable } | null = null;
-  let hadNoGood = false;
-  let suggestedKey: string | null = null;
   let goInstant: Date | null = null;
   let cancelTrailing: (() => void) | null = null;
   const clearTrailing = () => {
@@ -152,12 +151,17 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     if (el.hidden !== hidden) el.hidden = hidden;
   };
 
-  /** 제안은 0.1초쯤 걸릴 수 있어서 호출하는 곳을 이 함수 하나로 모은다. */
-  function computeSuggestion(first: Target, state: Observability, place: Place, instant: Date): void {
+  // 제안은 0.1초쯤 걸릴 수 있어서 기억해 두고, 지금 순간에 맞지 않게 됐을 때만 다시 구한다(규칙은 suggestion-memo.ts).
+  // 열쇠는 장소, 상태는 첫 줄의 대상과 그 상태다(재생 중 첫 줄이 바뀌어도 1초에 한 번까지만 구한다).
+  const suggestions = createSuggestionCache({ now, schedule, onRetry: () => isOpen && refresh(false) });
+  function showSuggestion(first: Target, state: Observability, place: Place, instant: Date): void {
     const key = placeKey(place);
-    if (table?.key !== key) table = { key, table: createSkyTable(place) };
-    const s: Suggestion | null = suggest(first, place, instant, table.table);
-    suggestedKey = key;
+    const m = suggestions.get(key, `${first.id}|${state}`, instant, () => {
+      if (table?.key !== key) table = { key, table: createSkyTable(place) };
+      return { suggestion: suggest(first, place, instant, table.table), clearOfSun: null };
+    });
+    // 기다리는 동안 첫 줄이 바뀌었으면 지난 답은 다른 대상의 것이다: 보이지 않는다.
+    const s = m && m.state.startsWith(`${first.id}|`) ? liveSuggestion(m.suggestion, instant) : null;
     goInstant = null;
     if (s?.kind === 'goTo') {
       const button = suggestionText(s, state).button;
@@ -188,7 +192,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
   }
 
   /** forceOrder: 열 때는 간격과 상관없이 새로 놓는다. */
-  function refresh(forceOrder: boolean, opened: boolean): void {
+  function refresh(forceOrder: boolean): void {
     const c = store.get();
     const items: Array<{ id: string; info: ObservabilityInfo }> = [];
     for (const t of TARGETS) {
@@ -211,7 +215,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
       // 간격 안이라 미뤘다: 순간이 더 바뀌지 않아도 간격이 끝날 때 한 번 맞춘다.
       cancelTrailing = schedule(() => {
         cancelTrailing = null;
-        if (isOpen) refresh(true, false);
+        if (isOpen) refresh(true);
       }, REORDER_MIN_MS - (t - lastReorderMs));
     }
 
@@ -220,10 +224,9 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     if (!noGood) {
       setHidden(goBtn, true);
       goInstant = null;
-    } else if (opened || !hadNoGood || suggestedKey !== placeKey(c.place)) {
-      computeSuggestion(rows.get(sorted[0])!.target, items.find((x) => x.id === sorted[0])!.info.state as Observability, c.place, c.instant);
+    } else {
+      showSuggestion(rows.get(sorted[0])!.target, items.find((x) => x.id === sorted[0])!.info.state as Observability, c.place, c.instant);
     }
-    hadNoGood = noGood;
   }
 
   goBtn.addEventListener('click', () => {
@@ -236,9 +239,8 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     if (isOpen) return;
     isOpen = true;
     root.hidden = false;
-    hadNoGood = false;
-    suggestedKey = null;
-    refresh(true, true);
+    suggestions.clear();
+    refresh(true);
     scroll.scrollTop = 0;
     closeBtn.focus();
     overlay.opened();
@@ -248,13 +250,14 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     if (!isOpen) return;
     isOpen = false;
     clearTrailing();
+    suggestions.clear();
     root.hidden = true;
     overlay.closed();
     deps.onOpenChange?.(false, reason);
   }
 
   const unsubscribe = store.subscribe((_c, changed) => {
-    if (isOpen && (changed.place || changed.instant)) refresh(false, false);
+    if (isOpen && (changed.place || changed.instant)) refresh(false);
   });
 
   return {
@@ -264,6 +267,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     destroy() {
       unsubscribe();
       clearTrailing();
+      suggestions.clear();
       overlay.closed();
       root.remove();
     },

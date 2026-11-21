@@ -2,7 +2,7 @@ import { bodyState } from '../astro/bodies';
 import { observability, tooCloseToSun, type Observability } from '../astro/observability';
 import { moonWash } from '../astro/sky-light';
 import { j2000ToHorizontal, targetJ2000 } from '../astro/target-position';
-import { createSkyTable, suggest, suggestClearOfSun, type SkyTable, type Suggestion } from '../astro/suggest';
+import { createSkyTable, suggest, suggestClearOfSun, type SkyTable } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
 import { zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
@@ -15,13 +15,14 @@ import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
 import { isWideViewport, observeLayout, type LayoutInput } from './observe-layout';
 import type { CloseReason, Overlays } from './overlays';
+import { createSuggestionCache, defaultNow, defaultSchedule, liveClearOfSun, liveSuggestion, type SuggestionCacheDeps } from './suggestion-memo';
 import { STATE_TEXT, suggestionText } from './target-sheet';
 
 /**
  * 관측 화면: 접안경으로 본 모습을 그리는 전체 화면. 지도·목록처럼 위 왼쪽 판과 아래 판 사이를 채운다.
  * 관측창(캔버스)과 글은 이 파일이 배치하고, 대상을 그리는 일은 `drawers`(종류별)가 맡는다.
  * 조건(순간, 장소, 장비, 대상)이나 확대가 바뀌면 다음 애니메이션 프레임에 한 번만 다시 그린다. 닫혀 있으면 그리지 않는다.
- * 제안(suggest)은 0.1초쯤 걸릴 수 있어서 대상 시트와 같은 때에만 다시 계산한다.
+ * 제안(suggest)은 0.1초쯤 걸릴 수 있어서 대상 시트와 같은 규칙(suggestion-memo.ts)으로 기억해 두고, 맞지 않게 된 때에만 다시 구한다.
  */
 
 export const APPROX_LABEL = '눈으로 보는 모습(근사)';
@@ -80,12 +81,9 @@ export interface ObserveScreenDeps {
   layout?: typeof observeLayout;
   /** 사용자가 닫았을 때 초점을 돌려줄 곳(보통 3D 캔버스). 다른 화면에 밀려 닫힌 때는 옮기지 않는다. */
   returnFocus?: () => HTMLElement | null;
-}
-
-interface Memo {
-  key: string;
-  suggestion: Suggestion | null;
-  clearOfSun: Date | null;
+  /** 제안을 다시 구하는 간격을 재는 시계(ms)와 예약. 시험이 바꿔 끼운다. */
+  now?: SuggestionCacheDeps['now'];
+  schedule?: SuggestionCacheDeps['schedule'];
 }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -254,7 +252,6 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   let isOpen = false;
   let zoom: Zoom = 1;
   let pending: number | null = null;
-  let memo: Memo | null = null;
   let table: { key: string; table: SkyTable } | null = null;
   let goInstant: Date | null = null;
   let noteSignature = '';
@@ -304,11 +301,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     if (table?.key !== key) table = { key, table: createSkyTable(place) };
     return table.table;
   }
-  function memoFor(key: string, instant: Date, compute: () => Omit<Memo, 'key'>): Memo {
-    const remembered = memo?.suggestion?.kind === 'goTo' ? memo.suggestion.instant : memo?.clearOfSun;
-    if (!memo || memo.key !== key || (remembered && remembered.getTime() < instant.getTime())) memo = { key, ...compute() };
-    return memo;
-  }
+  // 기억한 제안이 지금 순간에도 맞는 동안만 쓴다(규칙은 suggestion-memo.ts). 다시 구하기를 기다렸으면 한 번 더 그린다.
+  const suggestions = createSuggestionCache({ now: deps.now ?? defaultNow, schedule: deps.schedule ?? defaultSchedule, onRetry: () => markDirty() });
 
   function showNotes(targetId: string, notes: Note[], unavailable: boolean): void {
     setHidden(pendingEl, !unavailable);
@@ -423,26 +417,29 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     let goLabel: string | null = null;
     let showCity = false;
     goInstant = null;
+    const base = `${t.id}|${placeKey(place)}`;
     if (sunClose) {
-      const m = memoFor(`${t.id}|${placeKey(place)}|sun|${o.trueFovDeg}`, instant, () => ({
+      const m = suggestions.get(`${base}|sun|${o.trueFovDeg}`, 'sun', instant, () => ({
         suggestion: null,
         clearOfSun: suggestClearOfSun(t, place, instant, o.trueFovDeg, tableFor(place)),
       }));
-      if (m.clearOfSun) {
+      const clear = m ? liveClearOfSun(m.clearOfSun, instant) : null;
+      if (clear) {
         goLabel = CLEAR_OF_SUN_BUTTON;
-        goInstant = m.clearOfSun;
+        goInstant = clear;
       }
     } else if (info.state !== 'good') {
-      const m = memoFor(`${t.id}|${placeKey(place)}|${info.state}`, instant, () => ({
+      const m = suggestions.get(base, info.state, instant, () => ({
         suggestion: suggest(t, place, instant, tableFor(place)),
         clearOfSun: null,
       }));
-      if (m.suggestion) {
-        const s = suggestionText(m.suggestion, info.state);
+      const live = m ? liveSuggestion(m.suggestion, instant) : null;
+      if (live) {
+        const s = suggestionText(live, info.state);
         suggestion = s.text;
         goLabel = s.button;
-        if (m.suggestion.kind === 'goTo' && s.button !== null) goInstant = m.suggestion.instant;
-        showCity = m.suggestion.kind === 'neverRises' || m.suggestion.kind === 'noNight';
+        if (live.kind === 'goTo' && s.button !== null) goInstant = live.instant;
+        showCity = live.kind === 'neverRises' || live.kind === 'noNight';
       }
     }
 
@@ -575,7 +572,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     }
     isOpen = true;
     zoom = 1;
-    memo = null;
+    suggestions.clear();
     noteSignature = '';
     notesEl.replaceChildren(); // 지난 대상의 안내가 남지 않게
     root.hidden = false;
@@ -594,6 +591,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       pending = null;
     }
     stopObservers();
+    suggestions.clear();
     root.hidden = true;
     overlay.closed();
     if (reason === 'user') deps.returnFocus?.()?.focus();
@@ -643,6 +641,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       if (pending !== null) cancelFrame(pending);
       pending = null;
       stopObservers();
+      suggestions.clear();
       isOpen = false;
       overlay.closed();
       root.remove();

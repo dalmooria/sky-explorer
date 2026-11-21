@@ -4,6 +4,7 @@ import type { ObservabilityInfo } from '../astro/observability';
 import type { Suggestion } from '../astro/suggest';
 import { PLACES } from '../data/places';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
+import { localToInstant } from '../time/zoned';
 import { targetById } from '../targets/targets';
 import { DESCRIPTIONS, SUN_WARNING } from '../targets/descriptions.ko';
 import { createOverlays, type Overlays } from './overlays';
@@ -56,6 +57,12 @@ let maps: number;
 let canvasEl: HTMLElement;
 let sceneActive: boolean[];
 let inputActive: boolean[];
+/** the clock that spaces recomputations (ms) and the scheduled retries (run by the test) */
+let clock: number;
+let timers: Array<{ fn: () => void; ms: number; cancelled: boolean }>;
+const runTimers = () => {
+  for (const t of timers.splice(0)) if (!t.cancelled) t.fn();
+};
 
 beforeEach(() => {
   mocks.obs = null;
@@ -79,7 +86,15 @@ beforeEach(() => {
   canvasEl = document.createElement('canvas');
   canvasEl.tabIndex = -1;
   document.body.append(canvasEl);
+  clock = 0;
+  timers = [];
   sheet = createTargetSheet({
+    now: () => clock,
+    schedule: (fn, ms) => {
+      const t = { fn, ms, cancelled: false };
+      timers.push(t);
+      return () => void (t.cancelled = true);
+    },
     container: document.body,
     returnFocus: () => canvasEl,
     store,
@@ -160,7 +175,7 @@ describe('one target', () => {
   });
 
   test('below: no 관측, the suggestion text and button are shown and the button goes to that instant', () => {
-    const at = new Date('2026-11-21T14:00:00Z');
+    const at = new Date('2026-11-20T14:00:00Z'); // the same night (2 h later)
     mocks.obs = () => info({ state: 'below', altDeg: -20 });
     mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: true });
     sheet.show(['saturn']);
@@ -169,7 +184,8 @@ describe('one target', () => {
     click(visibleBtn('보기 좋은 시간으로 이동'));
     expect(goTos).toEqual([at]);
 
-    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: false });
+    const later = new Date('2026-11-22T14:00:00Z'); // two days later
+    mocks.suggest = () => ({ kind: 'goTo', instant: later, quality: 'good', withinDay: false });
     sheet.show(['saturn']);
     expect(visibleText()).toContain('오늘은 보기 어려워.');
     expect(visibleBtn('볼 수 있는 날로 이동')).toBeDefined();
@@ -356,10 +372,12 @@ describe('following the instant (Review Focus 2)', () => {
     sheet.show(['saturn']);
     expect(mocks.suggestCalls).toHaveLength(1);
     state = 'ok';
+    clock += 1000; // a state change alone recomputes at most once a second (playback)
     store.setInstant(new Date(T0.getTime() + 60_000));
     expect(mocks.suggestCalls).toHaveLength(2); // 상태가 바뀜
     store.setInstant(new Date(T0.getTime() + 120_000));
     expect(mocks.suggestCalls).toHaveLength(2);
+    clock += 1000;
     store.setInstant(new Date(at.getTime() + 60_000)); // 기억한 순간이 과거가 됨
     expect(mocks.suggestCalls).toHaveLength(3);
     store.setPlace(PLACES[1]);
@@ -481,5 +499,105 @@ describe('accessibility and focus', () => {
     overlays.register('map', 'screen', () => {}).opened();
     expect(sheet.isOpen()).toBe(false);
     expect(document.activeElement).toBe(other);
+  });
+});
+
+describe('the remembered suggestion does not go stale (whole-phase review fix 1)', () => {
+  const tromso = PLACES.find((p) => p.id === 'tromso')!;
+  const seoul = PLACES.find((p) => p.id === 'seoul')!;
+  const local = (p: typeof seoul, y: number, mo: number, d: number, h: number, mi = 0) => localToInstant(p.timeZone, { year: y, month: mo, day: d, hour: h, minute: mi });
+  const jump = (when: Date) => {
+    clock += 2000;
+    store.setInstant(when);
+  };
+
+  test('Tromsø, Albireo, naked eye: opened on 21 Dec, set back to 21 Jun → "오늘은 보기 어려워." and a button to 1 Sep', () => {
+    mocks.suggest = null;
+    store.setPlace(tromso);
+    store.setInstant(local(tromso, 2026, 12, 21, 12));
+    sheet.show(['albireo']);
+    expect(visibleBtn('보기 좋은 시간으로 이동')).toBeDefined();
+    const june = local(tromso, 2026, 6, 21, 12);
+    jump(june);
+    expect(visibleText()).toContain('오늘은 보기 어려워.');
+    expect(visibleBtn('보기 좋은 시간으로 이동')).toBeUndefined();
+    click(visibleBtn('볼 수 있는 날로 이동'));
+    expect(goTos.at(-1)!.toISOString().slice(0, 16)).toBe('2026-09-01T22:03');
+  });
+
+  test('Seoul, Albireo: opened at 2100-12-31 23:59, set to 2026-11-21 23:59 → "가까운 날에는 보기 어려워." goes and the button goes to 22 Nov 18:18', () => {
+    mocks.suggest = null;
+    store.setPlace(seoul);
+    store.setInstant(local(seoul, 2100, 12, 31, 23, 59));
+    sheet.show(['albireo']);
+    expect(visibleText()).toContain('가까운 날에는 보기 어려워.');
+    jump(local(seoul, 2026, 11, 21, 23, 59));
+    expect(visibleText()).not.toContain('가까운 날에는 보기 어려워.');
+    click(visibleBtn('보기 좋은 시간으로 이동'));
+    expect(goTos.at(-1)).toEqual(local(seoul, 2026, 11, 22, 18, 18));
+  });
+
+  test('a backward jump inside the one-second window hides the button until the retry, which shows the right one', () => {
+    mocks.obs = () => info({ state: 'below' });
+    let dest = new Date(T0.getTime() + 3 * 3_600_000);
+    mocks.suggest = () => ({ kind: 'goTo', instant: dest, quality: 'good', withinDay: true });
+    sheet.show(['saturn']);
+    expect(visibleBtn('보기 좋은 시간으로 이동')).toBeDefined();
+    clock += 100;
+    store.setInstant(new Date(T0.getTime() - 86_400_000));
+    expect(root().querySelector<HTMLElement>('.ts-goto')!.hidden).toBe(true);
+    dest = new Date(T0.getTime() - 86_400_000 + 3 * 3_600_000);
+    clock += 1000;
+    runTimers();
+    click(visibleBtn('보기 좋은 시간으로 이동'));
+    expect(goTos).toEqual([dest]);
+  });
+
+  test('100 playback ticks with the state unchanged compute the suggestion at most twice', () => {
+    mocks.obs = () => info({ state: 'below' });
+    mocks.suggest = () => ({ kind: 'none' });
+    sheet.show(['m13']);
+    for (let i = 1; i <= 100; i++) {
+      clock += 16;
+      store.setInstant(new Date(T0.getTime() + i * (4 * 86_400_000) / 60)); // 한 해 넘겨 보기: 1초에 4일
+    }
+    expect(mocks.suggestCalls.length).toBeLessThanOrEqual(2);
+  });
+
+  test('property: after 200 random jumps for 3 targets the shown button never moves the instant backwards', () => {
+    const MIN = 60_000;
+    const stateAt = (id: string, ms: number): ObservabilityInfo['state'] => {
+      const p = id === 'saturn' ? 1440 : id === 'albireo' ? 1436 : 5 * 1440;
+      const x = ((((Math.floor(ms / MIN) + id.length * 97) % p) + p) % p) / p;
+      return x < 0.45 ? 'below' : x < 0.6 ? 'tooBright' : x < 0.8 ? 'good' : 'ok';
+    };
+    const RANK = { below: 0, tooBright: 1, ok: 2, good: 3 } as const;
+    mocks.obs = (id) => info({ state: stateAt(id, store.get().instant.getTime()) });
+    mocks.suggest = (id) => {
+      const from = Math.ceil(store.get().instant.getTime() / MIN) * MIN;
+      for (let ms = from; ms < from + 10 * 1440 * MIN; ms += MIN) {
+        if (stateAt(id, ms) === 'good') return { kind: 'goTo', instant: new Date(ms), quality: 'good', withinDay: ms - from <= 1440 * MIN };
+      }
+      return { kind: 'none' };
+    };
+    let seed = 3;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let pressed = 0;
+    for (const id of ['saturn', 'albireo', 'm81']) {
+      sheet.show([id]);
+      for (let k = 0; k < 200; k++) {
+        clock += 1500;
+        store.setInstant(new Date(store.get().instant.getTime() + Math.round((rand() - 0.5) * 40 * 86_400_000)));
+        const go = [...root().querySelectorAll<HTMLElement>('.ts-goto')].find(shown);
+        if (!go) continue;
+        const before = store.get().instant.getTime();
+        goTos.length = 0;
+        click(go);
+        pressed++;
+        expect(goTos[0].getTime()).toBeGreaterThan(before);
+        expect(RANK[stateAt(id, goTos[0].getTime())]).toBeGreaterThanOrEqual(RANK[stateAt(id, before)]);
+      }
+    }
+    expect(pressed).toBeGreaterThan(100);
   });
 });

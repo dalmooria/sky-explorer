@@ -8,12 +8,13 @@ import { DESCRIPTIONS, SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
 import type { Overlays } from './overlays';
+import { createSuggestionCache, defaultNow, defaultSchedule, liveClearOfSun, liveSuggestion, type SuggestionCacheDeps } from './suggestion-memo';
 
 /**
  * 대상 시트: 하늘에서 누른 것이 무엇인지, 지금 볼 수 있는지, 볼 수 있다면 "관측", 아니면 가 볼 시간을 알려 준다.
  * 아래 판 바로 위에 뜨는 `.ctl-panel` 이다. 순간이 흘러도 단추 노드는 다시 만들지 않고 글자만 바꾼다.
- * 제안(suggest)은 0.1초쯤 걸릴 수 있어서 시트를 열 때, 대상이나 장소가 바뀔 때, 상태가 바뀔 때,
- * 기억해 둔 제안의 순간이 지금보다 과거가 됐을 때만 다시 계산한다. 순간이 바뀔 때마다 계산하지 않는다.
+ * 제안(suggest)은 0.1초쯤 걸릴 수 있어서 기억해 두고, 지금 순간에 맞지 않게 됐을 때만 다시 계산한다
+ * (규칙은 suggestion-memo.ts: 대상·장소·상태가 같고, 순간이 뒤로 가지 않았고, 갈 곳이 아직 앞일 때만 맞다). 순간이 바뀔 때마다 계산하지 않는다.
  */
 
 export const STATE_TEXT: Record<Observability, string> = {
@@ -74,12 +75,9 @@ export interface TargetSheetDeps {
   onOpenMap: () => void;
   /** 사용자가 닫거나 관측을 눌렀을 때 초점을 돌려줄 곳(보통 캔버스). 부모가 닫은 때는 초점을 옮기지 않는다. */
   returnFocus?: () => HTMLElement | null;
-}
-
-interface Memo {
-  key: string;
-  suggestion: Suggestion | null;
-  clearOfSun: Date | null;
+  /** 제안을 다시 구하는 간격을 재는 시계(ms)와 예약. 시험이 바꿔 끼운다. */
+  now?: SuggestionCacheDeps['now'];
+  schedule?: SuggestionCacheDeps['schedule'];
 }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -140,7 +138,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   // ---- 상태
   let open = false;
   let currentId: string | null = null;
-  let memo: Memo | null = null;
+  const suggestions = createSuggestionCache({ now: deps.now ?? defaultNow, schedule: deps.schedule ?? defaultSchedule, onRetry: () => refresh() });
   let goInstant: Date | null = null;
 
   const handle = deps.overlays.register('target-sheet', 'sheet', (reason) => {
@@ -155,7 +153,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   function reset(): void {
     open = false;
     currentId = null;
-    memo = null;
+    suggestions.clear();
     goInstant = null;
     root.hidden = true;
   }
@@ -165,15 +163,6 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     reset();
     handle.closed();
     giveFocusBack();
-  }
-
-  /** 지금 조건의 제안. 키가 같고 기억한 순간이 아직 미래면 다시 계산하지 않는다. */
-  function memoFor(key: string, instant: Date, compute: () => Omit<Memo, 'key'>): Memo {
-    const remembered = memo?.suggestion?.kind === 'goTo' ? memo.suggestion.instant : memo?.clearOfSun;
-    if (!memo || memo.key !== key || (remembered && remembered.getTime() < instant.getTime())) {
-      memo = { key, ...compute() };
-    }
-    return memo;
   }
 
   function refresh(): void {
@@ -205,26 +194,29 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     let goLabel: string | null = null;
     let showCity = false;
     goInstant = null;
+    const base = `${t.id}|${placeKey(c.place)}`;
     if (close) {
-      const m = memoFor(`${t.id}|${placeKey(c.place)}|sun|${fieldDeg}`, c.instant, () => ({
+      const m = suggestions.get(`${base}|sun|${fieldDeg}`, 'sun', c.instant, () => ({
         suggestion: null,
         clearOfSun: suggestClearOfSun(t, c.place, c.instant, fieldDeg),
       }));
-      if (m.clearOfSun) {
+      const clear = m ? liveClearOfSun(m.clearOfSun, c.instant) : null;
+      if (clear) {
         goLabel = CLEAR_OF_SUN_BUTTON;
-        goInstant = m.clearOfSun;
+        goInstant = clear;
       }
     } else if (info.state !== 'good') {
-      const m = memoFor(`${t.id}|${placeKey(c.place)}|${info.state}`, c.instant, () => ({
+      const m = suggestions.get(base, info.state, c.instant, () => ({
         suggestion: suggest(t, c.place, c.instant),
         clearOfSun: null,
       }));
-      if (m.suggestion) {
-        const s = suggestionText(m.suggestion, info.state);
+      const live = m ? liveSuggestion(m.suggestion, c.instant) : null;
+      if (live) {
+        const s = suggestionText(live, info.state);
         suggestion = s.text;
         goLabel = s.button;
-        if (m.suggestion.kind === 'goTo' && s.button !== null) goInstant = m.suggestion.instant;
-        showCity = m.suggestion.kind === 'neverRises' || m.suggestion.kind === 'noNight';
+        if (live.kind === 'goTo' && s.button !== null) goInstant = live.instant;
+        showCity = live.kind === 'neverRises' || live.kind === 'noNight';
       }
     }
 
@@ -249,7 +241,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
 
   function select(id: string): void {
     currentId = id;
-    memo = null;
+    suggestions.clear();
     setHidden(list, true);
     setHidden(detail, false);
     refresh();
@@ -277,7 +269,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
         return;
       }
       currentId = null;
-      memo = null;
+      suggestions.clear();
       if (known.length === 1) {
         setHidden(observeBtn, true);
         if (!open) {
