@@ -11,8 +11,8 @@
 import { bodyState, brightLimbPaDeg } from '../astro/bodies';
 import { jupiterMoons, MOON_MAG_ASSUMED, MOON_NAME_KO, type JupiterMoon } from '../astro/jupiter-moons';
 import type { Place } from '../astro/types';
-import { fieldGeometryBasis, planetDetail, planetHiddenReason, type PlanetDetail } from './detail';
-import { DOT_ENLARGED_NOTE, drawSaturn, PLANET_PENDING_NOTE } from './draw-saturn';
+import { fieldGeometryBasis, planetDetail, type PlanetDetail } from './detail';
+import { DOT_ENLARGED_NOTE, drawSaturn, EYE_TOO_FAINT_NOTE, planetHiddenNotes, PLANET_PENDING_NOTE, SKY_TOO_BRIGHT_NOTE, TOO_FAINT_NOTE } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg } from './eyepiece-geometry';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame, type Zoom } from './frame';
 import { fillDot, starRadiusPx } from './star-dot';
@@ -34,12 +34,8 @@ export const MOON_COLOR = 'rgb(255, 255, 255)';
 
 export const JUPITER_BANDS_NOTE = '띠무늬는 이 화면에 그리지 않았어.';
 export const MARS_MARKINGS_NOTE = '표면의 무늬는 이 화면에 그리지 않았어.';
-export const EYE_TOO_FAINT_NOTE = '맨눈으로는 안 보여.';
-/** 장비(맨눈 밖)의 한계보다 어두운 행성. 지금의 장비와 행성으로는 일어나지 않는다(가장 어두운 해왕성 7.8등급 < 쌍안경의 한계). */
-export const TOO_FAINT_NOTE = '이 장비로는 너무 어두워서 안 보여.';
-export const SKY_TOO_BRIGHT_NOTE = '하늘이 밝아서 안 보여.';
 export const moonsOutOfFieldNote = (names: string[]) => `위성 ${names.join(', ')}는 시야 밖에 있어.`;
-export { DOT_ENLARGED_NOTE };
+export { DOT_ENLARGED_NOTE, EYE_TOO_FAINT_NOTE, SKY_TOO_BRIGHT_NOTE, TOO_FAINT_NOTE };
 /** 원판 단계(각지름 ≥ d)를 화면에서 점으로 그렸을 때. 원판·위상·둥근 모양의 단계 문장과 "점은 실제 크기보다…" 대신 이 한 문장. */
 export const DOT_FOR_DISK_NOTE = '이 장비로는 작은 원판으로 보이지만, 이 화면에서는 점으로 그렸어.';
 /** 그린 모양에 맞지 않으면 화면에 쓰지 않는 단계 문장. */
@@ -99,9 +95,8 @@ export function planetShape(
 
 export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFrame, v: PlanetViewInput): DrawResult {
   const isEye = frame.optics.kind === 'eye';
-  const hidden = planetHiddenReason(v.magnitude, frame.optics.limitingMag, frame.limitingMag);
-  if (hidden === 'instrument') return { notes: [{ text: isEye ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE, basis: 'assumed' }] };
-  if (hidden === 'sky') return { notes: [{ text: SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }] };
+  const hiddenNotes = planetHiddenNotes(v.magnitude, frame);
+  if (hiddenNotes) return { notes: hiddenNotes };
 
   const detail = planetDetail({ ...v, limitingMag: frame.limitingMag }, frame.optics);
   // 위성의 수는 그린 점에서 센다(아래 drawMoons). 따로 알아볼 수 있는 위성이 있으면 단계의 수 문장은 화면에 쓰지 않는다.

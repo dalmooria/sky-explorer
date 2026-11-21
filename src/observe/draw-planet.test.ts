@@ -6,7 +6,8 @@ import { PLACES } from '../data/places';
 import { allEquipment, equipmentLabel, type Equipment } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
 import { targetById } from '../targets/targets';
-import { planetDetail, type PlanetDetail } from './detail';
+import { planetDetail, saturnDetail, type PlanetDetail } from './detail';
+import { moonWash } from '../astro/sky-light';
 import {
   drawPlanet,
   drawPlanetView,
@@ -677,5 +678,78 @@ describe('고침 2: 안내는 그린 모양을 말한다', () => {
     const r = run((ctx) => drawPlanetView(ctx, f, v), f);
     expect(r.calls.some((c) => c.op === 'ellipse')).toBe(false);
     expect(r.result.notes).toEqual([{ text: DOT_FOR_DISK_NOTE, basis: 'assumed' }]);
+  });
+});
+
+describe('전체 검토 고침 1: 토성도 하늘 밝기로 줄어든 한계 등급을 따른다', () => {
+  const S70_20: Equipment = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' };
+  /** 관측 화면과 같은 하늘: 해의 고도, 달의 고도, 달빛(moonWash). */
+  const realSky = (when: Date): SkyState => {
+    const moon = bodyState('moon', seoul, when);
+    return { sunAltDeg: bodyState('sun', seoul, when).horizontal.altDeg, moonAltDeg: moon.horizontal.altDeg, moonWash: moonWash(moon.horizontal.altDeg, moon.illuminatedFraction) };
+  };
+  const saturnTarget = targetById('saturn')!;
+
+  it('보고된 경우: 서울 2026-01-21 12:00(한국 시각) 낮, 맨눈·쌍안경·70AZ·20mm — 모양 없이 "하늘이 밝아서 안 보여." 하나', () => {
+    const when = new Date('2026-01-21T03:00:00Z');
+    const sky = realSky(when);
+    const mag = bodyState('saturn', seoul, when).magnitude;
+    expect(mag).toBeCloseTo(1.04, 1);
+    expect(makeFrame(SIZE, opticsOf(EYE), 1, 30, sky).limitingMag).toBeCloseTo(-5.57, 1);
+    for (const e of [EYE, BINO, S70_20]) {
+      const f = frameOf(e, 1, 30, sky);
+      expect(mag, equipmentLabel(e)).toBeGreaterThan(f.limitingMag);
+      const r = run((ctx) => drawPlanet(ctx, f, { target: saturnTarget, place: seoul, when, skyStars: [] }), f);
+      expect(r.draws, equipmentLabel(e)).toEqual([]);
+      expect(r.result.notes, equipmentLabel(e)).toEqual([{ text: SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }]);
+    }
+  });
+
+  it('해가 지는 동안(해 고도 −18°~+2°): 한계 등급을 넘는 순간 모양과 안내가 함께 바뀐다', () => {
+    const v = { ...saturnView(seoul, DAWN), magnitude: 1.0 };
+    let hiddenSeen = 0;
+    let shownSeen = 0;
+    for (const e of [EYE, BINO, S70_20]) {
+      for (let sun = -18; sun <= 2; sun += 0.25) {
+        const f = frameOf(e, 1, 30, { sunAltDeg: sun, moonAltDeg: -30, moonWash: 0 });
+        const r = run((ctx) => drawSaturnView(ctx, f, v), f);
+        const tag = `${equipmentLabel(e)} | 해 ${sun}°`;
+        if (v.magnitude > f.limitingMag) {
+          hiddenSeen++;
+          expect(r.draws, tag).toEqual([]);
+          expect(r.result.notes, tag).toEqual([{ text: SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }]);
+        } else {
+          shownSeen++;
+          expect(r.draws.length, tag).toBeGreaterThan(0);
+          expect(r.texts, tag).not.toContain(SKY_TOO_BRIGHT_NOTE);
+          expect(r.texts[0], tag).toMatch(/^(토성은 작은 점으로 보여\.|고리가 )/);
+        }
+      }
+    }
+    expect(hiddenSeen).toBeGreaterThan(0);
+    expect(shownSeen).toBeGreaterThan(0);
+  });
+
+  it('어두운 밤에는 그대로: 단계 문장으로 시작하고 모양을 그린다', () => {
+    const v = { ...saturnView(seoul, DAWN), magnitude: bodyState('saturn', seoul, DAWN).magnitude };
+    for (const e of [EYE, BINO, S70_20, XCEL8]) {
+      const f = frameOf(e, 1, 30, NIGHT);
+      const r = run((ctx) => drawSaturnView(ctx, f, v), f);
+      expect(r.draws.length, equipmentLabel(e)).toBeGreaterThan(0);
+      expect(r.texts, equipmentLabel(e)).not.toContain(SKY_TOO_BRIGHT_NOTE);
+      expect(r.texts[0], equipmentLabel(e)).toBe(saturnDetail({ ringMajorArcsec: v.ringMajorArcsec, ringTiltDeg: v.ringTiltDeg }, f.optics).steps[0].textKo);
+    }
+  });
+
+  it('장비의 한계보다 어두운 토성(가짜 등급): 맨눈은 "맨눈으로는 안 보여.", 쌍안경은 "이 장비로는 너무 어두워서 안 보여."', () => {
+    const base = saturnView(seoul, DAWN);
+    const fe = frameOf(EYE, 1, 30, NIGHT);
+    const re = run((ctx) => drawSaturnView(ctx, fe, { ...base, magnitude: 7 }), fe);
+    expect(re.draws).toEqual([]);
+    expect(re.result.notes).toEqual([{ text: EYE_TOO_FAINT_NOTE, basis: 'assumed' }]);
+    const fb = frameOf(BINO, 1, 30, NIGHT);
+    const rb = run((ctx) => drawSaturnView(ctx, fb, { ...base, magnitude: 12 }), fb);
+    expect(rb.draws).toEqual([]);
+    expect(rb.result.notes).toEqual([{ text: TOO_FAINT_NOTE, basis: 'assumed' }]);
   });
 });

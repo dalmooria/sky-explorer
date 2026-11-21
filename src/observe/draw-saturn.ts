@@ -5,7 +5,7 @@
 // B > 0(북쪽 면이 보임)이면 북극이 투영된 쪽의 반대편, B < 0 이면 북극 쪽이다.
 import { bodyState } from '../astro/bodies';
 import { saturnView, type SaturnView } from '../astro/saturn-view';
-import { saturnDetail } from './detail';
+import { planetHiddenReason, saturnDetail } from './detail';
 import { screenAngleDeg } from './eyepiece-geometry';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { RING } from './reference-data';
@@ -20,6 +20,21 @@ export const PLANET_PENDING_NOTE = '이 대상의 관측 화면은 아직 준비
 export const DOT_ENLARGED_NOTE = '점은 실제 크기보다 크게 그렸어.';
 /** 점이 아닌 길쭉한 모양(토성의 귀)을 실제보다 크게 그렸을 때. */
 export const ENLARGED_SHAPE_NOTE = '실제 크기보다 크게 그렸어.';
+export const EYE_TOO_FAINT_NOTE = '맨눈으로는 안 보여.';
+/** 장비(맨눈 밖)의 한계보다 어두운 행성. 지금의 장비와 행성으로는 일어나지 않는다(가장 어두운 해왕성 7.8등급 < 쌍안경의 한계). */
+export const TOO_FAINT_NOTE = '이 장비로는 너무 어두워서 안 보여.';
+export const SKY_TOO_BRIGHT_NOTE = '하늘이 밝아서 안 보여.';
+
+/**
+ * 행성(토성 포함)이 보이지 않으면 그 까닭의 안내 한 문장, 보이면 null. 모양이나 단계 문장보다 먼저 본다.
+ * 장비의 한계 등급보다 어두우면 장비 탓, 장비로는 보이는데 하늘 밝기로 줄어든 한계보다 어두우면 하늘 탓이다.
+ */
+export function planetHiddenNotes(magnitude: number, frame: ObserveFrame): Note[] | null {
+  const hidden = planetHiddenReason(magnitude, frame.optics.limitingMag, frame.limitingMag);
+  if (hidden === 'instrument') return [{ text: frame.optics.kind === 'eye' ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE, basis: 'assumed' }];
+  if (hidden === 'sky') return [{ text: SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }];
+  return null;
+}
 /** 화면에서 이보다 가는 틈과 간극은 화면이 거칠어 그릴 수 없다(px). */
 const MIN_GAP_PX = 2;
 
@@ -28,6 +43,9 @@ export type SaturnViewInput = Pick<SaturnView, 'diskArcsec' | 'ringMajorArcsec' 
 };
 
 export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFrame, v: SaturnViewInput): DrawResult {
+  // 다른 행성과 같다: 보이지 않으면 아무것도 그리지 않고 그 까닭만 말한다.
+  const hiddenNotes = planetHiddenNotes(v.magnitude, frame);
+  if (hiddenNotes) return { notes: hiddenNotes };
   const detail = saturnDetail({ ringMajorArcsec: v.ringMajorArcsec, ringTiltDeg: v.ringTiltDeg }, frame.optics);
   const notes: Note[] = detail.steps.map((s) => ({ text: s.textKo, basis: s.basis }));
   const addNote = (n: Note) => {
