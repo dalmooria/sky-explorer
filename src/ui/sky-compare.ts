@@ -101,6 +101,8 @@ export const SKY_COMPARE_TEXT = {
   undoTime: '시간 되돌리기',
   saved: '비교를 도감에 기록했어!',
   again: '방금 기록했어.',
+  /** 장소만 바꾼 비교의 알림 줄 꼬리: 두 현지 시각이 달라도 같은 순간이다. 새 문구, 사용자 확인 필요. */
+  sameMoment: '같은 순간',
 } as const;
 
 /** 읽으면 받침으로 끝나는 숫자(영 일 삼 육 칠 팔)와 로마자(엘 엠 엔 알). difference.ts 의 규칙을 옮겨 왔다(그쪽은 내보내지 않는다). */
@@ -369,7 +371,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
 
     let stateText: string;
     if (s.replay) stateText = SKY_COMPARE_TEXT.replay;
-    else if (j.varies === 'place') stateText = placeLabels(pair.a.place, pair.b.place, true).join(' → ');
+    else if (j.varies === 'place') stateText = `${placeLabels(pair.a.place, pair.b.place, true).join(' → ')} · ${SKY_COMPARE_TEXT.sameMoment}`;
     else if (j.varies === 'instant') stateText = `${localText(pair.a)} → ${localText(pair.b)}`;
     else if (j.both) stateText = SKY_COMPARE_TEXT.both;
     else stateText = SKY_COMPARE_TEXT.start;

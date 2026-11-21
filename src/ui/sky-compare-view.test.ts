@@ -19,6 +19,9 @@ function rule(selector: string): string {
 type Layout = 'side' | 'alternate';
 
 /** 하늘 비교 상태(16A)의 가짜: 보이기에 필요한 것만. */
+/** resize·occluders·retake 의 차례를 함께 적는 곳 */
+let log: string[] = [];
+
 function fakeCompare() {
   const state = {
     active: false,
@@ -55,6 +58,7 @@ function fakeCompare() {
     stillFailed: () => state.failed,
     retake() {
       calls.retake++;
+      log.push('retake');
       notify(); // 실제 상태도 다시 찍으면 알린다(되먹임이 없어야 한다)
     },
     subscribe(l: () => void) {
@@ -70,7 +74,11 @@ let dockUpper: HTMLElement;
 let barRow: HTMLElement;
 let view: SkyCompareView;
 let frames: FrameRequestCallback[];
+/** resize·occluders·retake 의 차례 */
 let calls: string[];
+let timers: Map<number, () => void>;
+let timerDelays: number[];
+let nextTimer: number;
 let screen: boolean;
 let modal: boolean;
 let ovListeners: Set<() => void>;
@@ -95,6 +103,12 @@ const runFrames = () => {
     for (const f of fs) f(0);
   }
 };
+/** 마지막 크기 바뀜 뒤 150ms 가 지났다 */
+const runTimers = () => {
+  const ts = [...timers.values()];
+  timers.clear();
+  for (const t of ts) t();
+};
 const setScreen = (open: boolean) => {
   screen = open;
   for (const l of [...ovListeners]) l();
@@ -118,6 +132,13 @@ function makeView() {
     resizeScene: () => calls.push('resize'),
     resendOccluders: () => calls.push('occluders'),
     win,
+    setTimer: (cb, ms) => {
+      const id = ++nextTimer;
+      timers.set(id, cb);
+      timerDelays.push(ms);
+      return id;
+    },
+    clearTimer: (id) => void timers.delete(id),
     requestFrame: (cb) => frames.push(cb),
     cancelFrame: (id) => {
       frames[id - 1] = () => {};
@@ -173,6 +194,10 @@ beforeEach(() => {
   document.body.append(dockUpper);
   frames = [];
   calls = [];
+  log = calls;
+  timers = new Map();
+  timerDelays = [];
+  nextTimer = 0;
   screen = false;
   modal = false;
   ovListeners = new Set();
@@ -212,6 +237,26 @@ describe('CSS rules (D4, labels, input)', () => {
     const lines = rule('.sky-compare-lines');
     expect(lines).toMatch(/max-height\s*:/);
     expect(lines).toMatch(/overflow-y\s*:\s*auto/);
+  });
+  test('low screens: the caption avoids the measured top-right panel (no hard-coded height)', () => {
+    const media = (q: string) => {
+      const i = css.indexOf(`@media (${q})`);
+      expect(i, q).toBeGreaterThanOrEqual(0);
+      let depth = 0;
+      let j = css.indexOf('{', i);
+      const start = j;
+      for (; j < css.length; j++) {
+        if (css[j] === '{') depth++;
+        else if (css[j] === '}' && --depth === 0) break;
+      }
+      return css.slice(start, j);
+    };
+    const short = /\.sky-compare-caption\s*\{([^}]*)\}/.exec(media('max-height: 480px'))![1];
+    expect(short).toMatch(/max-width\s*:\s*calc\(100% - 16px - var\(--top-right-width, 224px\)/);
+    const tiny = /\.sky-compare-caption\s*\{([^}]*)\}/.exec(media('max-height: 340px'))![1];
+    expect(tiny).toMatch(/top\s*:\s*calc\(8px \+ var\(--top-right-height, 108px\) \+ 8px \+ env\(safe-area-inset-top\)\)/);
+    expect(tiny).toMatch(/max-width\s*:\s*var\(--top-right-width/);
+    expect(css).not.toMatch(/\+ 108px \+/);
   });
   test('the activity bar grows only for the compare slot', () => {
     expect(css).toMatch(/\.ctl-panel\.activity-bar:has\(>\s*\.activity-compare:not\(\[hidden\]\)\)\s*\{[^}]*max-height/);
@@ -309,18 +354,17 @@ describe('the difference lines leave the activity bar', () => {
 });
 
 describe('layout changes resize the scene, re-send occluders and retake', () => {
-  test('start: class first, then resize and occluders at once, then one retake on the next frame', () => {
+  test('start: class first, then resize and occluders at once, then one retake on the next frame (resize → occluders → retake)', () => {
     startCompare();
     expect(calls).toEqual(['resize', 'occluders']);
     expect(compare.calls.retake).toBe(0);
     runFrames();
-    expect(compare.calls.retake).toBe(1);
-    expect(calls.slice(2)).toEqual(['resize', 'occluders']);
+    expect(calls).toEqual(['resize', 'occluders', 'retake']);
     runFrames();
     expect(compare.calls.retake).toBe(1); // 다시 찍기의 알림이 또 다시 찍게 하지 않는다
   });
 
-  test('a window resize (or rotation) re-decides the layout, resizes, re-sends occluders and retakes once per frame', () => {
+  test('window resizes are debounced: one trailing relayout 150 ms after the last event (resize → occluders → retake)', () => {
     startCompare();
     runFrames();
     calls.length = 0;
@@ -329,28 +373,43 @@ describe('layout changes resize the scene, re-send occluders and retake', () => 
     fire('resize');
     fire('resize');
     fire('orientationchange');
-    expect(compare.calls.retake).toBe(0);
     runFrames();
+    expect(calls).toEqual([]); // 끄는 동안에는 아무것도 하지 않는다
+    expect(timers.size).toBe(1);
+    expect(timerDelays.every((ms) => ms === 150)).toBe(true);
+    runTimers();
     expect(document.body.classList.contains('sky-compare-side')).toBe(false);
-    expect(compare.calls.retake).toBe(1);
-    expect(calls).toContain('resize');
-    expect(calls).toContain('occluders');
-    expect(calls.lastIndexOf('resize')).toBeLessThan(calls.length);
+    expect(calls).toEqual(['resize', 'occluders', 'retake']);
     // 넓어지면 다시 나란히
+    calls.length = 0;
     compare.state.layout = 'side';
     fire('resize');
-    runFrames();
+    runTimers();
     expect(document.body.classList.contains('sky-compare-side')).toBe(true);
-    expect(compare.calls.retake).toBe(2);
+    expect(calls).toEqual(['resize', 'occluders', 'retake']);
   });
 
-  test('a resize in the same layout still retakes (the still gets the new pixel size)', () => {
+  test('a resize in the same layout still retakes once (the still gets the new pixel size)', () => {
     startCompare();
     runFrames();
-    compare.calls.retake = 0;
+    calls.length = 0;
     fire('resize');
+    runTimers();
+    expect(calls).toEqual(['resize', 'occluders', 'retake']);
+  });
+
+  test('a resize while a screen is open waits: the screen closing does the one resize and retake', () => {
+    startCompare();
     runFrames();
-    expect(compare.calls.retake).toBe(1);
+    setScreen(true);
+    calls.length = 0;
+    fire('resize');
+    runTimers();
+    runFrames();
+    expect(calls).toEqual([]);
+    setScreen(false);
+    runFrames();
+    expect(calls).toEqual(['resize', 'occluders', 'retake']);
   });
 });
 
@@ -383,27 +442,24 @@ describe('capture failure', () => {
 });
 
 describe('screens', () => {
-  test('while a screen is open the still, captions, lines and toggle hide and the class is off; on close they return and the still is retaken', () => {
+  test('while a screen is open the still, captions, lines and toggle hide; the class stays (no renderer resize under the screen); on close they return and the still is retaken once', () => {
     startCompare();
     runFrames();
     calls.length = 0;
-    compare.calls.retake = 0;
     setScreen(true);
-    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    expect(document.body.classList.contains('sky-compare-side')).toBe(true);
     expect(compare.still().hidden).toBe(true);
     expect(shown(q('.scc-a'))).toBe(false);
     expect(shown(q('.scc-b'))).toBe(false);
     expect(shown(q('.sky-compare-lines'))).toBe(false);
     runFrames();
-    expect(compare.calls.retake).toBe(0); // 화면이 열려 있는 동안 찍지 않는다
+    expect(calls).toEqual([]); // 화면이 열려 있는 동안 크기를 바꾸지도 찍지도 않는다
     setScreen(false);
-    expect(document.body.classList.contains('sky-compare-side')).toBe(true);
     expect(compare.still().hidden).toBe(false);
     expect(shown(q('.scc-a'))).toBe(true);
     expect(shown(q('.sky-compare-lines'))).toBe(true);
-    expect(calls).toEqual(['resize', 'occluders', 'resize', 'occluders']);
     runFrames();
-    expect(compare.calls.retake).toBe(1);
+    expect(calls).toEqual(['retake']);
   });
   test('narrow: closing a screen also retakes', () => {
     compare.state.layout = 'alternate';
@@ -414,6 +470,7 @@ describe('screens', () => {
     setScreen(false);
     runFrames();
     expect(compare.calls.retake).toBe(1);
+    expect(calls.filter((c) => c === 'resize')).toHaveLength(0); // 번갈아에서는 캔버스 크기가 그대로다
   });
   test('a modal hides the view parts too', () => {
     startCompare();
@@ -434,6 +491,7 @@ describe('stop and destroy', () => {
     for (const sel of ['.sky-compare-caption', '.sky-compare-lines', '.sky-compare-toggle', '.sky-compare-fail', '.sc-lines']) expect(q(sel), sel).toBeNull();
     expect(calls).toEqual(['resize', 'occluders']);
     expect(winCount()).toBe(0);
+    expect(timers.size).toBe(0);
     const r = compare.calls.retake;
     runFrames();
     expect(compare.calls.retake).toBe(r);
@@ -444,12 +502,14 @@ describe('stop and destroy', () => {
       compare.state.layout = i % 2 === 0 ? 'side' : 'alternate';
       startCompare();
       if (i % 3 === 0) runFrames();
+      if (i % 4 === 0) fire('resize');
       stopCompare();
     }
     runFrames();
     expect(document.body.classList.contains('sky-compare-side')).toBe(false);
     expect(document.querySelectorAll('.sky-compare-caption, .sky-compare-lines, .sky-compare-toggle, .sky-compare-fail').length).toBe(0);
     expect(winCount()).toBe(0);
+    expect(timers.size).toBe(0);
     expect(compare.listeners.size).toBe(1);
     expect(ovListeners.size).toBe(1);
     view.destroy();
@@ -464,7 +524,8 @@ describe('stop and destroy', () => {
     expect(q('.sky-compare-caption')).toBeNull();
     expect(q('.sky-compare-lines')).toBeNull();
     expect(winCount()).toBe(0);
-    expect(frames.every((f) => (f(0), true))).toBe(true);
+    runFrames();
+    runTimers();
     expect(compare.calls.retake).toBe(0);
     view.destroy(); // 두 번 불러도 괜찮다
   });

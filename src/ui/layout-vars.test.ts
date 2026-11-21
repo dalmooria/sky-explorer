@@ -24,15 +24,30 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function panel(className: string, height: () => number): HTMLElement {
+function panel(className: string, height: () => number, width: () => number = () => 100): HTMLElement {
   const el = document.createElement('div');
   el.className = className;
-  el.getBoundingClientRect = () => ({ height: height(), width: 100, top: 0, left: 0, right: 100, bottom: height(), x: 0, y: 0, toJSON: () => ({}) });
+  el.getBoundingClientRect = () => ({ height: height(), width: width(), top: 0, left: 0, right: 100, bottom: height(), x: 0, y: 0, toJSON: () => ({}) });
   document.body.append(el);
   return el;
 }
 
 describe('watchLayoutVars', () => {
+  test('reports the top-right panel height and width as --top-right-height and --top-right-width (sky comparison captions avoid it)', () => {
+    let h = 108;
+    let w = 216;
+    panel('ctl-top-right', () => h, () => w);
+    const stop = watchLayoutVars(document.body);
+    expect(document.body.style.getPropertyValue('--top-right-height')).toBe('108px');
+    expect(document.body.style.getPropertyValue('--top-right-width')).toBe('216px');
+    h = 158;
+    w = 132;
+    observerCallback!();
+    expect(document.body.style.getPropertyValue('--top-right-height')).toBe('158px');
+    expect(document.body.style.getPropertyValue('--top-right-width')).toBe('132px');
+    stop();
+  });
+
   test('sets the panel heights, updates on ResizeObserver and window resize, and stops', () => {
     let top = 96;
     let bottom = 166;

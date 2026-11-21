@@ -115,17 +115,19 @@
   .ctl-dock-upper > .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { flex: 1 1 0; min-width: 0; }
   .sky-compare-toggle .ctl-btn { min-width: 52px; padding: 4px 8px; }
   .sc-buttons .ctl-btn { padding: 4px 8px; font-size: 14px; }
+  /* 위 오른쪽 판이 두 칸(약 216px)으로 넓어진다: 잰 너비만큼 비운다 */
+  .sky-compare-caption { max-width: calc(100% - 16px - var(--top-right-width, 224px) - 8px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
 }
 /*
  * 아주 낮은 화면(높이 340 이하, 예: 568×320): 위 칸은 위 오른쪽 판의 열을 비워 두므로(controls.css), 쪽 이름표는
- * 그 열의 위 오른쪽 판(두 줄, 높이 108px) 아래로 옮긴다. 막대는 화면 높이의 38% 까지만 자라고 넘치면 스크롤한다.
+ * 그 열의 위 오른쪽 판 아래로 옮긴다(판의 높이는 layout-vars 가 잰 --top-right-height). 막대는 화면 높이의 38% 까지만 자라고 넘치면 스크롤한다.
  */
 @media (max-height: 340px) {
   .sky-compare-caption {
-    top: calc(8px + 108px + 8px + env(safe-area-inset-top));
+    top: calc(8px + var(--top-right-height, 108px) + 8px + env(safe-area-inset-top));
     left: auto;
     right: calc(8px + env(safe-area-inset-right));
-    max-width: 216px;
+    max-width: var(--top-right-width, 216px);
   }
   .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { max-height: 38vh; }
 }

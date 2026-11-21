@@ -413,7 +413,7 @@ describe('sky compare: same subject', () => {
     expect(req.view.altDeg).toBeCloseTo(seoulAim.altDeg, 6);
 
     expect(s.slot.textContent).toContain('가운데에 오리온자리를 두고 보고 있어.');
-    expect(s.statusLine()).toBe('서울 → 시드니');
+    expect(s.statusLine()).toBe('서울 → 시드니 · 같은 순간');
     const snap = s.sc.snapshot()!;
     expect(snap.varies).toBe('place');
     expect(snap.b.view.azDeg).toBeCloseTo(sydneyAim.azDeg, 6);
@@ -471,7 +471,7 @@ describe('sky compare: exactly one condition', () => {
     const s = make();
     s.sc.start('sameDirection', SKY);
     s.store.setPlace(SYDNEY);
-    expect(s.statusLine()).toBe('서울 → 시드니');
+    expect(s.statusLine()).toBe('서울 → 시드니 · 같은 순간');
     expect(s.buttons().map((b) => b.textContent)).toEqual(['도감에 기록', '그만두기']);
     expect(s.button('도감에 기록')!.getAttribute('aria-disabled')).toBeNull();
     expect(s.sc.snapshot()!.varies).toBe('place');
@@ -506,7 +506,7 @@ describe('sky compare: exactly one condition', () => {
     expect(s.store.get().instant.getTime()).toBe(T0.getTime());
     expect(s.store.get().place).toBe(SYDNEY);
     expect(s.sc.snapshot()!.varies).toBe('place');
-    expect(s.statusLine()).toBe('서울 → 시드니');
+    expect(s.statusLine()).toBe('서울 → 시드니 · 같은 순간');
   });
 
   test('back to the start: the first sentence again', () => {
@@ -1099,7 +1099,7 @@ describe('sky compare: two places with the same name', () => {
     s.sc.start('sameDirection', SKY);
     expect(s.sc.captions().a).toEqual(['내 위치 · 2026-01-15 21:00']);
     s.store.setPlace(MINE_BUSAN);
-    expect(s.statusLine()).toBe('내 위치 (37.6°, 127.0°) → 내 위치 (35.2°, 129.1°)');
+    expect(s.statusLine()).toBe('내 위치 (37.6°, 127.0°) → 내 위치 (35.2°, 129.1°) · 같은 순간');
     expect(s.sc.captions()).toEqual({
       a: ['내 위치 (37.6°, 127.0°) · 2026-01-15 21:00'],
       b: ['내 위치 (35.2°, 129.1°) · 2026-01-15 21:00'],
@@ -1110,14 +1110,14 @@ describe('sky compare: two places with the same name', () => {
     const s = make({ place: MINE_SEOUL });
     s.sc.start('sameDirection', SKY);
     s.store.setPlace(MINE_SOUTH);
-    expect(s.statusLine()).toBe('내 위치 (37.6°, 127.0°) → 내 위치 (-33.9°, -70.0°)');
+    expect(s.statusLine()).toBe('내 위치 (37.6°, 127.0°) → 내 위치 (-33.9°, -70.0°) · 같은 순간');
   });
 
   test('different names stay names alone', () => {
     const s = make({ place: MINE_SEOUL });
     s.sc.start('sameDirection', SKY);
     s.store.setPlace(SYDNEY);
-    expect(s.statusLine()).toBe('내 위치 → 시드니');
+    expect(s.statusLine()).toBe('내 위치 → 시드니 · 같은 순간');
   });
 });
 

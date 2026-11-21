@@ -8,7 +8,8 @@ import type { SkyCompare } from './sky-compare';
  * - 번갈아(alternate): 정지 화면이 3D 위를 덮거나 걷힌다("처음"·"지금", aria-pressed). 정지 화면은 누름을 받지 않는다.
  * - 쪽마다 위쪽에 장소·현지 일시(이름표 줄). 다른 점 문장 목록(상태가 만든 ul)은 막대 밖, 받침의 막대 위로 옮긴다.
  * - 배치가 바뀌면(시작, 끝, 크기·방향, 화면 닫힘) 캔버스 크기를 다시 재게 하고, 가림 정보를 다시 보내고, 다음 프레임에 다시 찍는다.
- * 화면(지도, 도감, 접안경, 장비 비교)이나 대화 상자가 열려 있는 동안에는 모두 숨기고 클래스도 뗀다. 글은 모두 textContent.
+ * 화면(지도, 도감, 접안경, 장비 비교)이나 대화 상자가 열려 있는 동안에는 모두 숨긴다(클래스는 둔다: 화면이 3D 를 모두 덮고,
+ * 화면 밑에서 렌더러 크기를 바꿨다 되돌리지 않는다). 창 크기 바뀜은 마지막 바뀜 뒤 150ms 에 한 번만 다시 놓고 찍는다. 글은 모두 textContent.
  */
 
 export const SKY_COMPARE_VIEW_TEXT = {
@@ -41,7 +42,13 @@ export interface SkyCompareViewDeps {
   };
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
+  /** 창 크기 바뀜을 모으는 타이머(시험이 바꿔 끼운다). 기본 setTimeout. */
+  setTimer?: (cb: () => void, ms: number) => number;
+  clearTimer?: (id: number) => void;
 }
+
+/** 창 크기를 끌어 바꾸는 동안에는 기다렸다가, 마지막 바뀜에서 이만큼 지나면 한 번만 다시 놓고 찍는다. */
+export const RESIZE_SETTLE_MS = 150;
 
 export interface SkyCompareView {
   destroy(): void;
@@ -79,13 +86,34 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
   const win = deps.win ?? window;
   const requestFrame = deps.requestFrame ?? ((cb) => window.requestAnimationFrame(cb));
   const cancelFrame = deps.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
+  const setTimer = deps.setTimer ?? ((cb, ms) => window.setTimeout(cb, ms));
+  const clearTimer = deps.clearTimer ?? ((id) => window.clearTimeout(id));
 
   let parts: Parts | null = null;
   let frameId: number | null = null;
+  let timerId: number | null = null;
+  /** 화면이 열린 동안 창 크기가 바뀌었다: 닫힐 때 캔버스를 다시 잰다. */
+  let needResize = false;
   let paused = overlays.anyScreenOpen() || overlays.anyModalOpen();
   let destroyed = false;
 
-  const onWindowResize = () => scheduleRelayout();
+  const onWindowResize = () => {
+    if (!parts) return;
+    if (timerId !== null) clearTimer(timerId);
+    timerId = setTimer(onSettled, RESIZE_SETTLE_MS);
+  };
+  /** 마지막 크기 바뀜에서 RESIZE_SETTLE_MS 뒤: 배치를 다시 정하고 크기·가림 정보·다시 찍기를 한 번. */
+  function onSettled(): void {
+    timerId = null;
+    if (destroyed || !parts || !compare.active()) return;
+    render();
+    if (paused) {
+      needResize = true; // 화면이 닫힐 때 한다
+      return;
+    }
+    relayoutNow();
+    compare.retake();
+  }
 
   function mount(): Parts {
     const capA = caption('a');
@@ -127,6 +155,9 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
     win.removeEventListener('orientationchange', onWindowResize);
     if (frameId !== null) cancelFrame(frameId);
     frameId = null;
+    if (timerId !== null) clearTimer(timerId);
+    timerId = null;
+    needResize = false;
   }
 
   /** 상태가 만든 목록을 막대에서 꺼내 받침의 막대 위로(한 번). 다시 시작하면 상태가 새 목록을 만든다. */
@@ -163,7 +194,8 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
       unmount(parts);
       parts = null;
     }
-    const side = active && !paused && compare.layout() === 'side';
+    // 화면이 열려 있어도 클래스는 그대로 둔다: 화면 밑에서 렌더러 크기를 두 번 바꾸지 않는다(화면이 3D 를 모두 덮는다).
+    const side = active && compare.layout() === 'side';
     const changed = root.classList.contains(SKY_COMPARE_SIDE_CLASS) !== side;
     if (changed) root.classList.toggle(SKY_COMPARE_SIDE_CLASS, side);
     const p = parts;
@@ -192,7 +224,7 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
     return changed;
   }
 
-  /** 캔버스 크기와 가림 정보는 바로, 다시 찍기는 다음 프레임에(한 프레임에 한 번). */
+  /** 캔버스 크기와 가림 정보는 바로(배치가 바뀔 때), 다시 찍기는 다음 프레임에(한 프레임에 한 번). */
   function relayoutNow(): void {
     deps.resizeScene();
     deps.resendOccluders();
@@ -204,9 +236,10 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
   function onFrame(): void {
     frameId = null;
     if (destroyed || !compare.active()) return;
-    render();
+    const changed = render();
     if (paused) return; // 화면이 닫힐 때 다시 청한다
-    relayoutNow();
+    if (changed || needResize) relayoutNow();
+    needResize = false;
     compare.retake();
   }
 

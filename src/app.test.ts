@@ -2013,7 +2013,7 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(toastText()).toBe('이미 비교하고 있어.');
     expect(sc().snapshot()!.a).toEqual({ ...a, view: sc().snapshot()!.a.view });
     expect(sc().snapshot()!.varies).toBe('instant');
-    expect(fake.scene.captureStill.mock.calls.length).toBeGreaterThanOrEqual(captures); // 다시 시작하지 않았다(처음 그대로)
+    expect(fake.scene.captureStill.mock.calls.length).toBe(captures); // 다시 시작하지 않았다(시작의 찍기가 없다)
     expect(sc().snapshot()!.a.instantIso).toBe(T0.toISOString());
   });
 
@@ -2097,7 +2097,8 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     click(q('.ctl-place'));
     expect(app.mapScreen.isOpen()).toBe(true);
     expect(sc().still().hidden).toBe(true); // 화면이 열린 동안 숨는다
-    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    expect(document.body.classList.contains('sky-compare-side')).toBe(true); // 클래스는 둔다(화면 밑에서 렌더러 크기를 바꾸지 않는다)
+    const resizes = fake.scene.resize.mock.calls.length;
     app.store.setPlace(SYDNEY);
     const captures = fake.scene.captureStill.mock.calls.length;
     pump();
@@ -2105,13 +2106,14 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     click(q('.ctl-place'));
     expect(app.mapScreen.isOpen()).toBe(false);
     expect(document.body.classList.contains('sky-compare-side')).toBe(true);
+    expect(fake.scene.resize.mock.calls.length).toBe(resizes); // 지도를 열고 닫아도 렌더러 크기는 그대로
     pump();
     expect(fake.scene.captureStill.mock.calls.length).toBeGreaterThan(captures);
     // 정지 화면은 서울에서 처음 순간의 오리온자리로
     const [req] = lastCapture();
     expect(req.place.id).toBe('seoul');
     expect(req.view.azDeg).toBeCloseTo(aimAtSubject({ type: 'constellation', iau: 'Ori' }, SEOUL, T0, realSky, req.view.fovDeg).view.azDeg, 6);
-    expect(q('.sky-compare-bar .sc-state').textContent).toBe('서울 → 시드니');
+    expect(q('.sky-compare-bar .sc-state').textContent).toBe('서울 → 시드니 · 같은 순간');
     const box = q('.sky-compare-lines');
     expect(box.getAttribute('role')).toBe('list');
     expect(q('.activity-compare').querySelector('.sc-lines')).toBeNull();
@@ -2164,7 +2166,7 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(byText('장소 되돌리기', q('.sky-compare-bar')).hidden).toBe(false);
     expect(byText('도감에 기록', q('.sky-compare-bar')).hidden).toBe(true);
     click(undoTime);
-    expect(q('.sky-compare-bar .sc-state').textContent).toBe('서울 → 시드니');
+    expect(q('.sky-compare-bar .sc-state').textContent).toBe('서울 → 시드니 · 같은 순간');
   });
 
   test('toggling a display option calls optionsChanged and the next capture carries the new options', () => {
@@ -2223,7 +2225,7 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     for (const b of q('.ctl-bottom').querySelectorAll('[aria-pressed]')) expect(b.getAttribute('aria-disabled')).toBe('true');
   });
 
-  test('a window resize during a comparison resizes the scene and retakes the still on the next frame', () => {
+  test('a window resize during a comparison resizes the scene and retakes the still once, 150 ms after the last resize', async () => {
     openMenu();
     click(menuItem('하늘 비교'));
     pump();
@@ -2233,9 +2235,67 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true });
     window.dispatchEvent(new Event('resize'));
     pump();
+    expect(fake.scene.captureStill.mock.calls.length).toBe(n); // 끄는 동안(150ms 안)에는 찍지 않는다
+    await new Promise((r) => setTimeout(r, 200));
+    pump();
     expect(document.body.classList.contains('sky-compare-side')).toBe(false);
     expect(fake.scene.resize).toHaveBeenCalled();
     expect(fake.scene.captureStill.mock.calls.length).toBe(n + 1);
+  });
+
+  const lockedPlayback = () => [...q('.ctl-bottom').querySelectorAll('[aria-pressed]')].every((b) => b.getAttribute('aria-disabled') === 'true');
+  /** 접안경 화면에서 다른 장비로 장비 비교를 연다. */
+  function openEquipmentComparison() {
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(byText('장비 비교', q('.observe-screen')));
+    const items = [...q('.equipment-bag').querySelectorAll<HTMLElement>('.eb-item')];
+    const other = items.find((b) => b.getAttribute('aria-pressed') !== 'true' && b.getAttribute('aria-selected') !== 'true') ?? items[1];
+    click(other);
+    const eyepieces = [...q('.equipment-bag').querySelectorAll<HTMLButtonElement>('button')].filter((b) => /배$/.test(b.textContent ?? ''));
+    if (eyepieces[0]) click(eyepieces[0]);
+    click(q('.equipment-bag .eb-confirm'));
+    expect(app.compareScreen.isOpen()).toBe(true);
+  }
+
+  test('narrow with "처음" shown: a sky tap opens nothing (the live sky is hidden); with "지금" it works again', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    openMenu();
+    click(menuItem('하늘 비교'));
+    click(byText('처음', q('.sky-compare-toggle')));
+    tapTarget('orion-nebula');
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+    expect(toastText()).toBe('');
+    click(byText('지금', q('.sky-compare-toggle')));
+    tapTarget('orion-nebula');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+  });
+
+  test('wide: taps on the live half still work while comparing side by side', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    tapTarget('orion-nebula');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+  });
+
+  test('playback lock is shared: stopping the sky comparison under an open equipment comparison keeps playback locked', () => {
+    sc().start('sameSubject', { type: 'target', id: 'saturn' });
+    openEquipmentComparison();
+    sc().stop();
+    expect(lockedPlayback()).toBe(true); // 장비 비교가 아직 잡고 있다
+    click(byText('닫기', q('.compare-screen')));
+    expect(lockedPlayback()).toBe(false);
+  });
+
+  test('playback lock is shared: closing the equipment comparison first keeps it locked until the sky comparison stops', () => {
+    sc().start('sameSubject', { type: 'target', id: 'saturn' });
+    openEquipmentComparison();
+    click(byText('닫기', q('.compare-screen')));
+    expect(lockedPlayback()).toBe(true);
+    app.observeScreen.close();
+    sc().stop();
+    expect(lockedPlayback()).toBe(false);
   });
 
   test('destroy removes the class and the view nodes', () => {

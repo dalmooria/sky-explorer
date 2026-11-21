@@ -235,6 +235,13 @@ export function createApp(deps: AppDeps): App {
     suppressGuidance: () => (overlays?.anyScreenOpen() || overlays?.anyModalOpen()) ?? false,
   });
   disposers.push(() => controls.destroy());
+  // 재생 잠금은 여기 한 곳: 잡은 쪽(하늘 비교, 장비 비교)이 하나라도 있으면 잠근다. 한쪽이 놓아도 다른 쪽이 잡고 있으면 그대로다.
+  const playbackHolders = new Set<'sky' | 'equipment'>();
+  const playbackLock = (holder: 'sky' | 'equipment', on: boolean) => {
+    if (on) playbackHolders.add(holder);
+    else playbackHolders.delete(holder);
+    controls.setPlaybackLocked(playbackHolders.size > 0);
+  };
 
   // 조절 판에 비쳐 보이지 않게, 판 안에 든 방위 글자·별자리 이름은 숨긴다. 판의 자리가 바뀔 때만 다시 잰다.
   disposers.push(watchPanelRects(container, (rects) => scene.setLabelOccluders(rects)));
@@ -532,13 +539,13 @@ export function createApp(deps: AppDeps): App {
     onClosed: (reason, zoom) => {
       const mode = compareMode;
       compareMode = null;
-      controls.setPlaybackLocked(skyCompare?.active() ?? false); // 하늘 비교 중이면 잠금을 그대로 둔다
+      playbackLock('equipment', false); // 하늘 비교가 잡고 있으면 잠금은 그대로다
       // 사용자가 닫았으면 그 대상의 접안경 화면으로 돌아간다(초점은 대상 이름). 다른 화면에 밀렸거나 앱이 닫았으면 그대로.
       if (reason === 'user' && mode === 'equipment') observeScreen.open({ zoom });
     },
   });
   disposers.push(() => {
-    if (compareMode !== null) controls.setPlaybackLocked(skyCompare?.active() ?? false);
+    if (compareMode !== null) playbackLock('equipment', false);
     compareMode = null;
     compareScreen.destroy();
   });
@@ -562,7 +569,7 @@ export function createApp(deps: AppDeps): App {
     const a = captureState({ conditions: snapshot.conditions, ...cur });
     const b = captureState({ conditions: { ...snapshot.conditions, equipment: chosen }, ...cur });
     const pair = normalizePair('eyepiece', null, a, b);
-    controls.setPlaybackLocked(true);
+    playbackLock('equipment', true);
     compareMode = 'equipment';
     // 비교 화면이 열리면 조율자가 접안경 화면을 'replaced' 로 닫는다(그 화면의 돌아가기는 일어나지 않는다).
     compareScreen.open({ mode: 'equipment', target, a: pair.a, b: pair.b, saveable: true });
@@ -632,7 +639,7 @@ export function createApp(deps: AppDeps): App {
       explorer: exp,
       scene,
       setViewButtonEnabled: (on) => hud.setModeEnabled(on),
-      controls,
+      controls: { options: () => controls.options(), setPlaybackLocked: (on) => playbackLock('sky', on) },
       sky: skyData,
       factory: records,
       journal,
@@ -673,6 +680,8 @@ export function createApp(deps: AppDeps): App {
   /** 하늘을 눌렀다: 누른 자리 가까이의 대상(없으면 시트를 닫는다). 지평선 위의 모든 대상과 해가 누를 수 있는 점이다. */
   onSkyTap = (xPx, yPx) => {
     if (ov.anyScreenOpen() || ov.anyModalOpen()) return;
+    // 번갈아 보는 하늘 비교에서 "처음"(정지 화면)이 덮고 있으면 살아 있는 하늘은 보이지 않는다: 보이지 않는 것을 고르지 않는다.
+    if (skyCompare?.active() && skyCompare.layout() === 'alternate' && skyCompare.showing() === 'frozen') return;
     const { place, instant } = store.get();
     const points: Pickable[] = [];
     const add = (id: string, h: { azDeg: number; altDeg: number }) => {
