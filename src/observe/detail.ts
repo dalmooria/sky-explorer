@@ -51,7 +51,10 @@ export function moonDetail(angularDiameterDeg: number, o: OpticsResult, shownFie
   const steps: DetailStep[] = [
     {
       id: 'moon-disk',
-      textKo: `달은 보이는 시야의 ${fmt(diskFraction * 100, diskFraction < 0.1 ? 2 : 0)}%를 채워.`,
+      textKo:
+        diskFraction > 1
+          ? '달이 시야보다 커. 한 번에 다 들어오지 않아.'
+          : `달은 보이는 시야의 ${fmt(diskFraction * 100, diskFraction < 0.1 ? 2 : 0)}%를 채워.`,
       basis: geometryBasis(o),
     },
   ];
@@ -118,7 +121,8 @@ export function saturnDetail(view: { ringMajorArcsec: number | null; ringTiltDeg
   ) ring = 'cassini';
   else ring = 'ring';
 
-  const edgeOn = ring === 'ears' && minorArcsec < d;
+  // 틈은 갈라 볼 수 있는데 짧은 지름만 d 보다 작을 때만 "옆으로 서 있다"고 말한다. 틈도 못 가르면 원인은 낮은 배율이다.
+  const edgeOn = ring === 'ears' && minorArcsec < d && gapArcsec >= d;
   const steps: DetailStep[] = [];
   if (edgeOn) {
     steps.push({
@@ -224,6 +228,11 @@ export function doubleDetail(t: Target, o: OpticsResult, shownFieldDeg: number):
   return { components, steps };
 }
 
+function countText(n: number, dataLimited: boolean): string {
+  if (n === 0) return dataLimited ? '자료 안에서는 보이는 별이 없어.' : '이 장비로는 성단의 별이 보이지 않아.';
+  return dataLimited ? `자료 안에서 별 ${n}개 이상이 보여.` : `별 ${n}개가 보여.`;
+}
+
 export function clusterDetail(
   t: Target,
   stars: readonly { raHours: number; decDeg: number; mag: number }[],
@@ -255,7 +264,7 @@ export function clusterDetail(
   const dataLimited = limitingMag > completeTo;
   steps.push({
     id: 'cluster-count',
-    textKo: dataLimited ? `자료 안에서 별 ${visibleStars}개 이상이 보여.` : `별 ${visibleStars}개가 보여.`,
+    textKo: countText(visibleStars, dataLimited),
     basis: 'derived',
   });
   if (sizeKnown) {

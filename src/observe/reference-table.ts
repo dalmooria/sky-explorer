@@ -92,7 +92,9 @@ export function renderReferenceTable(): string {
         ['장비', '한계 등급', '보이는 별의 수', '성단이 시야에 다 들어옴', '자료의 한계'],
         combos.map((c) => {
           const r = clusterDetail(cluster, merged, c.o.limitingMag, c.o.trueFovDeg, c.o.trueFovBasis);
-          const count = r.atLeast ? `${r.visibleStars}개 이상 (자료의 한계)` : `${r.visibleStars}개`;
+          const count = r.atLeast
+            ? r.visibleStars === 0 ? '자료 안에서는 없음' : `${r.visibleStars}개 이상 (자료의 한계)`
+            : `${r.visibleStars}개`;
           return [c.label, n(c.o.limitingMag, 1), count, r.fitsInField ? '예' : '아니오', r.dataLimited ? '예' : '아니오'];
         }),
       ),

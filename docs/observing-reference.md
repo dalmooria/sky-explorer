@@ -22,7 +22,7 @@ d는 "그 장비로 가까이 붙은 두 점을 따로 알아볼 수 있는 가�
 | 달 | 원판의 크기 | 각지름 ÷ 보이는 시야 | 계산(시야를 시야 조리개 식으로 구했거나 제조사가 적은 장비) 또는 근사(겉보기 시야를 가정한 장비) |
 | 달 | 무늬의 가장 작은 크기 | max(d, 달 지도 한 칸의 각크기). 지도 한 칸은 경도 2도이고 원판 가운데에서 각지름 ÷ 57.3이다(0.5도 달이면 약 31.4″). 칸이 d보다 거칠면 "지도가 더 거칠다" | 근사 |
 | 토성 | 점 | 고리의 긴 지름 < d | 근사 |
-| 토성 | 귀(길쭉) | 긴 지름 ≥ d 이고, 고리와 원판 사이의 틈 < d 이거나 고리의 짧은 지름 < d | 근사. 짧은 지름이 d보다 작으면(고리가 거의 옆으로 선 때) "고리가 옆으로 서 있어서 거의 안 보여."를 '출처 있음'으로 단다. 그렇지 않을 때 50mm·25배 이상이면 "고리가 보인다"를 '출처 있음'으로 단다(귀, 고리가 따로, 카시니 간극 모두) |
+| 토성 | 귀(길쭉) | 긴 지름 ≥ d 이고, 고리와 원판 사이의 틈 < d 이거나 고리의 짧은 지름 < d | 근사. 틈 ≥ d 이면서 짧은 지름이 d보다 작으면(고리가 거의 옆으로 선 때) "고리가 옆으로 서 있어서 거의 안 보여."를 '출처 있음'으로 단다. 그렇지 않을 때 50mm·25배 이상이면 "고리가 보인다"를 '출처 있음'으로 단다(귀, 고리가 따로, 카시니 간극 모두) |
 | 토성 | 고리가 따로 | 틈 ≥ d 이고 짧은 지름 ≥ d | 근사 |
 | 토성 | 카시니 간극 | 고리가 따로 보이고, 간극의 폭 ≥ 분해능(138 ÷ 구경), 배율 ≥ 100, 기울기 ≥ 8도 | 가정 |
 | 이중성 | 갈라짐 | 간격 ≥ d | 근사 |
@@ -119,7 +119,7 @@ d는 "그 장비로 가까이 붙은 두 점을 따로 알아볼 수 있는 가�
 | 물음 | 출처와 문장 | 이 표에서의 쓰임 |
 | --- | --- | --- |
 | 고리가 보이는 장비 | Celestron, [The Ultimate Guide to Observing Saturn](https://www.celestron.com/blogs/knowledgebase/the-ultimate-guide-to-observing-saturn): "A small telescope with an aperture of at least 50mm and a modest power of 25x is sufficient to reveal Saturn's rings and its brightest moon, Titan." 또 "With a smaller aperture telescope, you can see the rings as a small, cream-colored oval encircling the planet." | 출처 있음. 50mm·25배 이상이면 점이 아니다. 단, 고리가 옆으로 서 있을 때는 아래 문장이 우선이라 이 인용을 달지 않는다 |
-| 고리가 옆으로 설 때 | 같은 글: "By 2025, the rings will appear edge-on and, due to their thinness, will virtually disappear, leaving Saturn looking like a lonely orb." | 출처 있음. 짧은 지름이 d보다 작으면 "고리가 옆으로 서 있어서 거의 안 보여."를 단다. 단계(귀)는 규칙대로 두고 문장만 바꾼다 |
+| 고리가 옆으로 설 때 | 같은 글: "By 2025, the rings will appear edge-on and, due to their thinness, will virtually disappear, leaving Saturn looking like a lonely orb." | 출처 있음. 틈이 d 이상인데 짧은 지름이 d보다 작으면 "고리가 옆으로 서 있어서 거의 안 보여."를 단다. 단계(귀)는 규칙대로 두고 문장만 바꾼다 |
 | 카시니 간극 | 같은 글: "A larger aperture telescope, under steady viewing conditions, will reveal the intricate divisions within the rings." 그리고 "even the Cassini Division will be visible when the rings are at a favorable tilt to see it." | 큰 구경, 안정된 대기, 알맞은 기울기가 필요하다는 방향만 맞다. 숫자(배율 100, 기울기 8도)는 없어서 '가정' 그대로 |
 | 토성에 쓰는 배율 | Astronomical League, [Solar System Observing Program](https://www.astroleague.org/solar-system-observing-program-outer-solar-system/): "Under average conditions use a power of about 40X per inch of telescope aperture." 그리고 간극은 "most easily seen on the two protrusions of the rings on either side of the planet known as ansae." | 권장 배율이지 최소 배율이 아니라서 상수를 바꾸지 않았다 |
 | 미자르와 알코르 | NASA Night Sky Network, [Seeing Double (2024년 8월)](https://science.nasa.gov/solar-system/skywatching/night-sky-network/aug2024-night-sky-notes/): "Mizar and Alcor: located in the handle of the Big Dipper, this pair can be seen with the naked eye." Astronomical League, [Binocular Double Star Program Appendix B](https://www.astroleague.org/binocular-double-star-program-appendix-b/)는 이 쌍을 맨눈 대상으로 싣고 간격을 706″로 적는다(이 앱의 WDS 값은 715.5″) | 출처 있음. 맨눈에서 알코르가 갈라진다는 단계를 '출처 있음'으로 단다 |
@@ -142,7 +142,7 @@ d는 "그 장비로 가까이 붙은 두 점을 따로 알아볼 수 있는 가�
 1. 거문고자리 엡실론의 넓은 쌍을 맨눈에서 한 별로 그리는 것(출처 두 곳을 따랐다).
 2. 카시니 간극의 조건 배율 100, 기울기 8도. 출처에서 찾지 못한 가정이다.
 3. "길쭉"으로 보는 구간(d ÷ 2 이상, d 미만). 출처에서 찾지 못한 가정이다.
-4. 고리가 거의 옆으로 설 때(짧은 지름이 d보다 작을 때)의 안내 문장.
+4. "고리가 옆으로 서 있어서 거의 안 보여."는 고리와 토성 사이의 틈은 갈라 볼 수 있는 장비인데 고리의 짧은 지름만 d보다 작을 때(고리가 거의 옆으로 선 때)에만 말한다. 틈도 못 가르는 장비(예: 쌍안경)는 고리가 활짝 열려 있어도 낮은 배율 때문이므로 이 말을 하지 않고 "귀처럼 보여"라고만 한다.
 5. 성단의 별 수는 자료의 한계 때문에 쌍안경 이상에서 "이 수 이상"으로만 말한다는 것.
 6. 12가지 조합 가운데 7가지(맨눈과 동봉 접안렌즈 6가지)는 겉보기 시야를 가정한 값이라 시야가 '가정'이고, 그 시야에서 나온 수(달의 크기, 성단이 다 들어오는가)는 '근사'다.
 7. 맨눈의 d 120″, 138 ÷ 구경 등 d의 식(규칙 R4)은 가정이다.

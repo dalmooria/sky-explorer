@@ -491,3 +491,39 @@ function fakeDouble(sep: number): Target {
     },
   };
 }
+
+describe('fix round 2', () => {
+  it('edge-on wording only when the gap could be separated but the minor axis cannot', () => {
+    const b = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, BINO.o);
+    expect(b.ring).toBe('ears');
+    expect(b.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);
+    expect(b.steps.some((x) => x.textKo.includes('옆으로'))).toBe(false);
+    expect(b.steps.some((x) => x.id === 'saturn-ring-ears')).toBe(true);
+    for (const tilt of [0, 2]) {
+      const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, T8_X.o);
+      expect(s.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(true);
+    }
+    // 틈이 d 보다 작으면 기울기가 0 이어도 옆으로 섰다고 말하지 않는다(70mm·20mm 의 d 를 틈보다 크게)
+    const coarse = { ...T70_20.o, smallestDetailArcsec: 6 };
+    const c = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 0 }, coarse);
+    expect(c.ring).toBe('ears');
+    expect(c.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);
+  });
+
+  it('a zero count reads as zero, not as "0 or more"', () => {
+    const t = need('pleiades');
+    const limited = clusterDetail(t, [], 11, 6.6);
+    expect(limited.visibleStars).toBe(0);
+    expect(limited.steps.find((x) => x.id === 'cluster-count')!.textKo).toBe('자료 안에서는 보이는 별이 없어.');
+    const plain = clusterDetail(t, [], 6.5, 6.6);
+    expect(plain.steps.find((x) => x.id === 'cluster-count')!.textKo).toBe('이 장비로는 성단의 별이 보이지 않아.');
+  });
+
+  it('a Moon larger than the field says so instead of a percentage over 100', () => {
+    const big = moonDetail(0.5, T8_X.o, T8_X.o.trueFovDeg);
+    expect(big.diskFraction).toBeGreaterThan(1);
+    expect(big.steps[0].textKo).toBe('달이 시야보다 커. 한 번에 다 들어오지 않아.');
+    const small = moonDetail(0.5, T70_20.o, T70_20.o.trueFovDeg);
+    expect(small.steps[0].textKo).toBe('달은 보이는 시야의 45%를 채워.');
+  });
+});
