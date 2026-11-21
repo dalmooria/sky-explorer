@@ -48,3 +48,15 @@ export function decorBoxes(palette: Palette): Box[] {
   }
   return boxes;
 }
+
+/** 저사양: 칸마다 상자 하나(0.8 x 0.8 m, 높이 0.6 m). 자리는 decorBoxes 와 같아서 충돌과 그림이 어긋나지 않는다. */
+export function decorStandInBoxes(palette: Palette): Box[] {
+  return decorCells().map((cell) => {
+    const y = heightAt(cell.x, cell.z);
+    return {
+      min: [cell.x - 0.4, y, cell.z - 0.4] as [number, number, number],
+      max: [cell.x + 0.4, y + 0.6, cell.z + 0.4] as [number, number, number],
+      color: palette.decorA,
+    };
+  });
+}

@@ -6,7 +6,7 @@ import { boxesGeometry } from './box-mesh';
 import { characterBoxes, CHARACTER_HEIGHT_M, EYE_HEIGHT_M } from './character-model';
 import { telescopeBoxes } from './telescope-model';
 import { decorBoxes, decorShapeOf, DECOR_SHAPES } from './decor';
-import { buildTerrainGeometry, decorCells } from './terrain';
+import { buildTerrainGeometry, decorCells, isBlockedCell } from './terrain';
 import { createWorldLayer } from './world-layer';
 import type { Climate } from '../astro/types';
 
@@ -164,17 +164,42 @@ describe('createWorldLayer', () => {
     expect(tris(byName(w.object, 'character'))).toBeLessThanOrEqual(400);
   });
 
-  test('저사양: 장식이 없고 나머지는 같다', () => {
+  // 의도적으로 바꾼 시험: 예전에는 저사양에서 장식 메시가 아예 없다고 확인했다(보이지 않는 벽이 생겼다).
+  test('저사양: 장식은 칸마다 단순한 상자 하나로 남고 나머지는 같다', () => {
     const hi = createWorldLayer({ climate: 'temperate', quality: 'high' });
     const lo = createWorldLayer({ climate: 'temperate', quality: 'low' });
-    expect(byName(lo.object, 'decor')).toBeUndefined();
-    expect(meshes(lo.object).length).toBe(3);
+    expect(meshes(lo.object).length).toBe(4);
+    expect(tris(byName(lo.object, 'decor'))).toBe(decorCells().length * 12);
+    expect(tris(byName(lo.object, 'decor'))).toBeLessThan(tris(byName(hi.object, 'decor')));
     for (const n of ['terrain', 'character', 'telescope']) {
       expect(tris(byName(lo.object, n))).toBe(tris(byName(hi.object, n)));
     }
-    lo.setClimate('arid'); // 장식 없이도 오류 없이 바뀐다
-    expect(byName(lo.object, 'decor')).toBeUndefined();
+    const before = Array.from(byName(lo.object, 'decor').geometry.getAttribute('color').array);
+    lo.setClimate('arid');
+    expect(byName(lo.object, 'decor')).toBeDefined();
+    expect(Array.from(byName(lo.object, 'decor').geometry.getAttribute('color').array)).not.toEqual(before);
   });
+
+  for (const quality of ['high', 'low'] as const) {
+    test(`${quality}: 장식 칸마다 그려진 것이 있고, 장식을 그린 칸은 모두 막힌 칸이다(그림과 충돌이 같다)`, () => {
+      const w = createWorldLayer({ climate: 'temperate', quality });
+      const pos = byName(w.object, 'decor').geometry.getAttribute('position');
+      const drawn = new Map<string, number>(); // 칸 -> 가장 높은 꼭짓점
+      for (let i = 0; i < pos.count; i++) {
+        const key = `${Math.floor(pos.getX(i) + 24)},${Math.floor(pos.getZ(i) + 24)}`;
+        drawn.set(key, Math.max(drawn.get(key) ?? -Infinity, pos.getY(i)));
+      }
+      for (const cell of decorCells()) {
+        const top = drawn.get(`${Math.floor(cell.x + 24)},${Math.floor(cell.z + 24)}`);
+        expect(top, `${cell.x},${cell.z}`).toBeGreaterThan(heightAt(cell.x, cell.z) + 0.3);
+      }
+      for (const key of drawn.keys()) {
+        const [c, r] = key.split(',').map(Number);
+        expect(isBlockedCell(c - 24 + 0.5, r - 24 + 0.5), key).toBe(true);
+      }
+      expect(meshes(w.object).length).toBeLessThanOrEqual(4);
+    });
+  }
 
   test('재질: 불투명, 깊이 사용, renderOrder > −2', () => {
     const w = createWorldLayer({ climate: 'temperate', quality: 'high' });

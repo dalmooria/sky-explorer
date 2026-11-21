@@ -689,7 +689,8 @@ describe('world layer', () => {
     canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(names()).toEqual(before);
-    expect(before).not.toContain('decor');
+    // 저사양도 장식은 단순한 상자로 남는다(막힌 칸이 보이지 않는 벽이 되지 않게).
+    expect(before).toContain('decor');
   });
 
   test('resize keeps the world position and the character', () => {

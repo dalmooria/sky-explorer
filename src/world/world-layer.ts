@@ -3,7 +3,7 @@ import type { Climate } from '../astro/types';
 import type { Quality } from '../sky/quality';
 import { boxesGeometry } from './box-mesh';
 import { characterBoxes } from './character-model';
-import { decorBoxes } from './decor';
+import { decorBoxes, decorStandInBoxes } from './decor';
 import { PALETTES } from './palette';
 import { buildTerrainGeometry, heightAt, TELESCOPE_POS } from './terrain';
 import { telescopeBoxes } from './telescope-model';
@@ -41,14 +41,15 @@ export function createWorldLayer(options: { climate: Climate; quality: Quality }
   const object = new THREE.Group();
   object.name = 'world';
   let climate = options.climate;
-  const withDecor = options.quality !== 'low';
+  // 저사양도 장식 칸에는 단순한 상자를 그린다(막힌 칸이 보이지 않는 벽이 되지 않게).
+  const decorFor = options.quality === 'low' ? decorStandInBoxes : decorBoxes;
 
   const terrain = makeMesh('terrain', buildTerrainGeometry(PALETTES[climate]));
-  const decor = withDecor ? makeMesh('decor', boxesGeometry(decorBoxes(PALETTES[climate]))) : null;
+  const decor = makeMesh('decor', boxesGeometry(decorFor(PALETTES[climate])));
   const character = makeMesh('character', boxesGeometry(characterBoxes()));
   const telescope = makeMesh('telescope', boxesGeometry(telescopeBoxes()));
   telescope.position.set(TELESCOPE_POS.x, heightAt(TELESCOPE_POS.x, TELESCOPE_POS.z), TELESCOPE_POS.z);
-  const meshes = [terrain, ...(decor ? [decor] : []), character, telescope];
+  const meshes = [terrain, decor, character, telescope];
   for (const m of meshes) object.add(m);
   let disposed = false;
 
@@ -60,10 +61,8 @@ export function createWorldLayer(options: { climate: Climate; quality: Quality }
       const palette = PALETTES[next];
       terrain.geometry.dispose();
       terrain.geometry = buildTerrainGeometry(palette);
-      if (decor) {
-        decor.geometry.dispose();
-        decor.geometry = boxesGeometry(decorBoxes(palette));
-      }
+      decor.geometry.dispose();
+      decor.geometry = boxesGeometry(decorFor(palette));
     },
     setLight(level) {
       for (const m of meshes) (m.material as THREE.MeshBasicMaterial).color.setRGB(level, level, level);
