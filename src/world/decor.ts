@@ -3,10 +3,12 @@ import type { Palette } from './palette';
 import { decorCells, heightAt } from './terrain';
 
 /** 칸의 좌표로 모양 하나를 고른다(기후대와 무관). */
-function shapeOf(x: number, z: number): number {
+export const DECOR_SHAPES = 4;
+export function decorShapeOf(x: number, z: number): number {
   const ix = Math.floor(x + 24);
   const iz = Math.floor(z + 24);
-  return (ix * 7 + iz * 13 + ((ix * iz) % 5)) % 4;
+  const n = ix * 7 + iz * 13 + ix * iz;
+  return ((n % DECOR_SHAPES) + DECOR_SHAPES) % DECOR_SHAPES;
 }
 
 /**
@@ -25,7 +27,7 @@ export function decorBoxes(palette: Palette): Box[] {
         max: [cell.x + x1, y + h1, cell.z + z1],
         color,
       });
-    switch (shapeOf(cell.x, cell.z)) {
+    switch (decorShapeOf(cell.x, cell.z)) {
       case 0: // 낮은 덤불 둘
         add(-0.42, -0.32, -0.06, 0.12, 0, 0.55, a);
         add(0.05, -0.1, 0.4, 0.36, 0, 0.4, a);

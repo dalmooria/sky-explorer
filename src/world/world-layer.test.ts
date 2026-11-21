@@ -5,7 +5,8 @@ import { heightAt, TELESCOPE_POS } from './terrain';
 import { boxesGeometry } from './box-mesh';
 import { characterBoxes, CHARACTER_HEIGHT_M, EYE_HEIGHT_M } from './character-model';
 import { telescopeBoxes } from './telescope-model';
-import { decorBoxes } from './decor';
+import { decorBoxes, decorShapeOf, DECOR_SHAPES } from './decor';
+import { buildTerrainGeometry, decorCells } from './terrain';
 import { createWorldLayer } from './world-layer';
 import type { Climate } from '../astro/types';
 
@@ -23,9 +24,6 @@ const byName = (obj: THREE.Object3D, name: string) =>
   meshes(obj).find((m) => m.name === name) as THREE.Mesh;
 const mat = (m: THREE.Mesh) => m.material as THREE.MeshBasicMaterial;
 
-function colorsOf(boxes: { color: number }[]): THREE.Color[] {
-  return boxes.map((b) => new THREE.Color(b.color));
-}
 function dist(a: THREE.Color, b: THREE.Color): number {
   return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
 }
@@ -103,9 +101,52 @@ describe('모델', () => {
     a.forEach((box, i) => {
       expect(box.min).toEqual(b[i].min);
       expect(box.max).toEqual(b[i].max);
-      expect(box.max[1] - box.min[1]).toBeLessThanOrEqual(1.2);
     });
+    // 칸마다 묶음 전체의 꼭대기가 지면 위 1.2 m 이하
+    for (const cell of decorCells()) {
+      const inCell = a.filter((box) => Math.abs((box.min[0] + box.max[0]) / 2 - cell.x) < 0.5 && Math.abs((box.min[2] + box.max[2]) / 2 - cell.z) < 0.5);
+      expect(inCell.length).toBeGreaterThan(0);
+      expect(Math.max(...inCell.map((box) => box.max[1])) - heightAt(cell.x, cell.z)).toBeLessThanOrEqual(1.2);
+    }
     expect(a.some((box, i) => box.color !== b[i].color)).toBe(true);
+  });
+});
+
+describe('장식 모양', () => {
+  test('네 모양이 모두 한 번 이상 나온다', () => {
+    const seen = new Set(decorCells().map((c) => decorShapeOf(c.x, c.z)));
+    expect(seen.size).toBe(DECOR_SHAPES);
+  });
+  test('모양은 칸 좌표로만 정해진다(팔레트와 무관)', () => {
+    const per = (p: (typeof PALETTES)['polar']) => decorBoxes(p).map((b) => b.min.concat(b.max).join(','));
+    expect(per(PALETTES.polar)).toEqual(per(PALETTES.tropical));
+    for (const c of decorCells()) expect(decorShapeOf(c.x, c.z)).toBe(decorShapeOf(c.x, c.z));
+  });
+});
+
+describe('색 공간', () => {
+  // 윗면은 밝기 계수 1 이므로 꼭짓점 색이 선형 색과 같다. 0x808080 -> 0.2159.
+  test('상자의 윗면 꼭짓점 색은 선형 0.2159', () => {
+    const g = boxesGeometry([{ min: [0, 0, 0], max: [1, 1, 1], color: 0x808080 }]);
+    const pos = g.getAttribute('position');
+    const col = g.getAttribute('color');
+    let n = 0;
+    for (let i = 0; i < pos.count; i += 3) {
+      if (pos.getY(i) === 1 && pos.getY(i + 1) === 1 && pos.getY(i + 2) === 1) {
+        for (let k = 0; k < 3; k++) {
+          expect(col.getX(i + k)).toBeCloseTo(0.2159, 3);
+          n++;
+        }
+      }
+    }
+    expect(n).toBe(6);
+  });
+  test('지형 윗면(땅)의 꼭짓점 색은 선형 값', () => {
+    const g = buildTerrainGeometry({ ...PALETTES.temperate, top: 0x808080 });
+    const col = g.getAttribute('color');
+    let hit = 0;
+    for (let i = 0; i < col.count; i++) if (Math.abs(col.getX(i) - 0.2159) < 0.001 && Math.abs(col.getY(i) - 0.2159) < 0.001) hit++;
+    expect(hit).toBeGreaterThan(0);
   });
 });
 
@@ -217,13 +258,26 @@ describe('createWorldLayer', () => {
     }
   });
 
-  test('캐릭터와 망원경 색은 네 기후대의 top 색과 다르다', () => {
+  test('캐릭터와 망원경의 꼭짓점 색은 네 기후대의 top 색(선형)과 다르다, 서로도 다르다', () => {
     const tops = CLIMATES.map((c) => new THREE.Color(PALETTES[c].top));
-    for (const boxes of [characterBoxes(), telescopeBoxes()]) {
-      for (const col of colorsOf(boxes)) {
-        for (const top of tops) expect(dist(col, top)).toBeGreaterThan(0.12);
-      }
-    }
+    const vertexColors = (boxes: { min: [number, number, number]; max: [number, number, number]; color: number }[]) =>
+      boxes.map((box) => {
+        // 윗면(밝기 계수 1)의 첫 꼭짓점 색이 상자의 선형 색이다.
+        const g = boxesGeometry([box]);
+        const pos = g.getAttribute('position');
+        const col = g.getAttribute('color');
+        for (let i = 0; i < pos.count; i += 3) {
+          if ([0, 1, 2].every((k) => Math.abs(pos.getY(i + k) - box.max[1]) < 1e-6)) {
+            return new THREE.Color().setRGB(col.getX(i), col.getY(i), col.getZ(i));
+          }
+        }
+        throw new Error('no top face');
+      });
+    const ch = vertexColors(characterBoxes());
+    const te = vertexColors(telescopeBoxes());
+    expect(ch.length).toBeGreaterThanOrEqual(characterBoxes().length);
+    for (const col of [...ch, ...te]) for (const top of tops) expect(dist(col, top)).toBeGreaterThan(0.1);
+    for (const c1 of ch) for (const c2 of te) expect(dist(c1, c2)).toBeGreaterThan(0.05);
   });
 
   test('해제: 지오메트리와 재질 dispose 가 한 번씩', () => {

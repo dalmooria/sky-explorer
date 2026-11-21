@@ -176,7 +176,7 @@ describe('terrain geometry', () => {
   });
 
   test('둘레의 바닥 (P20)', () => {
-    const want = new Color(palette.backdrop).convertSRGBToLinear();
+    const want = new Color(palette.backdrop);
     let found = 0;
     let maxR = 0;
     for (let i = 0; i < pos.count; i += 3) {
@@ -194,7 +194,7 @@ describe('terrain geometry', () => {
   });
 
   test('윗면의 색', () => {
-    const lin = (h: number) => new Color(h).convertSRGBToLinear();
+    const lin = (h: number) => new Color(h);
     const near = (i: number, h: number) => {
       const c = lin(h);
       return Math.abs(col.getX(i) - c.r) < 1e-5 && Math.abs(col.getY(i) - c.g) < 1e-5 && Math.abs(col.getZ(i) - c.b) < 1e-5;

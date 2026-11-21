@@ -15,7 +15,7 @@ export function boxesGeometry(boxes: readonly Box[]): THREE.BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
   for (const box of boxes) {
-    const base = new THREE.Color(box.color).convertSRGBToLinear();
+    const base = new THREE.Color(box.color) // three 0.187 의 생성자가 이미 sRGB 16진수를 선형으로 바꾼다;
     const [x0, y0, z0] = box.min;
     const [x1, y1, z1] = box.max;
     const quad = (a: number[], b: number[], c: number[], d: number[], shade: number) => {

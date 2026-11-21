@@ -3,16 +3,16 @@ import type { Box } from './box-mesh';
 export const CHARACTER_HEIGHT_M = 1.7;
 export const EYE_HEIGHT_M = 1.6;
 
-const BOOT = 0x4a3426;
-const TROUSERS = 0x2f3e5c;
-const COAT = 0x3a5aa8;
-const SLEEVE = 0x2f4a8c;
-const SCARF = 0xd9443a;
+const BOOT = 0x3a2a20;
+const TROUSERS = 0x2d4a32;
+const COAT = 0xb8841f;
+const SLEEVE = 0x9a6e1c;
+const SCARF = 0xc8382e;
 const SKIN = 0xf0c9a0;
 const EYE = 0x2a2a35;
-const HAT_BRIM = 0x8a5a2b;
-const HAT_CROWN = 0x6e4521;
-const PACK = 0x7a4a8c;
+const HAT_BRIM = 0x7d5230;
+const HAT_CROWN = 0x5a3818;
+const PACK = 0x6e6258;
 
 /**
  * 목도리와 챙 넓은 모자를 쓴 탐험가. 발바닥이 y = 0, 앞이 −Z, 등짐이 +Z(뒤).
@@ -41,7 +41,7 @@ export function characterBoxes(): Box[] {
     { min: [-0.2, 1.62, -0.19], max: [0.2, 1.7, 0.19], color: HAT_CROWN },
     // 등짐
     { min: [-0.2, 0.85, 0.15], max: [0.2, 1.25, 0.32], color: PACK },
-    { min: [-0.15, 1.25, 0.17], max: [0.15, 1.33, 0.3], color: SCARF },
+    { min: [-0.15, 1.25, 0.17], max: [0.15, 1.33, 0.3], color: HAT_CROWN },
     { min: [-0.12, 0.8, 0.17], max: [0.12, 0.85, 0.3], color: BOOT },
   ];
 }

@@ -67,7 +67,7 @@ const BACKDROP_SEGMENTS = 64; // 8의 배수라서 정사각형의 모서리 방
 
 /** 팔레트(sRGB)에서 지형 하나를 합친 지오메트리를 만든다. 위치는 기후대와 무관하다. */
 export function buildTerrainGeometry(palette: Palette): THREE.BufferGeometry {
-  const lin = (hex: number) => new THREE.Color(hex).convertSRGBToLinear();
+  const lin = (hex: number) => new THREE.Color(hex) // 생성자가 이미 sRGB 를 선형으로 바꾼다;
   const topColor = lin(palette.top);
   const pathColor = lin(palette.path);
   const waterColor = lin(palette.water);

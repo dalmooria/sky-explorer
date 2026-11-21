@@ -1,9 +1,9 @@
 import type { Box } from './box-mesh';
 
-const LEG = 0x3b3b46;
-const BRASS = 0xb8862e;
+const LEG = 0x8a97a8;
+const BRASS = 0x2f9a8f;
 const TUBE = 0x2f4f7f;
-const BAND = 0xd9443a;
+const BAND = 0x7a3fa0;
 
 /**
  * 삼각대와 경통. 바닥이 y = 0, 높이 1.55 m. 경통은 계단처럼 올라가며 앞(−Z)의 하늘을 비스듬히 본다.
