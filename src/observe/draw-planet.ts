@@ -40,6 +40,10 @@ export const TOO_FAINT_NOTE = '이 장비로는 너무 어두워서 안 보여.'
 export const SKY_TOO_BRIGHT_NOTE = '하늘이 밝아서 안 보여.';
 export const moonsOutOfFieldNote = (names: string[]) => `위성 ${names.join(', ')}는 시야 밖에 있어.`;
 export { DOT_ENLARGED_NOTE };
+/** 원판 단계(각지름 ≥ d)를 화면에서 점으로 그렸을 때. 원판·위상·둥근 모양의 단계 문장과 "점은 실제 크기보다…" 대신 이 한 문장. */
+export const DOT_FOR_DISK_NOTE = '이 장비로는 작은 원판으로 보이지만, 이 화면에서는 점으로 그렸어.';
+/** 그린 모양에 맞지 않으면 화면에 쓰지 않는 단계 문장. */
+const SHAPE_STEP_IDS = new Set(['planet-disk', 'planet-phase', 'planet-round']);
 export const MOONS_TOO_CLOSE_NOTE = '위성이 목성에 너무 가까워서 이 화면에서는 따로 그릴 수 없어.';
 /** 화면에 그린 위성의 수. 따로 알아볼 수 있는 수(planetDetail)가 아니라 실제로 그린 점의 수다. */
 export const moonsCountNote = (n: number) => `목성 곁에 위성 ${n}개가 보여.`;
@@ -101,18 +105,23 @@ export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFram
 
   const detail = planetDetail({ ...v, limitingMag: frame.limitingMag }, frame.optics);
   // 위성의 수는 그린 점에서 센다(아래 drawMoons). 따로 알아볼 수 있는 위성이 있으면 단계의 수 문장은 화면에 쓰지 않는다.
-  const notes: Note[] = detail.steps
-    .filter((s) => !(s.id === 'planet-moons' && detail.moonsShown.length > 0))
-    .map((s) => ({ text: s.textKo, basis: s.basis }));
-  const addNote = (n: Note) => {
-    if (!notes.some((m) => m.text === n.text)) notes.push(n);
-  };
   const { cx, cy } = frame;
   const color = PLANET_COLORS[v.body];
   const diameterPx = frame.px(v.angularDiameterArcsec / 3600);
   const dotR = starRadiusPx(v.magnitude, frame.limitingMag, frame.radiusPx);
-  const { shape, hint, enlarged } = planetShape(detail, diameterPx, frame.zoom, 2 * dotR);
-  if (enlarged) addNote({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
+  const { shape, hint } = planetShape(detail, diameterPx, frame.zoom, 2 * dotR);
+  // 안내는 그린 모양을 말한다: 원판 단계를 점으로 그렸으면 원판·위상·둥근 모양의 문장 대신 DOT_FOR_DISK_NOTE 하나,
+  // 위상 문장은 밝은 부분의 모양을 그렸을 때만.
+  const diskAsDot = detail.disk === 'disk' && shape === 'dot';
+  const notes: Note[] = detail.steps
+    .filter((s) => !(s.id === 'planet-moons' && detail.moonsShown.length > 0))
+    .filter((s) => !(diskAsDot && SHAPE_STEP_IDS.has(s.id)))
+    .filter((s) => !(s.id === 'planet-phase' && shape !== 'phase'))
+    .map((s) => ({ text: s.textKo, basis: s.basis }));
+  const addNote = (n: Note) => {
+    if (!notes.some((m) => m.text === n.text)) notes.push(n);
+  };
+  if (diskAsDot) addNote({ text: DOT_FOR_DISK_NOTE, basis: 'assumed' });
   if (hint) addNote({ text: ZOOM_HINT });
 
   let drawnR: number;

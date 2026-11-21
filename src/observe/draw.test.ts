@@ -15,7 +15,7 @@ import { drawCluster } from './draw-cluster';
 import { CANNOT_SPLIT_NOTE, drawDouble, outOfFieldNote, SMALLER_DOTS_NOTE } from './draw-double';
 import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
 import { drawPlanet } from './draw-planet';
-import { CASSINI_THINNER_NOTE, DOT_ENLARGED_NOTE, drawSaturn, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
+import { CASSINI_THINNER_NOTE, DOT_ENLARGED_NOTE, drawSaturn, ENLARGED_SHAPE_NOTE, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { createFakeContext, type Call, type Shape } from './fake-context';
 import { fieldStarsAtEpoch, starsInView } from './field-stars';
@@ -702,14 +702,18 @@ describe('토성: 확대하면 작아지지 않는다 (작업 14 고침 1)', () 
     expect(rows).toHaveLength(3 * 12 * 2);
   });
 
-  it('귀(길쭉한 점) 모양을 실제보다 크게 그리면 "점은 실제 크기보다 크게 그렸어.", 실제 크기면 없다. 점 단계(맨눈)에는 없다', () => {
+  it('귀(길쭉한) 모양을 실제보다 크게 그리면 "실제 크기보다 크게 그렸어."("점은"이 아니다), 실제 크기면 없다. 점 단계(맨눈)에는 없다', () => {
+    expect(ENLARGED_SHAPE_NOTE).toBe('실제 크기보다 크게 그렸어.');
     const fb = frameOf(BINO, 1);
     const rb = run((ctx) => drawSaturnView(ctx, fb, OPEN), fb);
-    expect(rb.result.notes).toContainEqual({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
+    expect(rb.result.notes).toContainEqual({ text: ENLARGED_SHAPE_NOTE, basis: 'assumed' });
+    expect(rb.texts).not.toContain(DOT_ENLARGED_NOTE);
     const fx = frameOf(XCEL8, 16);
-    expect(run((ctx) => drawSaturnView(ctx, fx, OPEN), fx).texts).not.toContain(DOT_ENLARGED_NOTE);
+    expect(run((ctx) => drawSaturnView(ctx, fx, OPEN), fx).texts).not.toContain(ENLARGED_SHAPE_NOTE);
     const fe = frameOf(EYE, 1);
-    expect(run((ctx) => drawSaturnView(ctx, fe, OPEN), fe).texts).not.toContain(DOT_ENLARGED_NOTE);
+    const re = run((ctx) => drawSaturnView(ctx, fe, OPEN), fe).texts;
+    expect(re).not.toContain(ENLARGED_SHAPE_NOTE);
+    expect(re).not.toContain(DOT_ENLARGED_NOTE);
   });
 });
 

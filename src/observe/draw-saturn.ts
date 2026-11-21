@@ -18,6 +18,8 @@ export const CASSINI_THINNER_NOTE = '간극은 실제로는 이보다 가늘어.
 export const PLANET_PENDING_NOTE = '이 대상의 관측 화면은 아직 준비 중이야.';
 /** 점 단계가 아닌 모양(행성의 원판, 토성의 귀)을 실제보다 크게(점 크기까지) 그렸을 때. 행성 그리기도 쓴다. */
 export const DOT_ENLARGED_NOTE = '점은 실제 크기보다 크게 그렸어.';
+/** 점이 아닌 길쭉한 모양(토성의 귀)을 실제보다 크게 그렸을 때. */
+export const ENLARGED_SHAPE_NOTE = '실제 크기보다 크게 그렸어.';
 /** 화면에서 이보다 가는 틈과 간극은 화면이 거칠어 그릴 수 없다(px). */
 const MIN_GAP_PX = 2;
 
@@ -86,7 +88,7 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
     const b = Math.max(trueB, dotR);
     const a = Math.max(trueA, b * ratio);
     // 확대해도 작아지지 않는다(긴 끝 a 는 실제 크기 이상이고 다음 단계의 실제 크기는 4배). 실제보다 크게 그렸으면 그렇다고 말한다.
-    if (b > trueB) addNote({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
+    if (b > trueB) addNote({ text: ENLARGED_SHAPE_NOTE, basis: 'assumed' });
     ctx.beginPath();
     ctx.ellipse(cx, cy, a, b, rot, 0, Math.PI * 2);
     ctx.fill();

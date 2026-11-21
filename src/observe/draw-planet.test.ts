@@ -11,6 +11,7 @@ import {
   drawPlanet,
   drawPlanetView,
   DOT_ENLARGED_NOTE,
+  DOT_FOR_DISK_NOTE,
   EYE_TOO_FAINT_NOTE,
   JUPITER_BANDS_NOTE,
   MARS_MARKINGS_NOTE,
@@ -458,8 +459,8 @@ describe('고침 1: 확대하면 행성이 작아지지 않는다', () => {
     expect(checked).toBe(2 * 6 * 12 * 2);
   });
 
-  it('보고된 경우: 목성 쌍안경(572px)은 점 9.15px → 점 → 원판, 점이 실제보다 크면 "점은 실제 크기보다 크게 그렸어."와 확대 16 아래에서 ZOOM_HINT', () => {
-    expect(DOT_ENLARGED_NOTE).toBe('점은 실제 크기보다 크게 그렸어.');
+  it('보고된 경우: 목성 쌍안경(572px)은 점 9.15px → 점 → 원판. 원판 단계를 점으로 그리면 "이 장비로는 작은 원판으로 보이지만, 이 화면에서는 점으로 그렸어."와 확대 16 아래에서 ZOOM_HINT (고침 2)', () => {
+    expect(DOT_FOR_DISK_NOTE).toBe('이 장비로는 작은 원판으로 보이지만, 이 화면에서는 점으로 그렸어.');
     const v = sample({ body: 'jupiter', angularDiameterArcsec: 38.3, magnitude: -2.2, moons: [] });
     const big = { width: 580, height: 580 };
     const res = ([1, 4, 16] as const).map((zoom) => {
@@ -473,10 +474,13 @@ describe('고침 1: 확대하면 행성이 작아지지 않는다', () => {
     expect(res[1].d).toBeCloseTo(dotD, 9); // 예전에는 3.69px 원판으로 줄었다
     expect(res[2].d).toBeCloseTo(res[2].trueD, 9);
     for (const i of [0, 1]) {
-      expect(res[i].r.result.notes).toContainEqual({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
+      expect(res[i].r.result.notes).toContainEqual({ text: DOT_FOR_DISK_NOTE, basis: 'assumed' });
+      expect(res[i].r.texts).not.toContain(DOT_ENLARGED_NOTE); // 같은 뜻의 두 문장을 함께 쓰지 않는다
+      expect(res[i].r.texts).not.toContain('목성은 작은 원판으로 보여.');
       expect(res[i].r.texts).toContain(ZOOM_HINT);
     }
-    expect(res[2].r.texts).not.toContain(DOT_ENLARGED_NOTE);
+    expect(res[2].r.texts).not.toContain(DOT_FOR_DISK_NOTE);
+    expect(res[2].r.texts).toContain('목성은 작은 원판으로 보여.');
     // 확대 16 에서도 점이 실제보다 크면 그 안내만(ZOOM_HINT 없음): 천왕성 쌍안경 확대 16 은 점 단계라 안내가 없고, 원판 단계에서 본다
     const u = sample({ body: 'uranus', angularDiameterArcsec: 3.8, magnitude: 5.6 });
     const f16 = frameOf(SE5, 16, 30, NIGHT, big);
@@ -484,15 +488,15 @@ describe('고침 1: 확대하면 행성이 작아지지 않는다', () => {
     const ud = 2 * starRadiusPx(5.6, f16.limitingMag, f16.radiusPx);
     if (D < ud) {
       const r = run((ctx) => drawPlanetView(ctx, f16, u), f16);
-      expect(r.texts).toContain(DOT_ENLARGED_NOTE);
+      expect(r.texts).toContain(DOT_FOR_DISK_NOTE);
       expect(r.texts).not.toContain(ZOOM_HINT);
     }
     // 점 단계(각지름 < d)의 점에는 이 안내가 없다
     const eye = frameOf(EYE, 1, 30, NIGHT, big);
-    expect(run((ctx) => drawPlanetView(ctx, eye, v), eye).texts).not.toContain(DOT_ENLARGED_NOTE);
+    expect(run((ctx) => drawPlanetView(ctx, eye, v), eye).texts).not.toContain(DOT_FOR_DISK_NOTE);
   });
 
-  it('확대 16 에서 점이 실제보다 크면 "점은 실제 크기보다 크게 그렸어."만 (ZOOM_HINT 없음)', () => {
+  it('확대 16 에서 원판 단계를 점으로 그리면 "…점으로 그렸어."만 (ZOOM_HINT 없음, 고침 2)', () => {
     const big = { width: 580, height: 580 };
     const f = frameOf(XCEL8, 16, 30, NIGHT, big);
     // 원판 단계이지만 확대 16 에서도 점보다 작은 지름을 고른다
@@ -500,8 +504,7 @@ describe('고침 1: 확대하면 행성이 작아지지 않는다', () => {
     const diam = ((dotD * 0.6) / f.px(1)) * 3600;
     expect(diam).toBeGreaterThanOrEqual(f.optics.smallestDetailArcsec);
     const r = run((ctx) => drawPlanetView(ctx, f, sample({ body: 'uranus', angularDiameterArcsec: diam, magnitude: 5.6 })), f);
-    expect(r.result.notes).toContainEqual({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
-    expect(r.texts).not.toContain(ZOOM_HINT);
+    expect(r.result.notes).toEqual([{ text: DOT_FOR_DISK_NOTE, basis: 'assumed' }]);
   });
 });
 
@@ -627,5 +630,52 @@ describe('고침 1: 그 밖', () => {
         expect(cos, `${place.id} ${equipmentLabel(e)}`).toBeGreaterThan(Math.cos(0.5 * DEG));
       }
     }
+  });
+});
+
+// ---------------------------------------------------------------- 고침 2
+describe('고침 2: 안내는 그린 모양을 말한다', () => {
+  const PHASE_SENTENCE = '해를 받은 쪽만 밝아서 둥글지 않은 모양으로 보여.';
+  it('여섯 행성 × 12 조합 × 확대 1/4/16 × 200/572px × 두 날: 점이면 원판·위상·둥근 모양을 말하지 않고, 위상을 그리면 위상을 말하고, 안내는 넷까지', () => {
+    let dots = 0;
+    let phases = 0;
+    for (const when of DATES) {
+      for (const body of PLANETS6) {
+        const v = planetView(body, seoul, when);
+        for (const e of allEquipment()) {
+          for (const size of [{ width: 208, height: 208 }, { width: 580, height: 580 }]) {
+            for (const zoom of [1, 4, 16] as const) {
+              const f = frameOf(e, zoom, 30, NIGHT, size);
+              const r = run((ctx) => drawPlanetView(ctx, f, v), f);
+              const tag = `${body} ${equipmentLabel(e)} z${zoom} ${size.width} ${when.toISOString().slice(0, 10)}: ${r.texts.join(' | ')}`;
+              const planetFills = r.draws.filter((c) => c.op === 'fill' && c.style.fillStyle === PLANET_COLORS[body]);
+              const isPhase = r.calls.some((c) => c.op === 'ellipse');
+              const isDot = planetFills.length === 1 && !isPhase && Math.abs(fullCircles(planetFills)[0].r - starRadiusPx(v.magnitude, f.limitingMag, f.radiusPx)) < 1e-9;
+              if (isDot) {
+                dots++;
+                for (const t of r.texts) expect(t, tag).not.toMatch(/해를 받은|둥글게 다 밝아|작은 원판으로 보여\./);
+              }
+              if (isPhase) {
+                phases++;
+                expect(r.texts, tag).toContain(PHASE_SENTENCE);
+              } else expect(r.texts, tag).not.toContain(PHASE_SENTENCE);
+              expect(r.texts.length, tag).toBeLessThanOrEqual(4);
+            }
+          }
+        }
+      }
+    }
+    expect(dots).toBeGreaterThan(100);
+    expect(phases).toBeGreaterThan(20);
+  });
+
+  it('보고된 경우: 수성 130mm·25mm 확대 16 572px (점 9.15px > 실제 8.71px) — 점이라고만 말한다', () => {
+    const ok = allEquipment().find((e) => equipmentLabel(e) === '130mm 반사 망원경 · 25mm')!;
+    const f = frameOf(ok, 16, 30, NIGHT, { width: 580, height: 580 });
+    const v = sample({ body: 'mercury', angularDiameterArcsec: (8.71 / f.px(1)) * 3600, illuminatedFraction: 0.6, magnitude: -0.6 });
+    expect(planetDetail(v, f.optics).disk).toBe('disk');
+    const r = run((ctx) => drawPlanetView(ctx, f, v), f);
+    expect(r.calls.some((c) => c.op === 'ellipse')).toBe(false);
+    expect(r.result.notes).toEqual([{ text: DOT_FOR_DISK_NOTE, basis: 'assumed' }]);
   });
 });
