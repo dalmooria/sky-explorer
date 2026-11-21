@@ -38,6 +38,8 @@ export interface SkyCompareViewDeps {
   resizeScene(): void;
   /** 조절 판의 가림 정보를 이름표에 다시 보낸다(이름표 층이 옮겨 갔다). */
   resendOccluders(): void;
+  /** "다시 시도"에 초점이 있는 채로 실패 판이 숨거나 사라지면 부른다(초점이 <body> 로 떨어지지 않게, 앱은 메뉴 단추). */
+  returnFocus?: () => void;
   win?: {
     addEventListener(type: 'resize' | 'orientationchange', listener: () => void): void;
     removeEventListener(type: 'resize' | 'orientationchange', listener: () => void): void;
@@ -207,8 +209,21 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
     el.replaceChildren(...out);
   }
 
+  /** 실패 판("다시 시도")에 초점이 있는가. */
+  const failFocused = (p: Parts | null): boolean => {
+    const a = document.activeElement;
+    return p !== null && a instanceof Element && p.fail.contains(a);
+  };
+
   /** 지금의 상태대로 보이기. 클래스가 바뀌었으면 true. */
   function render(): boolean {
+    // "다시 시도"에 초점이 있는데 판이 숨거나 사라지면 초점을 보이는 곳으로 옮긴다(맨 끝에서)
+    const hadFailFocus = failFocused(parts);
+    const changed = renderParts();
+    if (hadFailFocus && (parts === null || parts.fail.hidden)) deps.returnFocus?.();
+    return changed;
+  }
+  function renderParts(): boolean {
     const active = compare.active();
     if (active && !parts) parts = mount();
     if (!active && parts) {

@@ -74,7 +74,8 @@ export interface SkyCompareDeps {
   controls: Pick<Controls, 'options' | 'setPlaybackLocked'>;
   sky: SkyData;
   factory: Pick<RecordFactory, 'comparison'>;
-  journal: Pick<JournalStore, 'add'>;
+  /** 저장(add). 저장한 기록이 아직 있는지(all), 지워졌는지(subscribe) 본다: "방금 기록했어."는 그 기록이 도감에 있을 때만. */
+  journal: Pick<JournalStore, 'add' | 'all' | 'subscribe'>;
   overlays: Pick<Overlays, 'anyScreenOpen' | 'subscribe'>;
   viewport(): { width: number; height: number };
   /** 16A 에서는 쓰지 않는다(저장 결과는 막대의 알림 줄에 보인다). 16B 가 쓸 수 있게 받아 둔다. */
@@ -83,6 +84,11 @@ export interface SkyCompareDeps {
   cancelFrame?: (id: number) => void;
   /** 밀리초 시계(기본 performance.now). 다시 찍는 간격을 잰다. */
   now?: () => number;
+  /**
+   * 비교 막대 안의 단추(그만두기 따위)에 초점이 있는 채로 비교가 멈추면 부른다: 초점이 <body> 로 떨어지지 않게 보이는 곳으로 옮긴다
+   * (앱은 메뉴 단추). 다른 곳에서 멈췄으면(초점이 비교 밖이면) 부르지 않는다.
+   */
+  returnFocus?: () => void;
 }
 
 /** 시선이 바뀌는 동안 정지 화면을 다시 찍는 가장 짧은 간격. 작업 10 의 측정(데스크톱 평균 ≤ 4ms)으로 끄는 동안에도 찍는다. */
@@ -153,6 +159,8 @@ interface Session {
   /** "장소 되돌리기"가 조건 저장소에 돌려놓는 장소(시작할 때의 살아 있는 Place) */
   undoPlace: Place;
   replay: boolean;
+  /** 살아 있는 하늘과 정지 화면의 시야각: 시작할 때의 살아 있는 시야각(다시 보기도 기록의 시야각으로 바꾸지 않는다). */
+  fovDeg: number;
   offs: Array<() => void>;
   els: Bar;
 }
@@ -195,8 +203,10 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
   let showingNow: 'frozen' | 'live' = 'live';
   let failed = false;
   let resultText = '';
-  /** 마지막으로 저장한 쌍(값). 지금 쌍이 이것과 같으면 saved. */
-  let lastSavedSig: string | null = null;
+  /** 마지막으로 저장한 쌍(값)과 그 기록의 id. 지금 쌍이 이것과 같고 그 기록이 아직 도감에 있으면 saved. */
+  let lastSaved: { sig: string; id: string } | null = null;
+  /** 비교를 위해 잠금을 잡았다(시작하는 중이거나 도는 중). 멈출 때와 시작이 깨질 때 같은 길(release)로 푼다. */
+  let held = false;
   /** 결과 줄을 지우는 기준: 쌍이 바뀌면 지운다. */
   let shownPairSig: string | null = null;
   /** 마지막으로 알린 상태. 같으면 다시 알리지 않는다. */
@@ -261,7 +271,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     const live = explorer.state().view;
     let view: View;
     if (s.subject.type === 'sky') view = { ...live };
-    else view = aimAtSubject(s.subject, s.aPlace, when, sky, s.a.view.fovDeg).view;
+    else view = aimAtSubject(s.subject, s.aPlace, when, sky, s.fovDeg).view;
     // 표시 설정은 찍을 때의 살아 있는 것(두 쪽이 같게, 저장하는 쌍도 이것)
     return { place: s.aPlace, when, view, options: { ...controls.options() } };
   }
@@ -306,8 +316,8 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
   function aimLive(s: Session): void {
     if (s.subject.type === 'sky') return;
     const c = store.get();
-    // 시야각은 처음의 것: 정지 화면과 같은 넓이로(다시 보기의 기록은 지금과 다른 시야각일 수 있다)
-    explorer.setView(aimAtSubject(s.subject, aimPlace(c.place), c.instant, sky, s.a.view.fovDeg).view, 'sky');
+    // 시야각은 시작할 때의 살아 있는 것: 정지 화면과 같은 넓이로(다시 보기도 기록의 시야각으로 바꾸지 않는다)
+    explorer.setView(aimAtSubject(s.subject, aimPlace(c.place), c.instant, sky, s.fovDeg).view, 'sky');
   }
 
   // ---- 막대
@@ -428,6 +438,22 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
   }
 
   // ---- 저장
+  /** 지금 쌍(sig)이 저장한 쌍이고 그 기록이 아직 도감에 있는가. */
+  function isSaved(sig: string): boolean {
+    if (lastSaved === null || lastSaved.sig !== sig) return false;
+    const id = lastSaved.id;
+    return deps.journal.all().some((r) => r.id === id);
+  }
+  /** 도감이 바뀌었다: 저장한 기록이 지워졌으면 "기록했어" 알림을 지우고 다시 저장할 수 있게 한다. */
+  function onJournalChanged(s: Session): void {
+    if (session !== s || lastSaved === null) return;
+    const id = lastSaved.id;
+    if (deps.journal.all().some((r) => r.id === id)) return;
+    lastSaved = null;
+    if (resultText === SKY_COMPARE_TEXT.saved || resultText === SKY_COMPARE_TEXT.again) resultText = '';
+    refresh();
+  }
+
   function onSave(s: Session): void {
     if (s.replay) return;
     if (judge(pairNow(s)).varies === null) return; // 단추가 숨어 있다
@@ -439,7 +465,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     }
     const pair = pairNow(s);
     const sig = pairSig(pair);
-    if (sig === lastSavedSig) {
+    if (isSaved(sig)) {
       resultText = SKY_COMPARE_TEXT.again;
     } else {
       const record = deps.factory.comparison('sky', s.subject, s.aim, pair.a, pair.b);
@@ -447,7 +473,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
       else {
         const r = deps.journal.add(record);
         if (r.ok) {
-          lastSavedSig = sig;
+          lastSaved = { sig, id: record.id };
           resultText = SKY_COMPARE_TEXT.saved;
         } else resultText = COMPARE_SAVE_FAIL[r.reason];
       }
@@ -461,83 +487,93 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
   function start(aim: Aim, subject: Subject, frozen?: SavedState): void {
     if (destroyed || !validStart(aim, subject)) return;
     if (session) stop();
-    controls.setPlaybackLocked(true);
-    scene.setSteadyView(true);
-    const st = explorer.state();
-    if (st.mode !== 'sky') explorer.setView(st.view, 'sky'); // 고도는 탐험기가 자른다
-    explorer.setModeLocked(true);
-    deps.setViewButtonEnabled(false);
-    const sameSubject = aim === 'sameSubject';
-    if (sameSubject) explorer.lockLook(true);
+    // 잠금을 잡기 전에 "잡았다"를 적는다: 시작 중에 무엇이 던져도 release 가 잡은 것을 모두 푼다
+    held = true;
+    let s: Session | null = null;
+    try {
+      controls.setPlaybackLocked(true);
+      scene.setSteadyView(true);
+      const st = explorer.state();
+      if (st.mode !== 'sky') explorer.setView(st.view, 'sky'); // 고도는 탐험기가 자른다
+      explorer.setModeLocked(true);
+      deps.setViewButtonEnabled(false);
+      const sameSubject = aim === 'sameSubject';
+      if (sameSubject) explorer.lockLook(true);
 
-    const replay = frozen !== undefined;
-    const a = replay ? structuredClone(frozen) : liveState();
-    const s: Session = {
-      aim, subject: structuredClone(subject), a,
-      aPlace: replay ? placeOf(a.place) : aimPlace(store.get().place),
-      undoPlace: replay ? placeOf(a.place) : store.get().place,
-      replay, offs: [], els: null as unknown as Bar,
-    };
-    // 다시 보기의 같은 방향: 기록한 방향으로 연다(부르는 쪽이 잊지 않게 여기서)
-    if (replay && !sameSubject) {
-      const v = a.view;
-      explorer.setView({ azDeg: v.azDeg, altDeg: v.altDeg, fovDeg: v.fovDeg }, 'sky');
-    }
-    // 다시 보기는 a 를 받으므로 가운데 맞추기를 a 를 만든 뒤에 해도 같다. 새 비교는 맞춘 시선이 처음의 시선이어야 한다.
-    if (sameSubject) {
-      aimLive(s);
-      if (!replay) s.a = liveState();
-    }
-    s.els = buildBar(s);
-    session = s;
-    showingNow = 'live';
-    resultText = '';
-    lastSavedSig = null;
-    shownPairSig = null;
-    failed = false;
-    lastCaptureAt = -Infinity;
-    diffCache = null;
-    captionCache = null;
-    screenOpen = deps.overlays.anyScreenOpen();
+      const replay = frozen !== undefined;
+      const a = replay ? structuredClone(frozen) : liveState();
+      // 시야각은 지금의 살아 있는 것(다시 보기도 기록의 시야각을 살아 있는 하늘에 넣지 않는다: 되돌릴 조절이 없다)
+      const fovDeg = explorer.state().view.fovDeg;
+      s = {
+        aim, subject: structuredClone(subject), a,
+        aPlace: replay ? placeOf(a.place) : aimPlace(store.get().place),
+        undoPlace: replay ? placeOf(a.place) : store.get().place,
+        replay, fovDeg, offs: [], els: null as unknown as Bar,
+      };
+      // 다시 보기의 같은 방향: 기록한 방향으로 연다(부르는 쪽이 잊지 않게 여기서). 시야각은 지금의 것.
+      if (replay && !sameSubject) {
+        const v = a.view;
+        explorer.setView({ azDeg: v.azDeg, altDeg: v.altDeg, fovDeg }, 'sky');
+      }
+      // 다시 보기는 a 를 받으므로 가운데 맞추기를 a 를 만든 뒤에 해도 같다. 새 비교는 맞춘 시선이 처음의 시선이어야 한다.
+      if (sameSubject) {
+        aimLive(s);
+        if (!replay) s.a = liveState();
+      }
+      s.els = buildBar(s);
+      session = s;
+      showingNow = 'live';
+      resultText = '';
+      lastSaved = null;
+      shownPairSig = null;
+      failed = false;
+      lastCaptureAt = -Infinity;
+      diffCache = null;
+      captionCache = null;
+      screenOpen = deps.overlays.anyScreenOpen();
 
-    // 시작할 때의 setView 가 끝난 뒤에 듣는다
-    s.offs.push(store.subscribe((_c, changed) => {
-      if (session !== s) return;
-      if (changed.place || changed.instant) {
-        if (s.aim === 'sameSubject') aimLive(s);
-        requestCapture();
-      } else if (failed) requestCapture();
+      const ss = s;
+      // 시작할 때의 setView 가 끝난 뒤에 듣는다
+      ss.offs.push(store.subscribe((_c, changed) => {
+        if (session !== ss) return;
+        if (changed.place || changed.instant) {
+          if (ss.aim === 'sameSubject') aimLive(ss);
+          requestCapture();
+        } else if (failed) requestCapture();
+        refresh();
+      }));
+      ss.offs.push(explorer.onView(() => {
+        if (session !== ss) return;
+        if (ss.aim === 'sameDirection') requestCapture();
+        refresh();
+      }));
+      ss.offs.push(deps.overlays.subscribe(() => {
+        if (session !== ss) return;
+        const open = deps.overlays.anyScreenOpen();
+        const closed = screenOpen && !open;
+        screenOpen = open;
+        if (closed) requestCapture();
+      }));
+      ss.offs.push(scene.onRestored(() => {
+        if (session === ss) requestCapture();
+      }));
+      ss.offs.push(deps.journal.subscribe(() => onJournalChanged(ss)));
+
+      captureNow();
+      deps.setActive(true);
+      deps.slot.replaceChildren(ss.els.root);
       refresh();
-    }));
-    s.offs.push(explorer.onView(() => {
-      if (session !== s) return;
-      if (s.aim === 'sameDirection') requestCapture();
-      refresh();
-    }));
-    s.offs.push(deps.overlays.subscribe(() => {
-      if (session !== s) return;
-      const open = deps.overlays.anyScreenOpen();
-      const closed = screenOpen && !open;
-      screenOpen = open;
-      if (closed) requestCapture();
-    }));
-    s.offs.push(scene.onRestored(() => {
-      if (session === s) requestCapture();
-    }));
-
-    captureNow();
-    deps.setActive(true);
-    deps.slot.replaceChildren(s.els.root);
-    refresh();
+    } catch (err) {
+      // 시작이 깨졌다: 멈출 때와 같은 길로 잡은 것을 모두 풀고, 오류는 삼키지 않는다
+      teardown(s);
+      throw err;
+    }
   }
 
-  function stop(): void {
-    const s = session;
-    if (!s) return;
-    session = null;
-    for (const off of s.offs) off();
-    s.offs = [];
-    cancelSchedule();
+  /** 비교를 위해 잡은 잠금을 모두 푼다(잡았을 때만, 한 번). */
+  function release(): void {
+    if (!held) return;
+    held = false;
     controls.setPlaybackLocked(false);
     scene.setSteadyView(false);
     explorer.lockLook(false); // 시선 잠금을 쓰는 것은 이 비교뿐이다(앱 안의 다른 호출이 없다)
@@ -546,11 +582,31 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     deps.setActive(false);
     deps.slot.replaceChildren();
     stillCanvas.hidden = true;
+  }
+  /** 멈춤과 깨진 시작이 함께 쓰는 정리. s 가 null 이면(세션을 만들기 전에 깨졌다) 잠금만 푼다. */
+  function teardown(s: Session | null): void {
+    if (s && session === s) session = null;
+    if (s) {
+      for (const off of s.offs) off();
+      s.offs = [];
+    }
+    cancelSchedule();
+    release();
     resultText = '';
     failed = false;
     diffCache = null;
     captionCache = null;
     maybeNotify();
+  }
+
+  function stop(): void {
+    const s = session;
+    if (!s) return;
+    // 막대 안의 단추(그만두기 따위)에서 멈췄다: 단추가 사라지므로 초점을 보이는 곳으로 옮긴다
+    const active = document.activeElement;
+    const focusInside = active instanceof Element && s.els.root.contains(active);
+    teardown(s);
+    if (focusInside) deps.returnFocus?.();
   }
 
   function snapshot(): SkyCompareSnapshot | null {
@@ -559,7 +615,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     const pair = pairNow(s);
     return {
       aim: s.aim, subject: structuredClone(s.subject), a: pair.a, b: pair.b,
-      varies: judge(pair).varies, saved: pairSig(pair) === lastSavedSig, replay: s.replay,
+      varies: judge(pair).varies, saved: isSaved(pairSig(pair)), replay: s.replay,
     };
   }
 

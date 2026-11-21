@@ -84,6 +84,7 @@ function fakeExplorer(log: Log, initial: { view: View; mode: ViewMode }) {
 function setup(opts: {
   place?: Place; view?: View; mode?: ViewMode; screenOpen?: boolean; viewport?: { width: number; height: number };
   factory?: Pick<RecordFactory, 'comparison'>;
+  returnFocus?: () => void;
 } = {}) {
   const log: Log = [];
   const store: ConditionStore = createConditionStore({ place: opts.place ?? SEOUL, instant: T0 });
@@ -140,10 +141,25 @@ function setup(opts: {
   };
   const added: JournalRecord[] = [];
   const journalState: { next: SaveResult } = { next: { ok: true } };
+  /** 도감에 남아 있는 기록(저장에 성공한 것 가운데 지우지 않은 것) */
+  const stored: JournalRecord[] = [];
+  const journalListeners = new Set<() => void>();
   const journal = {
     add(r: JournalRecord): SaveResult {
       added.push(r);
+      if (journalState.next.ok) stored.push(r);
       return journalState.next;
+    },
+    all: () => [...stored] as readonly JournalRecord[],
+    subscribe(l: () => void) {
+      journalListeners.add(l);
+      return () => void journalListeners.delete(l);
+    },
+    /** 도감 화면에서 지운 것처럼 */
+    remove(id: string) {
+      const i = stored.findIndex((r) => r.id === id);
+      if (i >= 0) stored.splice(i, 1);
+      for (const l of [...journalListeners]) l();
     },
   };
   let seq = 0;
@@ -174,6 +190,7 @@ function setup(opts: {
     },
     cancelFrame: (id) => void frames.delete(id),
     now: () => clock.t,
+    ...(opts.returnFocus ? { returnFocus: opts.returnFocus } : {}),
   });
   /** 시간을 흘리고 걸려 있는 프레임을 한 번 돌린다. */
   const advance = (ms: number) => {
@@ -193,7 +210,7 @@ function setup(opts: {
   const result = () => slot.querySelector<HTMLElement>('[role="status"]')!.textContent;
   return {
     sc, log, store, explorer, scene, sceneState, captures, restored, controls,
-    setOptions: (o: SkyOptions) => (options = o), ov, setScreen, added, journalState, frames, clock, container, slot,
+    setOptions: (o: SkyOptions) => (options = o), ov, setScreen, added, journalState, frames, clock, container, slot, journal, stored, journalListeners,
     counts, advance, settle, buttons, button, lines, statusLine, result,
   };
 }
@@ -878,19 +895,31 @@ describe('sky compare: replay', () => {
 });
 
 describe('sky compare: replay field of view', () => {
-  test('a frozen start with another fov: live aim, still and snapshot all use the recorded fov', () => {
+  // 고칠 차례 B: 다시 보기는 지금의 시야각을 그대로 둔다(앱에 시야각을 되돌리는 조절이 없다). 살아 있는 하늘과 정지 화면이 같은 넓이다.
+  test('a frozen start with another fov: the live aim and the still keep the current fov', () => {
     const s = make();
     const base = liveState(s);
+    const before = s.explorer.state().view.fovDeg;
     const frozen: SavedState = { ...base, view: { ...base.view, fovDeg: 40 } };
     s.sc.start('sameSubject', ORION, frozen);
-    expect(s.explorer.state().view.fovDeg).toBe(40);
-    expect(s.captures[0].view.fovDeg).toBe(40);
+    expect(s.explorer.state().view.fovDeg).toBe(before);
+    expect(s.captures[0].view.fovDeg).toBe(before);
     const snap = s.sc.snapshot()!;
-    expect(snap.b.view.fovDeg).toBe(40);
     expect(snap.b.view.azDeg).toBeCloseTo(s.explorer.state().view.azDeg, 9);
     expect(snap.b.view.altDeg).toBeCloseTo(s.explorer.state().view.altDeg, 9);
     s.store.setPlace(SYDNEY);
-    expect(s.explorer.state().view.fovDeg).toBe(40);
+    expect(s.explorer.state().view.fovDeg).toBe(before);
+    expect(s.captures.every((c) => c.view.fovDeg === before)).toBe(true);
+  });
+
+  test('a frozen same-direction start with fov 20: the recorded direction, the current fov', () => {
+    const s = make();
+    const base = liveState(s);
+    const before = s.explorer.state().view.fovDeg;
+    const frozen: SavedState = { ...base, view: { ...base.view, azDeg: 45, altDeg: 20, fovDeg: 20 } };
+    s.sc.start('sameDirection', SKY, frozen);
+    expect(s.explorer.state().view).toMatchObject({ azDeg: 45, altDeg: 20, fovDeg: before });
+    expect(s.captures[0].view.fovDeg).toBe(before);
   });
 });
 
@@ -1126,10 +1155,147 @@ describe('sky compare: replay in the same direction', () => {
     const s = make();
     const frozen: SavedState = { ...liveState(s), view: { azDeg: 45, altDeg: 20, fovDeg: 50, mode: 'sky' } };
     s.sc.start('sameDirection', SKY, frozen);
-    expect(s.explorer.state().view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 50 });
-    expect(s.captures[0].view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 50 });
+    // 방향은 기록의 것, 시야각은 지금의 것(70°, 고칠 차례 B: 다시 보기는 시야각을 바꾸지 않는다)
+    expect(s.explorer.state().view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 70 });
+    expect(s.captures[0].view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 70 });
     const i = s.log.indexOf('captureStill');
     expect(s.log.slice(0, i)).toContain('setView:sky');
-    expect(s.sc.snapshot()!.a.view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 50, mode: 'sky' });
+    expect(s.sc.snapshot()!.a.view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 70, mode: 'sky' });
+  });
+});
+
+describe('sky compare: a deleted record can be saved again (고칠 차례 B)', () => {
+  test('save → delete it from the journal → 도감에 기록 saves a new record (not "방금 기록했어.")', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setInstant(new Date(T0.getTime() + 2 * 3600_000));
+    s.button('도감에 기록')!.click();
+    expect(s.stored).toHaveLength(1);
+    expect(s.sc.snapshot()!.saved).toBe(true);
+    let heard = 0;
+    s.sc.subscribe(() => heard++);
+    s.journal.remove(s.stored[0].id);
+    expect(s.stored).toHaveLength(0);
+    expect(s.sc.snapshot()!.saved).toBe(false);
+    expect(heard).toBeGreaterThan(0); // 미션 패널이 saved 의 바뀜을 듣는다
+    expect(s.result()).toBe(''); // "기록했어"는 더 맞지 않다
+    s.button('도감에 기록')!.click();
+    expect(s.stored).toHaveLength(1);
+    expect(s.result()).toBe('비교를 도감에 기록했어!');
+    // 남아 있으면 전처럼
+    s.button('도감에 기록')!.click();
+    expect(s.stored).toHaveLength(1);
+    expect(s.result()).toBe('방금 기록했어.');
+  });
+
+  test('deleting another record changes nothing; stop unsubscribes from the journal', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    s.journal.remove('not-there');
+    expect(s.sc.snapshot()!.saved).toBe(true);
+    expect(s.result()).toBe('비교를 도감에 기록했어!');
+    expect(s.journalListeners.size).toBe(1);
+    s.sc.stop();
+    expect(s.journalListeners.size).toBe(0);
+  });
+});
+
+describe('sky compare: focus on stop (고칠 차례 B)', () => {
+  test('"그만두기" by keyboard: focus goes to the fallback, not <body>', () => {
+    const fallback = document.createElement('button');
+    document.body.append(fallback);
+    const s = make({ returnFocus: () => fallback.focus() });
+    s.sc.start('sameDirection', SKY);
+    const stop = s.button('그만두기')!;
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    stop.click();
+    expect(s.sc.active()).toBe(false);
+    expect(document.activeElement).toBe(fallback);
+  });
+
+  test('stopped while focus is inside the bar (another button): focus moves too', () => {
+    const fallback = document.createElement('button');
+    document.body.append(fallback);
+    const s = make({ returnFocus: () => fallback.focus() });
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.focus();
+    s.sc.stop();
+    expect(document.activeElement).toBe(fallback);
+  });
+
+  test('stopped by something else (focus outside the comparison): focus is not moved', () => {
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    let called = 0;
+    const s = make({ returnFocus: () => void called++ });
+    s.sc.start('sameDirection', SKY);
+    elsewhere.focus();
+    s.sc.stop();
+    expect(called).toBe(0);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+describe('sky compare: a throw during start releases every lock (고칠 차례 B)', () => {
+  const taken = (log: string[]) => log.filter((l) => /^(setPlaybackLocked|setSteadyView|setModeLocked|setViewButtonEnabled|lockLook|setActive):/.test(l));
+  /** 잡은 잠금마다 풀었는가: 마지막 값이 모두 "풀림" */
+  function released(log: string[]) {
+    const last = new Map<string, string>();
+    for (const l of taken(log)) {
+      const [k, v] = l.split(':');
+      last.set(k, v);
+    }
+    const free: Record<string, string> = {
+      setPlaybackLocked: 'false', setSteadyView: 'false', setModeLocked: 'false', setViewButtonEnabled: 'true', lockLook: 'false', setActive: 'false',
+    };
+    for (const [k, v] of last) expect(`${k}:${v}`).toBe(`${k}:${free[k]}`);
+  }
+
+  test('scene.captureStill throws: locks released, inactive, no listeners left, and a later start works', () => {
+    const s = make();
+    const real = s.scene.captureStill;
+    s.scene.captureStill = () => {
+      throw new Error('boom');
+    };
+    expect(() => s.sc.start('sameSubject', ORION)).toThrow('boom');
+    expect(s.sc.active()).toBe(false);
+    expect(s.sc.snapshot()).toBeNull();
+    released(s.log);
+    expect(s.log).toContain('setPlaybackLocked:false');
+    expect(s.log).toContain('lockLook:false');
+    expect(s.counts.store).toBe(0);
+    expect(s.explorer.listeners.size).toBe(0);
+    expect(s.restored.size).toBe(0);
+    expect(s.ov.listeners.size).toBe(0);
+    expect(s.journalListeners.size).toBe(0);
+    expect(s.slot.childElementCount).toBe(0);
+    s.scene.captureStill = real;
+    s.sc.start('sameSubject', ORION);
+    expect(s.sc.active()).toBe(true);
+    expect(s.log.at(-1)).toBe('setActive:true');
+  });
+
+  test('aiming at the subject throws (before the session exists): locks released, inactive, a later start works', () => {
+    const s = make();
+    const real = s.explorer.setView.bind(s.explorer);
+    s.explorer.setView = () => {
+      throw new Error('aim');
+    };
+    expect(() => s.sc.start('sameSubject', ORION)).toThrow('aim');
+    expect(s.sc.active()).toBe(false);
+    released(s.log);
+    expect(s.log).toContain('setPlaybackLocked:false');
+    expect(s.log).toContain('setModeLocked:false');
+    expect(s.log).toContain('lockLook:false');
+    expect(s.log).toContain('setViewButtonEnabled:true');
+    s.explorer.setView = real;
+    s.sc.start('sameSubject', ORION);
+    expect(s.sc.active()).toBe(true);
+    s.sc.stop();
+    released(s.log);
   });
 });

@@ -709,6 +709,8 @@ export function createApp(deps: AppDeps): App {
       toast,
       requestFrame: deps.requestFrame,
       cancelFrame: deps.cancelFrame,
+      // "그만두기"처럼 막대 안의 단추로 멈추면 초점을 메뉴 단추로(단추가 사라져 <body> 로 떨어지지 않게)
+      returnFocus: () => hud.menuButton.focus(),
     });
     skyCompare = sc;
     const view = createSkyCompareView({
@@ -720,6 +722,7 @@ export function createApp(deps: AppDeps): App {
       overlays: ov,
       resizeScene: () => resize(),
       resendOccluders: () => scene.setLabelOccluders(visiblePanelRects(container)),
+      returnFocus: () => hud.menuButton.focus(),
       win,
       requestFrame: deps.requestFrame,
       cancelFrame: deps.cancelFrame,
@@ -814,7 +817,8 @@ export function createApp(deps: AppDeps): App {
       replaying = false;
     }
     controls.setOptions({ ...s.options });
-    exp.setView({ azDeg: s.view.azDeg, altDeg: s.view.altDeg, fovDeg: s.view.fovDeg }, s.view.mode);
+    // 시야각은 지금의 것을 둔다: 앱에 시야각 조절이 없어 기록의 시야각(10°–120°)을 넣으면 되돌릴 길이 없다(기록의 방위·고도·시점만)
+    exp.setView({ azDeg: s.view.azDeg, altDeg: s.view.altDeg, fovDeg: exp.state().view.fovDeg }, s.view.mode);
   }
   function replay(record: JournalRecord): void {
     const plan = planReplay(record, knownConstellations);

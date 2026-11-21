@@ -2213,6 +2213,30 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(sc().still().hidden).toBe(false);
   });
 
+  test('고칠 차례 B: save → delete that comparison from the journal → back in the comparison 도감에 기록 saves again', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    app.store.setInstant(new Date(T0.getTime() + 2 * 3600_000));
+    click(byText('도감에 기록', q('.sky-compare-bar')));
+    expect(app.journal.all()).toHaveLength(1);
+    app.journal.remove(app.journal.all()[0].id);
+    expect(app.journal.all()).toHaveLength(0);
+    expect(q('.sky-compare-bar .sc-result').textContent).toBe('');
+    click(byText('도감에 기록', q('.sky-compare-bar')));
+    expect(app.journal.all()).toHaveLength(1);
+    expect(q('.sky-compare-bar .sc-result').textContent).toBe('비교를 도감에 기록했어!');
+  });
+
+  test('고칠 차례 B: "그만두기" from the keyboard leaves focus on the menu button, not <body>', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    const stopBtn = byText('그만두기', q('.sky-compare-bar'));
+    stopBtn.focus();
+    click(stopBtn);
+    expect(sc().active()).toBe(false);
+    expect(document.activeElement).toBe(byText('메뉴', q('.ctl-top-right')));
+  });
+
   test('an instant comparison of the sky is saved and appears under "하늘 비교" as "시간 비교"', () => {
     openMenu();
     click(menuItem('하늘 비교'));
@@ -2649,9 +2673,44 @@ describe('createApp: 다시 보기와 두 기록 나란히 (task 17)', () => {
     expect(snap.a.instantIso).toBe(r.a.instantIso);
     expect(snap.b.instantIso).toBe(r.b.instantIso);
     expect(snap).toMatchObject({ aim: 'sameDirection', subject: { type: 'sky' }, varies: 'instant' });
-    expect(app.explorer.state().view).toMatchObject({ azDeg: 200, altDeg: 35, fovDeg: 60 });
+    // 방향은 기록의 것, 시야각은 지금의 것(70°, 고칠 차례 B: 다시 보기는 시야각을 바꾸지 않는다)
+    expect(app.explorer.state().view).toMatchObject({ azDeg: 200, altDeg: 35, fovDeg: 70 });
     expect(document.querySelector('.sky-compare-bar .sc-save')).toBeNull();
     expect(q('.sky-compare-bar .sc-state').textContent).toBe('기록한 비교를 다시 보고 있어.');
+  });
+
+  describe('고칠 차례 B: 다시 보기는 지금의 시야각을 둔다', () => {
+    const FOV20 = (v: SavedState['view']) => ({ ...v, fovDeg: 20 });
+    test('an observation, a found record, a sky comparison and an equipment comparison with fov 20 leave the field of view as it was', () => {
+      const before = app.explorer.state().view.fovDeg;
+      const o = obsRec();
+      app.replay({ ...o, state: { ...o.state, view: FOV20(o.state.view) } });
+      expect(app.explorer.state().view.fovDeg).toBe(before);
+      expect(app.explorer.state().view).toMatchObject({ azDeg: 150, altDeg: 40 }); // 방향은 기록의 것
+      const f = foundRec();
+      app.replay({ ...f, state: { ...f.state, view: FOV20(f.state.view) } });
+      expect(app.explorer.state().view.fovDeg).toBe(before);
+      const k = skyRec();
+      app.replay({ ...k, a: { ...k.a, view: FOV20(k.a.view) }, b: { ...k.b, view: FOV20(k.b.view) } });
+      expect(app.skyCompare!.active()).toBe(true);
+      expect(app.explorer.state().view.fovDeg).toBe(before);
+      const e = eqRec();
+      app.replay({ ...e, a: { ...e.a, view: FOV20(e.a.view) }, b: { ...e.b, view: FOV20(e.b.view) } });
+      expect(app.explorer.state().view.fovDeg).toBe(before);
+    });
+    test('a same-subject sky comparison with fov 20: the live sky and the still keep the current fov', () => {
+      const before = app.explorer.state().view.fovDeg;
+      const a = st({ targetId: null, zoom: 1, view: { azDeg: 100, altDeg: 30, fovDeg: 20, mode: 'sky' } });
+      const r: ComparisonRecord = {
+        kind: 'comparison', id: id(), savedAt: '2026-11-20T11:00:00.000Z', subject: { type: 'constellation', iau: 'Ori' }, varies: 'place', aim: 'sameSubject',
+        a, b: { ...a, place: saved(PLACES.find((p) => p.id === 'sydney')!) },
+      };
+      app.replay(r);
+      expect(app.skyCompare!.active()).toBe(true);
+      expect(app.explorer.state().view.fovDeg).toBe(before);
+      app.skyCompare!.stop();
+      expect(app.explorer.state().view.fovDeg).toBe(before);
+    });
   });
 
   describe('fix round 1', () => {

@@ -115,10 +115,18 @@ const setScreen = (open: boolean) => {
   for (const l of [...ovListeners]) l();
 };
 
+/** "다시 시도"가 사라질 때 초점을 받는 곳(앱은 메뉴 단추) */
+let focusFallback: HTMLButtonElement;
+let returnFocusCalls = 0;
+
 function makeView() {
   view = createSkyCompareView({
     root: document.body,
     compare,
+    returnFocus: () => {
+      returnFocusCalls++;
+      focusFallback.focus();
+    },
     linesHost: dockUpper,
     linesBefore: barRow,
     slot,
@@ -212,6 +220,10 @@ beforeEach(() => {
   modal = false;
   ovListeners = new Set();
   winListeners = new Map();
+  focusFallback = document.createElement('button');
+  focusFallback.className = 'fallback';
+  document.body.append(focusFallback);
+  returnFocusCalls = 0;
   makeView();
 });
 afterEach(() => {
@@ -627,5 +639,43 @@ describe('panel observer (고칠 차례 B)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('focus when "다시 시도" goes away (고칠 차례 B)', () => {
+  const retryBtn = () => [...q('.sky-compare-fail')!.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!;
+  test('the retry succeeds while focused: the panel hides and focus moves to the fallback, not <body>', () => {
+    startCompare();
+    compare.state.failed = true;
+    compare.notify();
+    retryBtn().focus();
+    expect(document.activeElement).toBe(retryBtn());
+    compare.state.failed = false;
+    compare.notify();
+    expect(shown(q('.sky-compare-fail'))).toBe(false);
+    expect(document.activeElement).toBe(focusFallback);
+    expect(returnFocusCalls).toBe(1);
+  });
+  test('the comparison stops while "다시 시도" is focused: focus moves to the fallback', () => {
+    startCompare();
+    compare.state.failed = true;
+    compare.notify();
+    retryBtn().focus();
+    stopCompare();
+    expect(q('.sky-compare-fail')).toBeNull();
+    expect(document.activeElement).toBe(focusFallback);
+  });
+  test('focus elsewhere: the panel hides without moving focus', () => {
+    const other = document.createElement('button');
+    document.body.append(other);
+    startCompare();
+    compare.state.failed = true;
+    compare.notify();
+    other.focus();
+    compare.state.failed = false;
+    compare.notify();
+    stopCompare();
+    expect(returnFocusCalls).toBe(0);
+    expect(document.activeElement).toBe(other);
   });
 });
