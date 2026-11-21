@@ -1,0 +1,941 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, test } from 'vitest';
+import shippedConstellations from '../../public/data/constellations.v1.json';
+import shippedStars from '../../public/data/stars.v1.json';
+import type { Place } from '../astro/types';
+import { isValidComparison, normalizePair } from '../compare/compare';
+import { describeDifference } from '../compare/difference';
+import { aimAtSubject } from '../compare/subject';
+import { loadSkyData, type SkyData } from '../data/load';
+import { placeById } from '../data/places';
+import { captureState, createRecordFactory, type RecordFactory } from '../journal/capture';
+import type { SaveResult } from '../journal/journal-store';
+import { parseRecord, type ComparisonRecord, type JournalRecord, type SavedState, type Subject } from '../journal/record';
+import type { StillRequest } from '../sky/sky-scene';
+import type { View } from '../sky/orientation';
+import type { SkyOptions } from '../sky/sky-options';
+import { createConditionStore, type ConditionStore } from '../state/conditions';
+import type { ViewMode } from '../world/camera-rig';
+import { COMPARE_SAVE_FAIL } from './compare-screen';
+import { BASIS_TEXT } from './observe-screen';
+import {
+  CAPTURE_INTERVAL_MS, createSkyCompare, type SkyCompare,
+} from './sky-compare';
+
+const sky: SkyData = await loadSkyData((async (input: RequestInfo | URL) => {
+  const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+  return new Response(JSON.stringify(body), { status: 200 });
+}) as typeof fetch);
+
+const place = (id: string): Place => {
+  const p = placeById(id);
+  if (!p) throw new Error(`no place ${id}`);
+  return p;
+};
+const SEOUL = place('seoul');
+const SYDNEY = place('sydney');
+const USHUAIA = place('ushuaia');
+const T0 = new Date('2026-01-15T12:00:00Z');
+const ORION: Subject = { type: 'constellation', iau: 'Ori' };
+const UMI: Subject = { type: 'constellation', iau: 'UMi' };
+const SKY: Subject = { type: 'sky' };
+
+type Log = string[];
+
+function fakeExplorer(log: Log, initial: { view: View; mode: ViewMode }) {
+  let view: View = { ...initial.view };
+  let mode: ViewMode = initial.mode;
+  let lookLocked = false;
+  const listeners = new Set<(v: View) => void>();
+  const wrap = (d: number) => ((d % 360) + 360) % 360;
+  const clamp = (m: ViewMode, alt: number) => (m === 'sky' ? Math.min(90, Math.max(-10, alt)) : Math.min(40, Math.max(-20, alt)));
+  const emit = () => {
+    for (const l of [...listeners]) l({ ...view });
+  };
+  return {
+    listeners,
+    state: () => ({ view: { ...view }, mode, walker: { x: 0, z: 0 }, blend: mode === 'sky' ? 1 : 0, nearTelescope: false }),
+    setView(v: View, m: ViewMode) {
+      log.push(`setView:${m}`);
+      view = { ...v, azDeg: wrap(v.azDeg), altDeg: clamp(m, v.altDeg) };
+      mode = m;
+      emit(); // 실제 탐험기처럼 바로 알린다
+    },
+    lockLook(on: boolean) {
+      log.push(`lockLook:${on}`);
+      lookLocked = on;
+    },
+    setModeLocked(on: boolean) {
+      log.push(`setModeLocked:${on}`);
+    },
+    onView(l: (v: View) => void) {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    /** 사용자가 끌어서 시선을 바꾼다(잠겨 있으면 바뀌지 않는다). */
+    drag(dAz: number, dAlt = 0) {
+      if (lookLocked) return;
+      view = { ...view, azDeg: wrap(view.azDeg + dAz), altDeg: clamp(mode, view.altDeg + dAlt) };
+      emit();
+    },
+  };
+}
+
+function setup(opts: {
+  view?: View; mode?: ViewMode; screenOpen?: boolean; viewport?: { width: number; height: number };
+  factory?: Pick<RecordFactory, 'comparison'>;
+} = {}) {
+  const log: Log = [];
+  const store: ConditionStore = createConditionStore({ place: SEOUL, instant: T0 });
+  const counts = { store: 0 };
+  const realSubscribe = store.subscribe;
+  store.subscribe = (l) => {
+    counts.store++;
+    const off = realSubscribe(l);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      counts.store--;
+      off();
+    };
+  };
+  const explorer = fakeExplorer(log, { view: opts.view ?? { azDeg: 180, altDeg: 30, fovDeg: 70 }, mode: opts.mode ?? 'sky' });
+  const captures: StillRequest[] = [];
+  const restored = new Set<() => void>();
+  const sceneState = { result: true };
+  const scene = {
+    captureStill(req: StillRequest, into: HTMLCanvasElement) {
+      log.push('captureStill');
+      expect(into).toBeInstanceOf(HTMLCanvasElement);
+      captures.push({ place: { ...req.place }, when: new Date(req.when.getTime()), view: { ...req.view }, options: { ...req.options } });
+      return sceneState.result;
+    },
+    setSteadyView(on: boolean) {
+      log.push(`setSteadyView:${on}`);
+    },
+    onRestored(l: () => void) {
+      restored.add(l);
+      return () => void restored.delete(l);
+    },
+  };
+  let options: SkyOptions = { lines: true, names: false };
+  const controls = {
+    options: () => ({ ...options }),
+    setPlaybackLocked(on: boolean) {
+      log.push(`setPlaybackLocked:${on}`);
+    },
+  };
+  const ov = { open: opts.screenOpen ?? false, listeners: new Set<() => void>() };
+  const overlays = {
+    anyScreenOpen: () => ov.open,
+    subscribe(l: () => void) {
+      ov.listeners.add(l);
+      return () => void ov.listeners.delete(l);
+    },
+  };
+  const setScreen = (open: boolean) => {
+    ov.open = open;
+    for (const l of [...ov.listeners]) l();
+  };
+  const added: JournalRecord[] = [];
+  const journalState: { next: SaveResult } = { next: { ok: true } };
+  const journal = {
+    add(r: JournalRecord): SaveResult {
+      added.push(r);
+      return journalState.next;
+    },
+  };
+  let seq = 0;
+  const factory = opts.factory ?? createRecordFactory({
+    now: () => new Date('2026-11-22T00:00:00Z'),
+    random: () => ((seq++ * 7) % 36) / 36,
+    current: () => {
+      throw new Error('not used');
+    },
+  });
+  const frames = new Map<number, FrameRequestCallback>();
+  let frameId = 0;
+  const clock = { t: 1000 };
+  const container = document.createElement('div');
+  const slot = document.createElement('div');
+  document.body.append(container, slot);
+  const sc = createSkyCompare({
+    container, slot,
+    setActive: (on) => log.push(`setActive:${on}`),
+    store, explorer, scene,
+    setViewButtonEnabled: (on) => log.push(`setViewButtonEnabled:${on}`),
+    controls, sky, factory, journal, overlays,
+    viewport: () => opts.viewport ?? { width: 1280, height: 720 },
+    toast: { show: () => {}, destroy: () => {} },
+    requestFrame: (cb) => {
+      frames.set(++frameId, cb);
+      return frameId;
+    },
+    cancelFrame: (id) => void frames.delete(id),
+    now: () => clock.t,
+  });
+  /** 시간을 흘리고 걸려 있는 프레임을 한 번 돌린다. */
+  const advance = (ms: number) => {
+    clock.t += ms;
+    const due = [...frames.entries()];
+    frames.clear();
+    for (const [, cb] of due) cb(clock.t);
+  };
+  /** 프레임을 다 돌릴 만큼 충분히 흘린다. */
+  const settle = () => {
+    for (let i = 0; i < 20 && frames.size > 0; i++) advance(CAPTURE_INTERVAL_MS);
+  };
+  const buttons = () => [...slot.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.hidden);
+  const button = (text: string) => buttons().find((b) => b.textContent === text);
+  const lines = () => [...slot.querySelectorAll<HTMLElement>('.sc-line')].map((li) => li.textContent);
+  const statusLine = () => slot.querySelector<HTMLElement>('.sc-state')!.textContent;
+  const result = () => slot.querySelector<HTMLElement>('[role="status"]')!.textContent;
+  return {
+    sc, log, store, explorer, scene, sceneState, captures, restored, controls,
+    setOptions: (o: SkyOptions) => (options = o), ov, setScreen, added, journalState, frames, clock, container, slot,
+    counts, advance, settle, buttons, button, lines, statusLine, result,
+  };
+}
+
+let current: SkyCompare | null = null;
+afterEach(() => {
+  current?.destroy();
+  current = null;
+  document.body.replaceChildren();
+});
+function make(opts: Parameters<typeof setup>[0] = {}) {
+  const s = setup(opts);
+  current = s.sc;
+  return s;
+}
+
+const liveState = (s: ReturnType<typeof setup>): SavedState =>
+  captureState({ conditions: s.store.get(), view: s.explorer.state().view, mode: 'sky', zoom: 1, options: s.controls.options() });
+
+describe('sky compare: start', () => {
+  test('locks playback, steadies the view, freezes the start, captures once and shows the bar', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    expect(s.log).toEqual([
+      'setPlaybackLocked:true', 'setSteadyView:true', 'setModeLocked:true', 'setViewButtonEnabled:false',
+      'captureStill', 'setActive:true',
+    ]);
+    expect(s.sc.active()).toBe(true);
+    expect(s.captures).toHaveLength(1);
+    expect(s.statusLine()).toBe('처음 하늘을 기억했어. 장소나 시간을 한 가지만 바꿔 봐.');
+    expect(s.buttons().map((b) => b.textContent)).toEqual(['그만두기']);
+    for (const b of s.buttons()) expect(b.classList.contains('ctl-btn')).toBe(true);
+    const snap = s.sc.snapshot()!;
+    expect(snap.aim).toBe('sameDirection');
+    expect(snap.subject).toEqual(SKY);
+    expect(snap.varies).toBeNull();
+    expect(snap.saved).toBe(false);
+    expect(snap.replay).toBe(false);
+    expect(snap.a).toEqual(normalizePair('sky', 'sameDirection', liveState(s), liveState(s)).a);
+    expect(snap.b).toEqual(snap.a);
+    // 정지 화면 한 장: 숨긴 채 container 에
+    const still = s.sc.still();
+    expect(still.tagName).toBe('CANVAS');
+    expect(still.classList.contains('sky-compare-still')).toBe(true);
+    expect(still.parentElement).toBe(s.container);
+    expect(still.hidden).toBe(true);
+    expect(s.container.querySelectorAll('canvas')).toHaveLength(1);
+  });
+
+  test('the still request uses the start place, instant and the live view', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    const req = s.captures[0];
+    expect(req.place).toEqual(SEOUL);
+    expect(req.when.toISOString()).toBe(T0.toISOString());
+    expect(req.view).toEqual({ azDeg: 180, altDeg: 30, fovDeg: 70 });
+    expect(req.options).toEqual({ lines: true, names: false });
+  });
+
+  test('from walking: switches to the sky viewpoint before freezing, then locks the mode (order)', () => {
+    const s = make({ mode: 'walk', view: { azDeg: 90, altDeg: 5, fovDeg: 70 } });
+    s.sc.start('sameSubject', ORION);
+    expect(s.log).toEqual([
+      'setPlaybackLocked:true', 'setSteadyView:true', 'setView:sky', 'setModeLocked:true', 'setViewButtonEnabled:false',
+      'lockLook:true', 'setView:sky', 'captureStill', 'setActive:true',
+    ]);
+    expect(s.explorer.state().mode).toBe('sky');
+    expect(s.sc.snapshot()!.a.view.mode).toBe('sky');
+  });
+
+  test('from walking in the same direction: the start view is the sky viewpoint of the same direction', () => {
+    const s = make({ mode: 'walk', view: { azDeg: 90, altDeg: 5, fovDeg: 70 } });
+    s.sc.start('sameDirection', SKY);
+    const a = s.sc.snapshot()!.a;
+    expect(a.view).toEqual({ azDeg: 90, altDeg: 5, fovDeg: 70, mode: 'sky' });
+    expect(s.captures[0].view).toEqual({ azDeg: 90, altDeg: 5, fovDeg: 70 });
+  });
+
+  test('invalid aim and subject combinations or unknown subjects do nothing', () => {
+    const s = make();
+    s.sc.start('sameDirection', ORION);
+    s.sc.start('sameSubject', SKY);
+    s.sc.start('sameSubject', { type: 'constellation', iau: 'Xyz' });
+    s.sc.start('sameSubject', { type: 'target', id: 'nope' });
+    s.sc.start('sameSubject', { type: 'target', id: 'sun' });
+    expect(s.log).toEqual([]);
+    expect(s.sc.active()).toBe(false);
+    expect(s.sc.snapshot()).toBeNull();
+    expect(s.slot.childElementCount).toBe(0);
+  });
+
+  test('an invalid start while active leaves the running comparison alone', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.log.length = 0;
+    s.sc.start('sameDirection', ORION);
+    expect(s.log).toEqual([]);
+    expect(s.sc.snapshot()!.subject).toEqual(SKY);
+  });
+
+  test('start while active stops the first one, then starts again', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.log.length = 0;
+    s.sc.start('sameSubject', ORION);
+    expect(s.log).toEqual([
+      'setPlaybackLocked:false', 'setSteadyView:false', 'setModeLocked:false', 'setViewButtonEnabled:true', 'setActive:false',
+      'setPlaybackLocked:true', 'setSteadyView:true', 'setModeLocked:true', 'setViewButtonEnabled:false',
+      'lockLook:true', 'setView:sky', 'captureStill', 'setActive:true',
+    ]);
+    expect(s.sc.snapshot()!.subject).toEqual(ORION);
+    expect(s.counts.store).toBe(1);
+    expect(s.explorer.listeners.size).toBe(1);
+  });
+
+  test('subscribers hear start and stop', () => {
+    const s = make();
+    let n = 0;
+    const off = s.sc.subscribe(() => n++);
+    s.sc.start('sameDirection', SKY);
+    expect(n).toBeGreaterThanOrEqual(1);
+    const before = n;
+    s.sc.stop();
+    expect(n).toBe(before + 1);
+    off();
+    s.sc.start('sameDirection', SKY);
+    expect(n).toBe(before + 1);
+  });
+});
+
+describe('sky compare: same direction (recapture cadence)', () => {
+  test('view changes recapture at most once per interval and once more after they stop', () => {
+    const s = make();
+    expect(CAPTURE_INTERVAL_MS).toBe(100);
+    s.sc.start('sameDirection', SKY);
+    expect(s.captures).toHaveLength(1); // at t=1000
+    s.advance(10);
+    s.explorer.drag(5);
+    s.advance(10); // t=1020
+    s.explorer.drag(5);
+    s.advance(30); // t=1050
+    s.explorer.drag(5);
+    s.advance(20); // t=1070
+    expect(s.captures).toHaveLength(1);
+    s.advance(30); // t=1100: 100ms 가 지났다
+    expect(s.captures).toHaveLength(2);
+    expect(s.captures[1].view.azDeg).toBe(195);
+    s.explorer.drag(5);
+    s.advance(10);
+    s.explorer.drag(5);
+    s.advance(40);
+    expect(s.captures).toHaveLength(2);
+    s.advance(50); // t=1200
+    expect(s.captures).toHaveLength(3);
+    // 마지막 그림은 마지막 시선으로(멈춘 뒤 한 번)
+    expect(s.captures[2].view).toEqual({ azDeg: 205, altDeg: 30, fovDeg: 70 });
+    s.advance(500);
+    s.advance(500);
+    expect(s.captures).toHaveLength(3);
+    expect(s.frames.size).toBe(0);
+  });
+
+  test('the first change after a quiet spell is captured on the next frame', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    s.explorer.drag(-20, 10);
+    s.advance(16);
+    expect(s.captures).toHaveLength(2);
+    expect(s.captures[1].view).toEqual({ azDeg: 160, altDeg: 40, fovDeg: 70 });
+    expect(s.captures[1].place).toEqual(SEOUL); // 처음의 장소·순간
+    expect(s.captures[1].when.toISOString()).toBe(T0.toISOString());
+  });
+
+  test('no capture happens inside the view listener itself', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    s.explorer.drag(10);
+    expect(s.captures).toHaveLength(1);
+  });
+
+  test('saving in the same direction uses the current shared view for both sides', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.explorer.drag(40, -10);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    const r = s.added[0] as ComparisonRecord;
+    expect(r.a.view).toEqual({ azDeg: 220, altDeg: 20, fovDeg: 70, mode: 'sky' });
+    expect(r.b.view).toEqual({ azDeg: 220, altDeg: 20, fovDeg: 70, mode: 'sky' });
+    expect(s.sc.snapshot()!.a.view).toEqual(r.a.view);
+  });
+});
+
+describe('sky compare: same subject', () => {
+  test('Orion from Seoul to Sydney: the live view follows Orion, the still keeps Seoul\'s aim', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    expect(s.log).toContain('lockLook:true');
+    const seoulAim = aimAtSubject(ORION, SEOUL, T0, sky, 70).view;
+    expect(s.explorer.state().view.azDeg).toBeCloseTo(seoulAim.azDeg, 6);
+    expect(s.explorer.state().view.altDeg).toBeCloseTo(seoulAim.altDeg, 6);
+    expect(s.captures[0].view.azDeg).toBeCloseTo(seoulAim.azDeg, 6);
+
+    s.store.setPlace(SYDNEY);
+    const sydneyAim = aimAtSubject(ORION, SYDNEY, T0, sky, 70).view;
+    expect(s.explorer.state().view.azDeg).toBeCloseTo(sydneyAim.azDeg, 6);
+    expect(s.explorer.state().view.altDeg).toBeCloseTo(sydneyAim.altDeg, 6);
+    expect(s.explorer.state().mode).toBe('sky');
+    s.settle();
+    expect(s.captures).toHaveLength(2);
+    const req = s.captures[1];
+    expect(req.place).toEqual(SEOUL);
+    expect(req.when.toISOString()).toBe(T0.toISOString());
+    expect(req.view.azDeg).toBeCloseTo(seoulAim.azDeg, 6);
+    expect(req.view.altDeg).toBeCloseTo(seoulAim.altDeg, 6);
+
+    expect(s.slot.textContent).toContain('가운데에 오리온자리를 두고 보고 있어.');
+    expect(s.statusLine()).toBe('서울 → 시드니');
+    const snap = s.sc.snapshot()!;
+    expect(snap.varies).toBe('place');
+    expect(snap.b.view.azDeg).toBeCloseTo(sydneyAim.azDeg, 6);
+  });
+
+  test('dragging does not move the live view while the look is locked', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    const before = s.explorer.state().view;
+    s.explorer.drag(30);
+    expect(s.explorer.state().view).toEqual(before);
+  });
+
+  test('instant change re-aims the live view at the subject for the new instant', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    const later = new Date(T0.getTime() + 3 * 3600_000);
+    s.store.setInstant(later);
+    const aim = aimAtSubject(ORION, SEOUL, later, sky, 70).view;
+    expect(s.explorer.state().view.azDeg).toBeCloseTo(aim.azDeg, 6);
+    expect(s.sc.snapshot()!.varies).toBe('instant');
+  });
+
+  test('captions: place and local time on each side; the side where the subject is below gets the below line', () => {
+    const s = make();
+    s.sc.start('sameSubject', UMI);
+    expect(s.sc.captions()).toEqual({ a: ['서울 · 2026-01-15 21:00'], b: ['서울 · 2026-01-15 21:00'] });
+    s.store.setPlace(USHUAIA);
+    expect(aimAtSubject(UMI, USHUAIA, T0, sky, 70).below).toBe(true);
+    expect(s.sc.captions()).toEqual({
+      a: ['서울 · 2026-01-15 21:00'],
+      b: ['우수아이아 · 2026-01-15 09:00', '이때는 땅 아래에 있어.'],
+    });
+  });
+
+  test('a target subject takes the right particle', () => {
+    const s = make();
+    s.sc.start('sameSubject', { type: 'target', id: 'moon' });
+    expect(s.slot.textContent).toContain('가운데에 달을 두고 보고 있어.');
+    s.sc.start('sameSubject', { type: 'target', id: 'saturn' });
+    expect(s.slot.textContent).toContain('가운데에 토성을 두고 보고 있어.');
+  });
+
+  test('same direction has no subject line and no below line', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(USHUAIA);
+    expect(s.slot.textContent).not.toContain('가운데에');
+    expect(s.sc.captions().b).toEqual(['우수아이아 · 2026-01-15 09:00']);
+  });
+});
+
+describe('sky compare: exactly one condition', () => {
+  test('place only: "서울 → 시드니" and the save button', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    expect(s.statusLine()).toBe('서울 → 시드니');
+    expect(s.buttons().map((b) => b.textContent)).toEqual(['도감에 기록', '그만두기']);
+    expect(s.button('도감에 기록')!.getAttribute('aria-disabled')).toBeNull();
+    expect(s.sc.snapshot()!.varies).toBe('place');
+  });
+
+  test('instant only: the two local date-times', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setInstant(new Date(T0.getTime() + 2 * 3600_000));
+    expect(s.statusLine()).toBe('2026-01-15 21:00 → 2026-01-15 23:00');
+    expect(s.buttons().map((b) => b.textContent)).toEqual(['도감에 기록', '그만두기']);
+    expect(s.sc.snapshot()!.varies).toBe('instant');
+  });
+
+  test('both: asks to change only one thing, offers the two undos and no save', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    const later = new Date(T0.getTime() + 2 * 3600_000);
+    s.store.setPlace(SYDNEY);
+    s.store.setInstant(later);
+    expect(s.statusLine()).toBe('한 가지만 바꿔야 비교할 수 있어.');
+    expect(s.buttons().map((b) => b.textContent)).toEqual(['장소 되돌리기', '시간 되돌리기', '그만두기']);
+    expect(s.sc.snapshot()!.varies).toBeNull();
+
+    s.button('장소 되돌리기')!.click();
+    expect(s.store.get().place).toBe(SEOUL);
+    expect(s.store.get().instant.getTime()).toBe(later.getTime());
+    expect(s.sc.snapshot()!.varies).toBe('instant');
+
+    s.store.setPlace(SYDNEY);
+    s.button('시간 되돌리기')!.click();
+    expect(s.store.get().instant.getTime()).toBe(T0.getTime());
+    expect(s.store.get().place).toBe(SYDNEY);
+    expect(s.sc.snapshot()!.varies).toBe('place');
+    expect(s.statusLine()).toBe('서울 → 시드니');
+  });
+
+  test('back to the start: the first sentence again', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.store.setPlace(SEOUL);
+    expect(s.statusLine()).toBe('처음 하늘을 기억했어. 장소나 시간을 한 가지만 바꿔 봐.');
+    expect(s.buttons().map((b) => b.textContent)).toEqual(['그만두기']);
+  });
+
+  test('a save click when nothing (or both) differs adds nothing', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    const save = s.slot.querySelector<HTMLButtonElement>('.sc-save')!;
+    save.click();
+    s.store.setPlace(SYDNEY);
+    s.store.setInstant(new Date(T0.getTime() + 3600_000));
+    save.click();
+    expect(s.added).toHaveLength(0);
+  });
+});
+
+describe('sky compare: normalising (equipment, target, options changed during a comparison)', () => {
+  test('the saved record is the normalised pair and is a valid comparison', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    const a0 = s.sc.snapshot()!.a;
+    s.store.setEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' });
+    s.store.setTarget('moon');
+    s.setOptions({ lines: false, names: true });
+    s.store.setPlace(SYDNEY);
+    expect(s.sc.snapshot()!.varies).toBe('place');
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(1);
+    const r = s.added[0] as ComparisonRecord;
+    expect(r.kind).toBe('comparison');
+    expect(r.varies).toBe('place');
+    expect(r.aim).toBe('sameSubject');
+    expect(r.subject).toEqual(ORION);
+    expect(r.b.equipment).toEqual(r.a.equipment);
+    expect(r.b.targetId).toBe(r.a.targetId);
+    expect(r.b.zoom).toBe(r.a.zoom);
+    expect(r.b.options).toEqual(r.a.options);
+    expect(r.a.equipment).toEqual(a0.equipment);
+    expect(isValidComparison(r)).toBe(true);
+    const back = parseRecord(JSON.parse(JSON.stringify(r)));
+    expect(back).not.toBeNull();
+    expect(isValidComparison(back as ComparisonRecord)).toBe(true);
+  });
+
+  test('an instant comparison saves a valid record', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setInstant(new Date(T0.getTime() + 5 * 3600_000));
+    s.button('도감에 기록')!.click();
+    const r = s.added[0] as ComparisonRecord;
+    expect(r.varies).toBe('instant');
+    expect(isValidComparison(r)).toBe(true);
+  });
+
+  test('equipment and target changes alone do not count as a change', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' });
+    s.store.setTarget('moon');
+    expect(s.sc.snapshot()!.varies).toBeNull();
+    expect(s.statusLine()).toBe('처음 하늘을 기억했어. 장소나 시간을 한 가지만 바꿔 봐.');
+  });
+});
+
+describe('sky compare: computed sentences', () => {
+  test('appear only when exactly one condition differs, with basis words, from the unsaved pair', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    expect(s.lines()).toEqual([]);
+    s.store.setPlace(SYDNEY);
+    const snap = s.sc.snapshot()!;
+    const d = describeDifference({ subject: snap.subject, varies: snap.varies!, aim: snap.aim, a: snap.a, b: snap.b }, sky);
+    expect(d.lines.length).toBeGreaterThan(0);
+    expect(s.lines()).toEqual(d.lines.slice(0, 3).map((l) => `${l.text} ${BASIS_TEXT[l.basis]}`));
+    const basis = s.slot.querySelector('.sc-line .os-row-basis');
+    expect(basis?.textContent).toBe(BASIS_TEXT[d.lines[0].basis]);
+    s.store.setInstant(new Date(T0.getTime() + 3600_000));
+    expect(s.lines()).toEqual([]);
+  });
+
+  test('at most three lines', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    const a = s.sc.snapshot()!.a;
+    // 네 줄 이상이 나오는 실제 순간 하나를 찾는다(순간 비교의 별자리는 다섯 줄까지 나온다)
+    let found: Date | null = null;
+    for (let h = 1; h <= 23 && !found; h++) {
+      const when = new Date(T0.getTime() + h * 3600_000);
+      const b = { ...a, instantIso: when.toISOString() };
+      const n = normalizePair('sky', 'sameSubject', a, b);
+      if (describeDifference({ subject: ORION, varies: 'instant', aim: 'sameSubject', ...n }, sky).lines.length >= 4) found = when;
+    }
+    expect(found).not.toBeNull();
+    s.store.setInstant(found!);
+    const snap = s.sc.snapshot()!;
+    const d = describeDifference({ subject: snap.subject, varies: 'instant', aim: snap.aim, a: snap.a, b: snap.b }, sky);
+    expect(d.lines.length).toBeGreaterThanOrEqual(4);
+    expect(s.lines()).toEqual(d.lines.slice(0, 3).map((l) => `${l.text} ${BASIS_TEXT[l.basis]}`));
+  });
+});
+
+describe('sky compare: saving', () => {
+  test('success, then the same pair again, then savable after a view change', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(1);
+    expect(s.result()).toBe('비교를 도감에 기록했어!');
+    expect(s.sc.snapshot()!.saved).toBe(true);
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(1);
+    expect(s.result()).toBe('방금 기록했어.');
+    s.explorer.drag(10);
+    expect(s.sc.snapshot()!.saved).toBe(false);
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(2);
+    expect(s.result()).toBe('비교를 도감에 기록했어!');
+  });
+
+  test('savable again after a further condition change', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    s.store.setPlace(USHUAIA);
+    expect(s.sc.snapshot()!.saved).toBe(false);
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(2);
+  });
+
+  test.each(['full', 'storage', 'newer'] as const)('failure "%s" shows the eyepiece screen sentence', (reason) => {
+    const s = make();
+    s.journalState.next = { ok: false, reason };
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    expect(s.result()).toBe(COMPARE_SAVE_FAIL[reason]);
+    expect(s.sc.snapshot()!.saved).toBe(false);
+    // 다시 누르면 다시 시도한다
+    s.journalState.next = { ok: true };
+    s.button('도감에 기록')!.click();
+    expect(s.result()).toBe('비교를 도감에 기록했어!');
+  });
+
+  test('the factory refusing the pair shows "이 비교는 기록할 수 없어."', () => {
+    const s = make({ factory: { comparison: () => null } });
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    expect(s.result()).toBe('이 비교는 기록할 수 없어.');
+    expect(s.added).toHaveLength(0);
+  });
+
+  test('the result line is a status region and clears when the pair changes', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    const region = s.slot.querySelector('[role="status"]')!;
+    s.store.setPlace(USHUAIA);
+    expect(s.slot.querySelector('[role="status"]')).toBe(region);
+    expect(s.result()).toBe('');
+  });
+});
+
+describe('sky compare: stop and destroy', () => {
+  test('releases every lock exactly once, clears the bar, hides the still and keeps the conditions', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    s.store.setPlace(SYDNEY);
+    const view = s.explorer.state().view;
+    s.log.length = 0;
+    s.sc.stop();
+    s.sc.stop();
+    expect(s.log).toEqual([
+      'setPlaybackLocked:false', 'setSteadyView:false', 'lockLook:false', 'setModeLocked:false', 'setViewButtonEnabled:true', 'setActive:false',
+    ]);
+    expect(s.slot.childElementCount).toBe(0);
+    expect(s.sc.still().hidden).toBe(true);
+    expect(s.store.get().place).toBe(SYDNEY);
+    expect(s.explorer.state().view).toEqual(view);
+    expect(s.sc.active()).toBe(false);
+    expect(s.sc.snapshot()).toBeNull();
+    expect(s.counts.store).toBe(0);
+    expect(s.explorer.listeners.size).toBe(0);
+    expect(s.restored.size).toBe(0);
+    expect(s.ov.listeners.size).toBe(0);
+  });
+
+  test('"그만두기" stops', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.button('그만두기')!.click();
+    expect(s.sc.active()).toBe(false);
+    expect(s.log).toContain('setActive:false');
+  });
+
+  test('same direction does not release a look lock it never took', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.sc.stop();
+    expect(s.log.filter((l) => l.startsWith('lockLook'))).toEqual([]);
+  });
+
+  test('pending frames are cancelled on stop', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.explorer.drag(5);
+    expect(s.frames.size).toBe(1);
+    s.sc.stop();
+    expect(s.frames.size).toBe(0);
+  });
+
+  test('destroy stops and removes the still canvas; idempotent', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.sc.destroy();
+    s.sc.destroy();
+    expect(s.log.filter((l) => l === 'setActive:false')).toHaveLength(1);
+    expect(s.container.querySelector('canvas')).toBeNull();
+    s.sc.start('sameDirection', SKY);
+    expect(s.sc.active()).toBe(false);
+  });
+
+  test('no leaks after 50 start/stop cycles', () => {
+    const s = make();
+    for (let i = 0; i < 50; i++) {
+      s.sc.start(i % 2 ? 'sameSubject' : 'sameDirection', i % 2 ? ORION : SKY);
+      s.explorer.drag(1);
+      s.sc.stop();
+    }
+    expect(s.counts.store).toBe(0);
+    expect(s.explorer.listeners.size).toBe(0);
+    expect(s.restored.size).toBe(0);
+    expect(s.ov.listeners.size).toBe(0);
+    expect(s.frames.size).toBe(0);
+    expect(s.container.querySelectorAll('canvas')).toHaveLength(1);
+    expect(s.log.filter((l) => l === 'setActive:true')).toHaveLength(50);
+    expect(s.log.filter((l) => l === 'setActive:false')).toHaveLength(50);
+  });
+});
+
+describe('sky compare: screens', () => {
+  test('no capture while a screen is open, one after it closes; the comparison stays active', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.setScreen(true);
+    s.explorer.drag(10);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    s.advance(1000);
+    expect(s.captures).toHaveLength(1);
+    expect(s.sc.active()).toBe(true);
+    s.setScreen(false);
+    s.settle();
+    expect(s.captures).toHaveLength(2);
+    s.settle();
+    expect(s.captures).toHaveLength(2);
+  });
+
+  test('a sheet or modal notification (no screen change) does not capture', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.setScreen(false);
+    s.settle();
+    expect(s.captures).toHaveLength(1);
+  });
+
+  test('started while a screen is open: the first capture waits for the screen to close', () => {
+    const s = make({ screenOpen: true });
+    s.sc.start('sameDirection', SKY);
+    expect(s.captures).toHaveLength(0);
+    expect(s.sc.active()).toBe(true);
+    s.setScreen(false);
+    s.settle();
+    expect(s.captures).toHaveLength(1);
+  });
+});
+
+describe('sky compare: capture failure and restore', () => {
+  test('a failed capture sets stillFailed; saving still works; the next view change retries', () => {
+    const s = make();
+    s.sceneState.result = false;
+    s.sc.start('sameDirection', SKY);
+    expect(s.sc.stillFailed()).toBe(true);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(1);
+    s.sceneState.result = true;
+    s.explorer.drag(3);
+    s.settle();
+    expect(s.sc.stillFailed()).toBe(false);
+  });
+
+  test('a failed capture is retried on the next condition change in the same direction', () => {
+    const s = make();
+    s.sceneState.result = false;
+    s.sc.start('sameDirection', SKY);
+    s.sceneState.result = true;
+    s.store.setInstant(new Date(T0.getTime() + 3600_000));
+    s.settle();
+    expect(s.captures).toHaveLength(2);
+    expect(s.sc.stillFailed()).toBe(false);
+  });
+
+  test('retake() captures right away and subscribers hear the change', () => {
+    const s = make();
+    s.sceneState.result = false;
+    s.sc.start('sameDirection', SKY);
+    let n = 0;
+    s.sc.subscribe(() => n++);
+    s.sceneState.result = true;
+    s.sc.retake();
+    expect(s.captures).toHaveLength(2);
+    expect(s.sc.stillFailed()).toBe(false);
+    expect(n).toBe(1);
+  });
+
+  test('scene.onRestored recaptures once', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    for (const l of [...s.restored]) l();
+    s.settle();
+    expect(s.captures).toHaveLength(2);
+  });
+});
+
+describe('sky compare: replay', () => {
+  test('with a frozen start: no save button, the replay sentence, replay in the snapshot', () => {
+    const s = make();
+    const frozen: SavedState = {
+      ...liveState(s),
+      place: { id: 'sydney', nameKo: '시드니', latDeg: SYDNEY.latDeg, lonDeg: SYDNEY.lonDeg, elevationM: SYDNEY.elevationM, timeZone: SYDNEY.timeZone },
+    };
+    s.sc.start('sameSubject', ORION, frozen);
+    expect(s.statusLine()).toBe('기록한 비교를 다시 보고 있어.');
+    expect(s.slot.querySelector('.sc-save')).toBeNull();
+    expect(s.buttons().map((b) => b.textContent)).toEqual(['그만두기']);
+    const snap = s.sc.snapshot()!;
+    expect(snap.replay).toBe(true);
+    expect(snap.a.place.id).toBe('sydney');
+    expect(snap.varies).toBe('place');
+    // 정지 화면은 기록의 장소(도시 목록의 장소)로
+    expect(s.captures[0].place).toEqual(SYDNEY);
+    // 둘 다 달라도 되돌리기가 없다
+    s.store.setInstant(new Date(T0.getTime() + 3600_000));
+    expect(s.statusLine()).toBe('기록한 비교를 다시 보고 있어.');
+    expect(s.buttons().map((b) => b.textContent)).toEqual(['그만두기']);
+  });
+});
+
+describe('sky compare: hint, layout and showing', () => {
+  test('setHint puts its text on the first line of the bar and notifies', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    let n = 0;
+    s.sc.subscribe(() => n++);
+    s.sc.setHint('시드니로 가 봐.');
+    const first = s.slot.querySelector('.sky-compare-bar')!.firstElementChild as HTMLElement;
+    expect(first.textContent).toBe('시드니로 가 봐.');
+    expect(first.hidden).toBe(false);
+    expect(n).toBe(1);
+    s.sc.setHint(null);
+    expect(first.hidden).toBe(true);
+    expect(n).toBe(2);
+  });
+
+  test('a hint set before start shows when it starts', () => {
+    const s = make();
+    s.sc.setHint('먼저 해 봐.');
+    s.sc.start('sameDirection', SKY);
+    expect((s.slot.querySelector('.sky-compare-bar')!.firstElementChild as HTMLElement).textContent).toBe('먼저 해 봐.');
+  });
+
+  test.each([
+    [{ width: 1280, height: 720 }, 'side'],
+    [{ width: 900, height: 600 }, 'side'],
+    [{ width: 899, height: 700 }, 'alternate'],
+    [{ width: 1000, height: 599 }, 'alternate'],
+    [{ width: 1000, height: 1000 }, 'alternate'],
+    [{ width: 360, height: 640 }, 'alternate'],
+  ] as const)('layout for %o is %s', (viewport, expected) => {
+    const s = make({ viewport });
+    expect(s.sc.layout()).toBe(expected);
+  });
+
+  test('showing starts live and setShowing switches and notifies', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    expect(s.sc.showing()).toBe('live');
+    let n = 0;
+    s.sc.subscribe(() => n++);
+    s.sc.setShowing('frozen');
+    expect(s.sc.showing()).toBe('frozen');
+    s.sc.setShowing('frozen');
+    expect(n).toBe(1);
+  });
+});
+
+describe('sky compare: subscription', () => {
+  test('condition changes and same-direction view changes notify; nothing else spuriously', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    let n = 0;
+    s.sc.subscribe(() => n++);
+    s.store.setPlace(SYDNEY);
+    expect(n).toBe(1);
+    s.explorer.drag(5);
+    expect(n).toBe(2);
+    s.advance(500); // 다시 찍기는 그림만 바꾼다(성공이 그대로면 알리지 않는다)
+    expect(n).toBe(2);
+  });
+
+  test('the save notifies', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    let n = 0;
+    s.sc.subscribe(() => n++);
+    s.button('도감에 기록')!.click();
+    expect(n).toBe(1);
+  });
+});
