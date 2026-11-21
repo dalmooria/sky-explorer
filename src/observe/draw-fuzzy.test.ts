@@ -7,7 +7,7 @@ import { allEquipment, equipmentLabel, type Equipment } from '../optics/equipmen
 import { opticsOf } from '../optics/optics';
 import { TARGETS, targetById, type Target } from '../targets/targets';
 import { drawCluster } from './draw-cluster';
-import { drawFuzzy } from './draw-fuzzy';
+import { drawFuzzy, EXTENDED_PROFILE, GLOBULAR_PROFILE, layerAlphas } from './draw-fuzzy';
 import { DOT_ENLARGED_NOTE } from './draw-saturn';
 import { createFakeContext, type Call } from './fake-context';
 import { starsInView } from './field-stars';
@@ -113,11 +113,14 @@ const rotationOfAxis = (thetaDeg: number) => thetaDeg - 90;
 const mod180 = (a: number) => ((a % 180) + 180) % 180;
 const near180 = (a: number, b: number) => Math.min(mod180(a - b), 180 - mod180(a - b));
 
-/** 쓰는 지름 비율(바깥 둘레에 대한 반지름의 비율)과 그 칸까지 쌓인 진하기(가운데에서 opacity 를 1 로 한 비율). 구현과 같은 값을 여기서도 적는다. */
-const GLOBULAR_RADII = [1, 0.8, 0.62, 0.47, 0.34, 0.23, 0.14, 0.07];
-const GLOBULAR_CUM = [0.08, 0.16, 0.26, 0.38, 0.52, 0.68, 0.84, 1];
-const EXTENDED_RADII = [1, 0.75, 0.5, 0.3, 0.15];
-const EXTENDED_CUM = [0.3, 0.5, 0.68, 0.84, 1];
+/**
+ * 겹의 표(이 파일에서 따로 적은 식). 겹 수 N, 지수 p. i = 0 이 가장 바깥.
+ * 반지름 비율 r_i = (N − i) ÷ N, 그 겹까지 쌓인 진하기(opacity 에 대한 비율) = (1 − r_(i+1))^p, r_N = 0 이라 가장 안쪽이 1.
+ * (1 − r_(i+1)) = (i + 1) ÷ N 이다.
+ */
+const PROFILE_SPEC = { globular: { n: 24, p: 1.4 }, extended: { n: 20, p: 1.15 } } as const;
+const radiusFraction = (n: number, i: number) => (n - i) / n;
+const cumulativeShare = (n: number, p: number, i: number) => ((i + 1) / n) ** p;
 
 const T = {
   none: { inst: '이 장비로는 보이지 않아.', sky: '하늘이 밝아서 안 보여.' },
@@ -154,7 +157,8 @@ function expectedFor(t: Target, f: ObserveFrame): Expected {
   const dot = pointLike || majorPx < 2;
   const notes: string[] = [];
   if (tier === 'unknown') notes.push(T.unknown);
-  notes.push(pointLike ? T.point : sz.major / 60 <= f.shownFieldDeg ? T.fits : T.larger);
+  if (pointLike) notes.push(T.point);
+  else if (!dot) notes.push(sz.major / 60 <= f.shownFieldDeg ? T.fits : T.larger);
   if (t.kind === 'nebula' || t.kind === 'galaxy') notes.push(T.grey);
   if (t.magBand === 'B') notes.push(T.blue);
   if (!dot && sz.minor !== null && sz.minor !== sz.major && sz.paDeg === null) notes.push(T.noOri);
@@ -206,8 +210,13 @@ function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: n
   }
 
   // 얼룩: 회색, 같은 중심, 같은 비율과 방향
-  const profile = t.kind === 'globular' ? { radii: GLOBULAR_RADII, cum: GLOBULAR_CUM } : { radii: EXTENDED_RADII, cum: EXTENDED_CUM };
-  const n = want.shape === 'dot' ? 1 : profile.radii.length;
+  const spec = t.kind === 'globular' ? PROFILE_SPEC.globular : PROFILE_SPEC.extended;
+  const R = f.radiusPx;
+  const sz0 = t.sizeArcmin!;
+  // 관측창을 통째로 덮는 겹(짧은 반지름 ≥ 관측창 반지름)은 한 번의 원으로 접어 그린다: 마지막으로 덮는 겹 m 까지.
+  let m = -1;
+  if (want.shape === 'patch') for (let i = 0; i < spec.n; i++) if ((want.minorPx / 2) * radiusFraction(spec.n, i) >= R) m = i;
+  const n = want.shape === 'dot' ? 1 : (m >= 0 ? 1 : 0) + (spec.n - 1 - m);
   expect(layers.length, `${tag}: 조각의 수`).toBe(n);
   for (const l of layers) {
     const [rr, gg, bb] = rgbOf(l.fillStyle);
@@ -216,49 +225,61 @@ function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: n
     expect(Math.hypot(l.cx - f.cx, l.cy - f.cy), `${tag}: 같은 중심`).toBeLessThan(1e-9);
     expect(l.alpha).toBeGreaterThan(0);
     expect(l.alpha).toBeLessThan(1);
+    expect(Math.max(l.rx, l.ry), `${tag}: 큰 타원을 캔버스에 보내지 않는다`).toBeLessThanOrEqual(8 * R + 1e-6);
   }
   // 칸마다 쌓인 진하기(덮어 그리기 규칙): 1 − Π(1 − a)
   let keep = 1;
   const accumulated = layers.map((l) => (keep *= 1 - l.alpha, 1 - keep));
-  expect(accumulated[accumulated.length - 1], `${tag}: 가운데의 진하기`).toBeCloseTo(want.opacity, 3);
-  expect(Math.abs(accumulated[accumulated.length - 1] - want.opacity), `${tag}: 가운데의 진하기 ±0.002`).toBeLessThanOrEqual(0.002);
-  expect(want.opacity).toBeLessThanOrEqual(0.6);
+  const centre = accumulated[accumulated.length - 1];
+  expect(Math.abs(centre - want.opacity), `${tag}: 가운데의 진하기 ±0.002`).toBeLessThanOrEqual(0.002);
+  expect(centre, `${tag}: 가운데의 진하기는 0.6 을 넘지 않는다`).toBeLessThanOrEqual(0.6 + 1e-9);
   for (let i = 1; i < accumulated.length; i++) expect(accumulated[i], `${tag}: 안쪽일수록 진하다`).toBeGreaterThan(accumulated[i - 1]);
 
   if (want.shape === 'dot') {
     hit('shape:dot');
     const drawn = 2 * layers[0].rx;
-    const sz = t.sizeArcmin!;
-    const pointLike = sz.major * 60 < f.optics.smallestDetailArcsec;
+    const pointLike = sz0.major * 60 < f.optics.smallestDetailArcsec;
     // 점: 지름 max(2px, 실제 크기)(작은 점처럼 보이는 것) 또는 2px
     expect(layers[0].rx).toBeCloseTo(layers[0].ry, 9);
     expect(drawn, `${tag}: 점의 지름`).toBeCloseTo(pointLike ? Math.max(2, want.majorPx) : 2, 6);
+    if (!pointLike) expect(r.texts.length, `${tag}: 점에는 안내가 둘 이하`).toBeLessThanOrEqual(2);
+    expect(r.texts.includes(T.fits), `${tag}: 점에는 "시야에 다 들어와."가 없다`).toBe(false);
     return { drawnMajorPx: drawn };
   }
   hit('shape:patch');
   hit(t.kind === 'globular' ? 'patch:globular' : 'patch:extended');
-  const outer = layers[0];
-  expect(2 * outer.rx, `${tag}: 바깥 지름 = frame.px(긴 축)`).toBeCloseTo(f.px(t.sizeArcmin!.major / 60), 6);
-  expect(2 * outer.ry, `${tag}: 짧은 축`).toBeCloseTo(f.px((t.sizeArcmin!.minor ?? t.sizeArcmin!.major) / 60), 6);
-  expect(outer.rx).toBeGreaterThanOrEqual(outer.ry);
-  expect(2 * outer.rx).toBeCloseTo(want.majorPx, 6);
-  layers.forEach((l, i) => {
-    expect(l.rx / outer.rx, `${tag}: 반지름 비율 ${i}`).toBeCloseTo(profile.radii[i], 9);
-    expect(l.ry / l.rx, `${tag}: 축 비`).toBeCloseTo(outer.ry / outer.rx, 9);
-    expect(l.rotation, `${tag}: 같은 방향`).toBeCloseTo(outer.rotation, 9);
-    expect(accumulated[i] / want.opacity, `${tag}: 쌓인 진하기 ${i}`).toBeCloseTo(profile.cum[i], 6);
+  if (m >= 0) hit('folded');
+  // 접힌 원은 관측창과 같은 크기의 원이다
+  if (m >= 0) {
+    expect(layers[0].rx, `${tag}: 접힌 원`).toBeCloseTo(R, 9);
+    expect(layers[0].ry).toBeCloseTo(R, 9);
+  }
+  const first = m >= 0 ? 1 : 0; // 접히지 않은 첫 겹의 칸
+  const idxOf = (k: number) => (k < first ? m : k - first + m + 1);
+  layers.forEach((l, k) => {
+    const i = idxOf(k);
+    expect(accumulated[k] / want.opacity, `${tag}: 쌓인 진하기 ${i}`).toBeCloseTo(cumulativeShare(spec.n, spec.p, i), 6);
+    if (k < first) return;
+    expect(l.rx, `${tag}: 긴 반지름 ${i}`).toBeCloseTo((want.majorPx / 2) * radiusFraction(spec.n, i), 6);
+    expect(l.ry, `${tag}: 짧은 반지름 ${i}`).toBeCloseTo((want.minorPx / 2) * radiusFraction(spec.n, i), 6);
+    expect(l.rotation, `${tag}: 같은 방향`).toBeCloseTo(layers[first].rotation, 9);
   });
+  if (m < 0) {
+    expect(2 * layers[0].rx, `${tag}: 바깥 지름 = frame.px(긴 축)`).toBeCloseTo(f.px(sz0.major / 60), 6);
+    expect(2 * layers[0].ry, `${tag}: 짧은 축`).toBeCloseTo(f.px((sz0.minor ?? sz0.major) / 60), 6);
+  }
   // 방향: 타원일 때만(원에는 방향이 없다). 방향각이 없으면 가로.
-  const sz = t.sizeArcmin!;
+  const sz = sz0;
   if (sz.minor !== null && sz.minor !== sz.major) {
-    const theta = sz.paDeg === null ? 90 : screenAxisDeg(sz.paDeg, f.zenithAngleDeg, f.optics.orientation);
-    expect(near180(outer.rotation / DEG, rotationOfAxis(theta)), `${tag}: 긴 축의 방향`).toBeLessThan(1e-6);
-    hit(sz.paDeg === null ? 'ellipse:horizontal' : 'ellipse:pa');
+    if (first < layers.length) {
+      const theta = sz.paDeg === null ? 90 : screenAxisDeg(sz.paDeg, f.zenithAngleDeg, f.optics.orientation);
+      expect(near180(layers[first].rotation / DEG, rotationOfAxis(theta)), `${tag}: 긴 축의 방향`).toBeLessThan(1e-6);
+      hit(sz.paDeg === null ? 'ellipse:horizontal' : 'ellipse:pa');
+    }
   } else hit('circle');
   if (sz.major / 60 > f.shownFieldDeg) hit('larger');
   else hit('fits');
-  if (f.optics.apertureMm >= 100 && f.optics.magnification >= 100 && t.kind === 'globular') hit('r19');
-  return { drawnMajorPx: 2 * outer.rx };
+  return { drawnMajorPx: want.majorPx };
 }
 
 describe('구상성단, 성운, 은하 그리기', () => {
@@ -281,16 +302,16 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const and = need('andromeda');
     // 북이 위, 동이 왼쪽: 북동(35°)은 왼쪽 위. 선은 왼쪽 위에서 오른쪽 아래로 간다.
     const eye = frameOf(EYE, 1, 0);
-    const l = layersOf(run(and, eye).calls)[0];
+    const l = layersOf(run(and, eye).calls).at(-1)!;
     expect(mod180(l.rotation / DEG)).toBeCloseTo(55, 6);
     const sct = frameOf({ kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' }, 1, 0); // 좌우 뒤집힌 상
     expect(sct.optics.orientation).toBe('mirrored');
-    expect(mod180(layersOf(run(and, sct).calls)[0].rotation / DEG)).toBeCloseTo(125, 6);
+    expect(mod180(layersOf(run(and, sct).calls).at(-1)!.rotation / DEG)).toBeCloseTo(125, 6);
     const newt = frameOf({ kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-25mm' }, 1, 0); // 180° 돌린 상
     expect(newt.optics.orientation).toBe('rotated180');
-    expect(mod180(layersOf(run(and, newt).calls)[0].rotation / DEG)).toBeCloseTo(55, 6);
+    expect(mod180(layersOf(run(and, newt).calls).at(-1)!.rotation / DEG)).toBeCloseTo(55, 6);
     // 천정각이 있으면 장이 돌아간다: 천정각 +20° 면 축은 20° 더 왼쪽으로 기운다(바로 선 상: θ = q − PA)
-    expect(mod180(layersOf(run(and, frameOf(EYE, 1, 20)).calls)[0].rotation / DEG)).toBeCloseTo(mod180(55 + 20), 6);
+    expect(mod180(layersOf(run(and, frameOf(EYE, 1, 20)).calls).at(-1)!.rotation / DEG)).toBeCloseTo(mod180(55 + 20), 6);
   });
 
   it('방향각이 없고 짧은 축이 있는 성운(오리온·석호)은 가로로 긴 타원이고 안내가 있다. 카리나(120×120)와 구상성단은 원이고 그 안내가 없다', () => {
@@ -316,16 +337,15 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const f1 = frameOf(BINO, 1);
     const r1 = run(ring, f1);
     const l1 = layersOf(r1.calls);
-    expect(f1.px(76.2 / 3600)).toBeLessThan(2);
     expect(l1.length).toBe(1); // 2px 이 안 돼서 점
     expect(2 * l1[0].rx).toBeCloseTo(2, 9);
+    expect(r1.texts).toEqual([T.grey, ZOOM_HINT]); // 점에는 "시야에 다 들어와."가 없다
     expect(r1.texts).toContain(ZOOM_HINT);
     expect(r1.texts).not.toContain(T.point);
     const f16 = frameOf(BINO, 16);
     const r16 = run(ring, f16);
     const l16 = layersOf(r16.calls);
-    expect(f16.px(76.2 / 3600)).toBeGreaterThanOrEqual(2);
-    expect(l16.length).toBe(5);
+    expect(l16.length).toBe(20); // 지름 10px 의 얼룩이라 겹으로 그린다
     expect(2 * l16[0].rx).toBeCloseTo(f16.px(76.2 / 3600), 6);
     expect(r16.texts).not.toContain(ZOOM_HINT);
   });
@@ -334,8 +354,9 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const f = frameOf(T8_X, 1, 10);
     const r = run(need('andromeda'), f);
     expect(r.texts).toContain(T.larger);
-    const outer = layersOf(r.calls)[0];
-    expect(outer.rx).toBeGreaterThan(f.radiusPx);
+    const l = layersOf(r.calls);
+    expect(l[0].rx).toBeCloseTo(f.radiusPx, 9); // 관측창을 덮는 바깥 겹들은 한 번의 원으로 접힌다
+    for (const x of l) expect(Math.max(x.rx, x.ry)).toBeLessThanOrEqual(8 * f.radiusPx);
     expect(r.log.drawnOutside(f.cx, f.cy, f.radiusPx)).toEqual([]);
   });
 
@@ -366,7 +387,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const r = run(t, f);
     expect(r.texts[0]).toBe(T.unknown);
     const l = layersOf(r.calls);
-    expect(l.length).toBe(5);
+    expect(l.length).toBe(20);
     let keep = 1;
     for (const x of l) keep *= 1 - x.alpha;
     expect(1 - keep).toBeCloseTo(opacityOf('unknown', f), 3);
@@ -384,7 +405,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
       expect(r.texts).not.toContain(ZOOM_HINT); // 점처럼 보이는 것은 확대해도 낫지 않는다
       sizes.push(2 * l[0].rx);
       expect(2 * l[0].rx).toBeCloseTo(Math.max(2, f.px(76.2 / 3600)), 9);
-      expect(r.texts.includes(DOT_ENLARGED_NOTE)).toBe(f.px(76.2 / 3600) < 2);
+      expect(r.texts.includes(DOT_ENLARGED_NOTE)).toBe(f.px(76.2 / 3600) < 2); // 실제 크기가 2px 이 안 되면 "크게 그렸어"
     }
     expect(sizes[1]).toBeGreaterThanOrEqual(sizes[0]);
     expect(sizes[2]).toBeGreaterThanOrEqual(sizes[1]);
@@ -417,7 +438,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
           const drawn = ZOOMS.map((zoom) => {
             const f = frameOf(e, zoom, 37, size);
             const l = layersOf(run(t, f).calls);
-            return l.length === 0 ? 0 : 2 * l[0].rx;
+            return l.length === 0 ? 0 : Math.min(2 * l[0].rx, 2 * f.radiusPx); // 관측창보다 큰 부분은 잘리므로 보이는 크기는 지름까지
           });
           expect(drawn[1], `${t.id} | ${label} | ${size.width}`).toBeGreaterThanOrEqual(drawn[0] - 1e-9);
           expect(drawn[2], `${t.id} | ${label} | ${size.width}`).toBeGreaterThanOrEqual(drawn[1] - 1e-9);
@@ -427,6 +448,82 @@ describe('구상성단, 성운, 은하 그리기', () => {
     }
     expect(checked).toBe(2 * 12 * (11 + 3));
   }, 60000);
+
+  describe('겹의 표: 부드러운 윤곽(고리가 보이지 않는다)', () => {
+    const OPACITIES = [0.6, 0.4456, 0.2948, 0.1, 0.02];
+    for (const [name, profile, spec] of [['구상성단', GLOBULAR_PROFILE, PROFILE_SPEC.globular], ['성운·은하', EXTENDED_PROFILE, PROFILE_SPEC.extended]] as const) {
+      it(`${name}: ${spec.n}겹, 반지름 (N−i)/N, 쌓인 진하기 ((i+1)/N)^${spec.p}`, () => {
+        expect(profile.radius.length).toBe(spec.n);
+        expect(profile.cumulative.length).toBe(spec.n);
+        profile.radius.forEach((r, i) => expect(r).toBeCloseTo(radiusFraction(spec.n, i), 12));
+        profile.cumulative.forEach((c, i) => expect(c).toBeCloseTo(cumulativeShare(spec.n, spec.p, i), 12));
+        expect(profile.cumulative[spec.n - 1]).toBe(1);
+      });
+      it(`${name}: opacity 0.6 에서 이웃한 겹의 쌓인 진하기 차이(바깥 가장자리 0 → 첫 겹 포함)는 모두 0.035 이하, 단조 증가`, () => {
+        const a = layerAlphas(profile, 0.6);
+        let keep = 1;
+        let before = 0;
+        let worst = 0;
+        for (const x of a) {
+          keep *= 1 - x;
+          const acc = 1 - keep;
+          expect(acc).toBeGreaterThan(before);
+          worst = Math.max(worst, acc - before);
+          before = acc;
+        }
+        expect(worst).toBeLessThanOrEqual(0.035);
+        expect(worst).toBeGreaterThan(0.02); // 차이를 줄이려고 겹이 필요 이상으로 옅어지지 않았다
+      });
+      it(`${name}: 가운데의 진하기가 opacity ${OPACITIES.join(', ')} 에서 ±0.002 안, 쌓인 진하기는 식 그대로`, () => {
+        for (const op of OPACITIES) {
+          let keep = 1;
+          layerAlphas(profile, op).forEach((x, i) => {
+            keep *= 1 - x;
+            expect(1 - keep, `${op} 겹 ${i}`).toBeCloseTo(cumulativeShare(spec.n, spec.p, i) * op, 9);
+          });
+          expect(Math.abs(1 - keep - op)).toBeLessThanOrEqual(0.002);
+        }
+      });
+    }
+  });
+
+  it('겹이 관측창을 통째로 덮을 때(대마젤란은하, 125mm·X-Cel, 확대 16, 572px)는 큰 타원을 캔버스에 보내지 않고 같은 진하기를 한 번의 원으로 그린다', () => {
+    const e: Equipment = { kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'xcel-lx-9mm' };
+    const f = frameOf(e, 16, 37, BIG);
+    const lmc = need('lmc');
+    expect((lmc.sizeArcmin!.major / 60 / f.shownFieldDeg) * 2 * f.radiusPx).toBeGreaterThan(100000); // 접지 않으면 반지름 10만 px 넘는 타원
+    const r = run(lmc, f);
+    const l = layersOf(r.calls);
+    for (const x of l) expect(Math.max(x.rx, x.ry)).toBeLessThanOrEqual(8 * f.radiusPx);
+    expect(l.length).toBeLessThan(20);
+    let keep = 1;
+    for (const x of l) keep *= 1 - x.alpha;
+    expect(Math.abs(1 - keep - opacityOf('clear', f))).toBeLessThanOrEqual(0.002);
+    expect(r.log.drawnOutside(f.cx, f.cy, f.radiusPx)).toEqual([]);
+  });
+
+  it('큰 망원경의 낱별 안내(R19)가 나오는 조합은 203mm·X-Cel 과 125mm·X-Cel 뿐이다', () => {
+    const withR19 = COMBOS.filter(({ e }) => run(need('m13'), frameOf(e, 1)).texts.includes(T.r19)).map((c) => c.label);
+    expect(withR19.sort()).toEqual(['125mm 복합 망원경 · X-Cel LX 9mm', '203mm 반사 망원경 · X-Cel LX 9mm']);
+    for (const id of ['omega-centauri', '47-tucanae']) {
+      const got = COMBOS.filter(({ e }) => run(need(id), frameOf(e, 1)).texts.includes(T.r19)).map((c) => c.label);
+      expect(got.sort(), id).toEqual(withR19);
+    }
+    for (const t of FUZZY.filter((x) => x.kind !== 'globular')) for (const { e } of COMBOS) expect(run(t, frameOf(e, 1)).texts.includes(T.r19), t.id).toBe(false);
+  });
+
+  it('실제 자료의 점: 고리성운(쌍안경, 확대 1), 오메가 센타우리와 47 큰부리새(맨눈, 확대 1, 200px)는 2px 점이고 안내는 둘 이하이며 "시야에 다 들어와."가 없다', () => {
+    for (const [id, e] of [['ring-nebula', BINO], ['omega-centauri', EYE], ['47-tucanae', EYE]] as const) {
+      const f = frameOf(e, 1, 37, SMALL);
+      const r = run(need(id), f);
+      const l = layersOf(r.calls);
+      expect(l.length, id).toBe(1);
+      expect(2 * l[0].rx, id).toBeCloseTo(2, 9);
+      expect(r.texts.length, id).toBeLessThanOrEqual(2);
+      expect(r.texts, id).toContain(ZOOM_HINT);
+      expect(r.texts, id).not.toContain(T.fits);
+    }
+  });
 
   it('꾸밈 없음: shadowBlur 없음, Math.random 부르지 않음, 같은 입력에 같은 기록', () => {
     const spy = vi.spyOn(Math, 'random').mockImplementation(() => {
@@ -466,6 +563,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
     ['낮', DAY, [SMALL]],
   ];
   it('전수: 열한 대상 × 12가지 장비 × 확대 1·4·16 × 관측창 200·572px × 하늘 4가지', () => {
+    hits.clear();
     let cases = 0;
     const started = performance.now();
     for (const [skyName, state, sizes] of SWEEPS) {
@@ -484,7 +582,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
     console.info(`얼룩 전수: ${cases}가지, ${(performance.now() - started).toFixed(0)}ms`, JSON.stringify([...hits.entries()].sort()));
     expect(cases).toBe(11 * 12 * 3 * (2 + 1 + 1 + 1));
     // 닿는 길이 모두 실제로 지나갔다
-    for (const k of ['tier:none', 'tier:faint', 'tier:clear', 'shape:none', 'shape:patch', 'patch:globular', 'patch:extended', 'ellipse:horizontal', 'ellipse:pa', 'circle', 'larger', 'fits', 'r19', 'none-with-stars']) {
+    for (const k of ['tier:none', 'tier:faint', 'tier:clear', 'shape:none', 'shape:patch', 'patch:globular', 'patch:extended', 'ellipse:horizontal', 'ellipse:pa', 'circle', 'larger', 'fits', 'none-with-stars', 'shape:dot', 'folded']) {
       expect(hits.get(k) ?? 0, `${k} 에 닿는 조합이 있다`).toBeGreaterThan(0);
     }
   }, 120000);

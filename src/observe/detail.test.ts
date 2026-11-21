@@ -749,7 +749,6 @@ describe('fuzzyDetail', () => {
     expect(fz('ring-nebula', EYE).pointLike).toBe(true);
     const b = fz('ring-nebula', BINO);
     expect(b.pointLike).toBe(false);
-    expect(76.2 < BINO.o.smallestDetailArcsec).toBe(false);
     for (const c of COMBOS) for (const t of FUZZY) expect(fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg).pointLike, `${t.id} | ${c.label}`).toBe(t.sizeArcmin!.major * 60 < c.o.smallestDetailArcsec);
     // visible and point-like: the sentence says so
     const t: Target = { ...need('ring-nebula'), mag: 3 };
@@ -808,7 +807,9 @@ describe('fuzzyDetail', () => {
     expect(texts(fz('m13', T8_X))).toContain(R19);
     expect(texts(fz('m13', T8_25))).not.toContain(R19); // 48x
     expect(texts(fz('m13', T70_X))).not.toContain(R19); // 70 mm
-    expect(COMBOS.filter((c) => c.o.apertureMm >= 100 && c.o.magnification >= 100).length).toBeGreaterThan(0);
+    // 이 조합만 그 문장을 한다
+    const labels = COMBOS.filter((c) => texts(fz('m13', c)).includes(R19)).map((c) => c.label);
+    expect(labels.sort()).toEqual(['125mm 복합 망원경 · X-Cel LX 9mm', '203mm 반사 망원경 · X-Cel LX 9mm']);
   });
 
   it('steps: order, no duplicates, and every step is assumed except the pure field geometry', () => {
