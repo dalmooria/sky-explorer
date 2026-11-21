@@ -1,6 +1,6 @@
 import type { View } from '../sky/orientation';
 import type { SkyScene } from '../sky/sky-scene';
-import { cameraPose, type ViewMode } from '../world/camera-rig';
+import { cameraPose, characterHidden, type ViewMode } from '../world/camera-rig';
 import { nearTelescope, stepWalker, type MoveInput, type Walker } from '../world/movement';
 import { SITE } from '../world/terrain';
 import { clampAlt, returnAlt, viewModeReducer, type ViewModeState } from '../world/view-mode';
@@ -90,8 +90,15 @@ export function createExplorer(deps: Deps): Explorer {
   };
 
   const apply = () => {
-    scene.setCharacter({ x: walker.x, z: walker.z, headingDeg: view.azDeg, bobM, visible: vm.blend < HIDE_BLEND });
-    scene.setCameraPose(cameraPose(walker, view, vm.blend));
+    const pose = cameraPose(walker, view, vm.blend);
+    scene.setCharacter({
+      x: walker.x,
+      z: walker.z,
+      headingDeg: view.azDeg,
+      bobM,
+      visible: !characterHidden(pose, vm.blend, HIDE_BLEND),
+    });
+    scene.setCameraPose(pose);
   };
 
   /** 시점 상태를 바꾸고 따라오는 일(고도 제한, 적응 끄기, 알림)을 한곳에서 처리한다. true 면 시선이 바뀌었다. */

@@ -4,6 +4,7 @@ import {
   BOOM_UP_M,
   CAMERA_CLEARANCE_M,
   cameraPose,
+  characterHidden,
   projectPoint,
   SKY_ALT_RANGE,
   WALK_ALT_RANGE,
@@ -40,22 +41,22 @@ describe('cameraPose', () => {
     expect(p.view).toEqual(v);
   });
 
-  test('지형에서 0.4m 이상 떨어지고 지형 안', () => {
+  // 의도적으로 바꾼 단언: 예전에는 "카메라는 지형 안"이었으나, 이제 카메라는 지형 밖(높이 0 바닥) 위에 있어도 된다.
+  test('지면(지형 밖은 높이 0)에서 0.4m 이상 떨어진다', () => {
     for (let r = 0; r < 48; r++) {
       for (let c = 0; c < 48; c++) {
         const w = { x: -HALF_M + c + 0.5, z: -HALF_M + r + 0.5 };
         for (let az = 0; az < 360; az += 45) {
           for (const b of [0, 0.25, 0.5, 0.75, 1]) {
             const [x, y, z] = cameraPose(w, view(az), b).position;
-            expect(levelAt(x, z), `${w.x},${w.z} az${az} b${b}`).toBeGreaterThanOrEqual(0);
-            expect(y).toBeGreaterThanOrEqual(heightAt(x, z) + CAMERA_CLEARANCE_M - 1e-9);
+            expect(y, `${w.x},${w.z} az${az} b${b}`).toBeGreaterThanOrEqual(heightAt(x, z) + CAMERA_CLEARANCE_M - 1e-9);
           }
         }
       }
     }
   });
 
-  test('칸 가장자리와 모서리 근처(벽 옆)에서도 0.4m 이상 떨어지고 지형 안', () => {
+  test('칸 가장자리와 모서리 근처(벽 옆)에서도 지면에서 0.4m 이상 떨어진다', () => {
     const coords: number[] = [-HALF_M + 0.3, HALF_M - 0.3];
     for (let i = -HALF_M; i <= HALF_M; i++) {
       for (const o of [-0.05, 0.05]) {
@@ -68,12 +69,76 @@ describe('cameraPose', () => {
         for (let az = 0; az < 360; az += 45) {
           for (const b of [0, 0.5, 1]) {
             const [cx, cy, cz] = cameraPose({ x, z }, view(az), b).position;
-            expect(levelAt(cx, cz), `${x},${z} az${az} b${b}`).toBeGreaterThanOrEqual(0);
-            expect(cy).toBeGreaterThanOrEqual(heightAt(cx, cz) + CAMERA_CLEARANCE_M - 1e-9);
+            expect(cy, `${x},${z} az${az} b${b}`).toBeGreaterThanOrEqual(heightAt(cx, cz) + CAMERA_CLEARANCE_M - 1e-9);
           }
         }
       }
     }
+  });
+
+  test('모든 칸 중심 x 8방위(blend 0): 붐이 1.5m 이상이거나 캐릭터를 숨긴다', () => {
+    for (let r = 0; r < 48; r++) {
+      for (let c = 0; c < 48; c++) {
+        const w = { x: -HALF_M + c + 0.5, z: -HALF_M + r + 0.5 };
+        for (let az = 0; az < 360; az += 45) {
+          const p = cameraPose(w, view(az), 0);
+          expect(typeof p.boomM).toBe('number');
+          expect(p.boomM! >= 1.5 || characterHidden(p, 0, 0.8), `${w.x},${w.z} az${az}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  test('네 가장자리에서 안쪽을 보면 붐은 7m 전체', () => {
+    const e = HALF_M - 0.3;
+    const cases: [number, number, number][] = [
+      [0, e, 0], // 남쪽 가장자리에서 북을 본다
+      [0, -e, 180],
+      [e, 0, 270], // 동쪽 가장자리에서 서를 본다
+      [-e, 0, 90],
+    ];
+    for (const [x, z, az] of cases) {
+      const p = cameraPose({ x, z }, view(az), 0);
+      expect(p.boomM, `${x},${z}`).toBeCloseTo(BOOM_BACK_M, 9);
+    }
+  });
+
+  test('0.05m 걸을 때 카메라는 0.2m 넘게 튀지 않는다(지형을 가로지르는 직선 걷기)', () => {
+    let maxJump = 0;
+    let where = '';
+    for (const az of [0, 45, 90, 135, 180, 225, 270, 315]) {
+      const a = (az * Math.PI) / 180;
+      const dx = Math.sin(a);
+      const dz = -Math.cos(a);
+      const v = view(az);
+      for (let off = -23; off <= 23; off += 1.7) {
+        // 걷는 방향에 수직으로 비킨 선 위에서 지형을 가로지른다.
+        const sx = -dz * off - dx * 23.7;
+        const sz = dx * off - dz * 23.7;
+        let prev: [number, number, number] | null = null;
+        let prevLevel = -2;
+        for (let t = 0; t <= 47.4; t += 0.05) {
+          const w = { x: sx + dx * t, z: sz + dz * t };
+          if (Math.abs(w.x) > 23.7 || Math.abs(w.z) > 23.7) {
+            prev = null;
+            continue;
+          }
+          const pos = cameraPose(w, v, 0).position;
+          const level = levelAt(w.x, w.z);
+          // 발이 단을 오르내리면 눈높이가 0.5m 뛴다(캐릭터도 그렇다). 그 한 걸음은 붐과 무관하니 건너뛴다.
+          if (prev && level === prevLevel) {
+            const j = Math.hypot(pos[0] - prev[0], pos[1] - prev[1], pos[2] - prev[2]);
+            if (j > maxJump) {
+              maxJump = j;
+              where = `az${az} off${off} t${t.toFixed(2)}`;
+            }
+          }
+          prev = pos;
+          prevLevel = level;
+        }
+      }
+    }
+    expect(maxJump, where).toBeLessThan(0.2);
   });
 
   test('사이: 카메라와 눈 사이 거리는 줄어들기만 한다', () => {

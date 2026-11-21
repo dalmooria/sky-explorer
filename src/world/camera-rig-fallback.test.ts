@@ -1,10 +1,10 @@
 import { expect, test, vi } from 'vitest';
 
-// 눈 자리만 지형인 모의 지형: 붐을 아무리 줄여도 지형 밖이라 마지막 보루(눈 자리)로 돌아와야 한다.
+// 눈 자리 말고는 어디나 아주 높은 모의 지형: 붐을 아무리 줄여도 막혀 눈 자리까지 줄어야 한다.
 vi.mock('./terrain', () => ({
   HALF_M: 24,
-  levelAt: (x: number, z: number) => (Math.abs(x) < 0.05 && Math.abs(z) < 0.05 ? 0 : -1),
-  heightAt: () => 0,
+  levelAt: () => 0,
+  heightAt: (x: number, z: number) => (x === 0 && z === 0 ? 0 : 100),
 }));
 
 import { cameraPose } from './camera-rig';
