@@ -1,0 +1,143 @@
+// 이중성 그리기. 관측창의 가운데는 주별이다. 짝별마다 그 짝별을 잰 기준(from)과의 단계(doubleDetail)를 본다:
+//   single    — 기준 별의 묶음에 합친다(등급은 빛의 양으로 더하고, 자리는 밝기 중심, 색은 더 밝은 별의 색).
+//   elongated — 겹친 두 점(화면에서 떨어져 보이면 밝기 중심을 지킨 채 겹치는 거리까지 당긴다).
+//   split     — 따로 그린다.
+// 기준이 다른 짝별이면 그 짝별의 묶음에 합친다(거문고자리 엡실론의 D 는 C 에 합쳐지고 A 에 합쳐지지 않는다).
+// 둘레의 별은 starsInView 의 별(데이터에 있는 별)만 그린다.
+import { starAtEpoch } from '../astro/stars';
+import { doubleDetail, isDrawable } from './detail';
+import { fieldOffsetDeg } from './eyepiece-geometry';
+import { componentOffsetsArcsec, starsInView } from './field-stars';
+import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
+import { fillDot, starColor, starRadiusPx } from './star-dot';
+
+const PRIMARY = 'primary';
+/** 겹친 두 점: 가운데 사이의 거리를 두 반지름의 합의 이 비율 이하로 둔다(가정). */
+const OVERLAP_FRACTION = 0.8;
+
+interface Member {
+  label: string;
+  /** 주별에서 본 자리(동쪽, 북쪽, ″) */
+  east: number;
+  north: number;
+  mag: number;
+  ci: number | null;
+}
+interface Group {
+  root: string;
+  east: number;
+  north: number;
+  mag: number;
+  ci: number | null;
+  inField: boolean;
+}
+
+export const outOfFieldNote = (label: string) => `짝별 ${label}는 시야 밖에 있어.`;
+
+const flux = (mag: number) => Math.pow(10, -0.4 * mag);
+
+export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
+  const t = input.target;
+  const notes: Note[] = [];
+  const addNote = (n: Note) => {
+    if (!notes.some((m) => m.text === n.text)) notes.push(n);
+  };
+  if (!t.star || !t.double) return { notes };
+  const detail = doubleDetail(t, frame.optics, frame.shownFieldDeg);
+  for (const s of detail.steps) addNote({ text: s.textKo, basis: s.basis });
+
+  const centre = starAtEpoch(t.star, input.when);
+  const comps = t.double.components;
+  const offsets = componentOffsetsArcsec(t);
+  const members: Member[] = [
+    { label: PRIMARY, east: 0, north: 0, mag: t.double.primaryMag, ci: t.double.primaryCi },
+    ...comps.map((c, i) => ({ label: c.label, east: offsets[i].east, north: offsets[i].north, mag: c.mag, ci: c.ci })),
+  ];
+  const tierOf = new Map(detail.components.map((c) => [c.label, c]));
+
+  // 묶음: single 인 짝별은 기준(from) 별의 묶음으로 간다
+  const parent = new Map<string, string>(members.map((m) => [m.label, m.label]));
+  const find = (l: string): string => {
+    let x = l;
+    for (let guard = 0; parent.get(x) !== x && guard <= members.length; guard++) x = parent.get(x)!;
+    return x;
+  };
+  for (const c of comps) {
+    if (tierOf.get(c.label)?.tier !== 'single') continue;
+    const a = find(c.label);
+    const b = find(c.from);
+    if (a !== b) parent.set(a, b);
+  }
+  const groups = new Map<string, Group>();
+  for (const m of members) {
+    const root = find(m.label);
+    const inField = m.label === PRIMARY ? true : tierOf.get(m.label)?.inField ?? false;
+    const g = groups.get(root);
+    if (!g) {
+      groups.set(root, { root, east: m.east, north: m.north, mag: m.mag, ci: m.ci, inField });
+      continue;
+    }
+    const fa = flux(g.mag);
+    const fb = flux(m.mag);
+    g.east = (g.east * fa + m.east * fb) / (fa + fb);
+    g.north = (g.north * fa + m.north * fb) / (fa + fb);
+    if (m.mag < g.mag) g.ci = m.ci;
+    g.mag = -2.5 * Math.log10(fa + fb);
+    g.inField = g.inField || inField;
+  }
+
+  // 화면 자리(px)와 반지름
+  const placed = new Map<string, { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean }>();
+  for (const g of groups.values()) {
+    const sepDeg = Math.hypot(g.east, g.north) / 3600;
+    const paDeg = (Math.atan2(g.east, g.north) * 180) / Math.PI;
+    const v = fieldOffsetDeg(sepDeg, paDeg, frame.zenithAngleDeg, frame.optics.orientation);
+    placed.set(g.root, {
+      x: frame.cx + frame.px(v.x),
+      y: frame.cy + frame.px(v.y),
+      r: starRadiusPx(g.mag, frame.limitingMag, frame.radiusPx),
+      mag: g.mag,
+      ci: g.ci,
+      inField: g.inField,
+    });
+  }
+  // 겹친 두 점: 떨어져 보이면 밝기 중심을 지킨 채 당긴다
+  for (const c of comps) {
+    if (tierOf.get(c.label)?.tier !== 'elongated') continue;
+    const a = placed.get(find(c.label));
+    const b = placed.get(find(c.from));
+    if (!a || !b || a === b) continue;
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    const d = Math.hypot(dx, dy);
+    const max = OVERLAP_FRACTION * (a.r + b.r);
+    if (d <= max || d === 0) continue;
+    const fa = flux(a.mag);
+    const fb = flux(b.mag);
+    const mx = (a.x * fa + b.x * fb) / (fa + fb);
+    const my = (a.y * fa + b.y * fb) / (fa + fb);
+    const k = max / d;
+    a.x = mx + (a.x - mx) * k;
+    a.y = my + (a.y - my) * k;
+    b.x = mx + (b.x - mx) * k;
+    b.y = my + (b.y - my) * k;
+  }
+  for (const c of detail.components) {
+    if (c.tier === 'split' && c.inField && !isDrawable(comps.find((x) => x.label === c.label)!.sepArcsec, frame) && frame.zoom < 16) {
+      addNote({ text: ZOOM_HINT });
+    }
+  }
+  // 시야 밖의 짝별은 그리지 않는다(그 짝별이 홀로 묶음일 때)
+  for (const c of comps) {
+    const g = placed.get(find(c.label));
+    if (g && !g.inField) addNote({ text: outOfFieldNote(c.label) });
+  }
+
+  // 둘레의 별, 그다음 이중성(어두운 것부터)
+  for (const s of starsInView(input, centre, frame)) {
+    fillDot(ctx, frame.cx + frame.px(s.x), frame.cy + frame.px(s.y), starRadiusPx(s.mag, frame.limitingMag, frame.radiusPx), starColor(s.ci));
+  }
+  const order = [...placed.values()].filter((g) => g.inField && g.mag <= frame.limitingMag).sort((a, b) => b.mag - a.mag);
+  for (const g of order) fillDot(ctx, g.x, g.y, g.r, starColor(g.ci));
+  return { notes };
+}

@@ -5,6 +5,10 @@ import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
 import type { OpticsResult, Basis } from '../optics/optics';
 import type { Target, TargetKind } from '../targets/targets';
+import { drawCluster } from './draw-cluster';
+import { drawDouble } from './draw-double';
+import { drawMoon } from './draw-moon';
+import { drawPlanet } from './draw-saturn';
 
 /** R5: 확대 단계. 장비와 상관없이 같다. */
 export const ZOOM_STEPS = [1, 4, 16] as const;
@@ -111,7 +115,8 @@ function skyColour(brightness: number): string {
 }
 
 /** 확대 단계마다 다른 테두리: 1 은 실선, 4 와 16 은 간격이 다른 점선(화면만 보고도 단계를 안다). */
-const BORDER_WIDTH_PX = 2;
+/** 테두리의 굵기(px). 관측창보다 큰 대상(달)은 테두리를 덮지 않게 이만큼 안쪽까지만 그린다. */
+export const BORDER_WIDTH_PX = 2;
 const BORDER_DASH: Record<Zoom, number[]> = { 1: [], 4: [10, 6], 16: [2, 6] };
 
 /**
@@ -140,7 +145,12 @@ export function drawFrameBackground(ctx: CanvasRenderingContext2D, frame: Observ
 }
 
 /** 작업 12, 14~16 이 종류마다 채운다. 해는 TargetKind 에 없으므로 그릴 길이 없다. */
-export const DRAWERS: Partial<Record<TargetKind, DrawTarget>> = {};
+export const DRAWERS: Partial<Record<TargetKind, DrawTarget>> = {
+  moon: drawMoon,
+  planet: drawPlanet,
+  double: drawDouble,
+  openCluster: drawCluster,
+};
 
 /** 이 크기에서 화면이 눈보다 거칠어 보여 줄 수 없는 세부가 있을 때의 안내. */
 export const ZOOM_HINT = '화면이 눈보다 거칠어서 이 크기에서는 안 보여. 가까이 보기를 눌러 봐.';
