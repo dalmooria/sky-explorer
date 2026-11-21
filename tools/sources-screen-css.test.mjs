@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const css = fs.readFileSync(new URL('../src/ui/sources-screen.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const block = (selector) => {
-  const m = new RegExp(`(?:^|\\})\\s*${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css);
-  return m ? m[1] : '';
-};
+// 선택자 목록에 이 선택자가 든 모든 규칙의 본문을 이어 붙인다.
+const block = (selector) =>
+  [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => m[1].split(',').some((x) => x.trim() === selector))
+    .map((m) => m[2])
+    .join(';');
 
 describe('sources-screen.css', () => {
   it('.ss-url can be selected and wraps anywhere', () => {
@@ -15,6 +17,12 @@ describe('sources-screen.css', () => {
     expect(b).toMatch(/(^|[\s;])user-select:\s*text/);
     expect(b).toMatch(/-webkit-user-select:\s*text/);
     expect(b).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+  it('the licence and author texts can be selected too', () => {
+    for (const sel of ['.ss-author', '.ss-licence']) {
+      expect(block(sel), sel).toMatch(/(^|[\s;])user-select:\s*text/);
+      expect(block(sel), sel).toMatch(/-webkit-user-select:\s*text/);
+    }
   });
   it('the screen content never scrolls sideways', () => {
     expect(block('.ss-scroll')).toMatch(/overflow-x:\s*hidden/);

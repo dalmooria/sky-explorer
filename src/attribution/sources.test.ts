@@ -8,6 +8,10 @@ const rows = attribution
   .filter((l) => l.startsWith('|') && !l.startsWith('| 자료 ') && !l.startsWith('| ---'))
   .map((line) => ({ line, id: /^\| <!-- id: ([a-z0-9-]+) -->/.exec(line)?.[1] ?? null }));
 const rowOf = (id: string) => rows.find((r) => r.id === id)?.line;
+/** 칸의 글을 화면에 쓰는 글로: 줄 바깥의 ` 만 걷어 낸다(이 표에는 굵게나 링크가 없다). 이 시험에서만 쓴다. */
+const cellText = (cell: string) => cell.replace(/`/g, '');
+/** 표의 칸: 0 자료, 1 저작자, 2 사용 조건, 3 원본 위치, 4 수정 내용, 5 확인일. */
+const cellsOf = (id: string) => rowOf(id)!.replace(/^\| /, '').replace(/ \|$/, '').split(' | ');
 
 describe('ATTRIBUTION.md ↔ SOURCES', () => {
   test('every table row starts with an id comment, and ids are unique', () => {
@@ -31,13 +35,14 @@ describe('ATTRIBUTION.md ↔ SOURCES', () => {
     expect(SOURCES.some((s) => s.id === 'observing-reference')).toBe(true);
   });
 
-  test.each(SOURCES.map((s) => [s.id, s] as const))('%s: author, licence, every url and the checked date are verbatim in its row', (id, s) => {
+  test.each(SOURCES.map((s) => [s.id, s] as const))('%s: author and licence equal the whole cell of its row; every url and the checked date are verbatim in it', (id, s) => {
     const line = rowOf(id)!;
     expect(line).toBeDefined();
     expect(s.author).not.toBe('');
     expect(s.licence).not.toBe('');
-    expect(line).toContain(s.author);
-    expect(line).toContain(s.licence);
+    expect(cellsOf(id)).toHaveLength(6);
+    expect(s.author).toBe(cellText(cellsOf(id)[1]));
+    expect(s.licence).toBe(cellText(cellsOf(id)[2]));
     expect(s.urls.length).toBeGreaterThan(0);
     for (const u of s.urls) expect(line).toContain(u);
     expect(line).toContain(s.checked);

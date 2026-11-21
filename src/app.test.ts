@@ -1229,6 +1229,41 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(document.activeElement).toBe(menuBtn());
   });
 
+  test('alignment data with 9 excluded illustrations: the opened sources screen shows the sentence; closing and reopening keeps it', () => {
+    app.destroy();
+    document.body.replaceChildren();
+    canvas = document.createElement('div');
+    canvas.id = 'sky';
+    Object.defineProperty(canvas, 'clientWidth', { value: 800 });
+    Object.defineProperty(canvas, 'clientHeight', { value: 400 });
+    document.body.append(canvas);
+    start({}, { art: { items: [], excludedCount: 9 } });
+    openMenu();
+    click(inMenu('자료 출처'));
+    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(q('.ss-excluded').hidden).toBe(false);
+    app.sourcesScreen.close();
+    app.sourcesScreen.open();
+    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+  });
+
+  test('the sources screen updates when the alignment data arrives while it is open, after reopening', () => {
+    app.destroy();
+    document.body.replaceChildren();
+    canvas = document.createElement('div');
+    canvas.id = 'sky';
+    Object.defineProperty(canvas, 'clientWidth', { value: 800 });
+    Object.defineProperty(canvas, 'clientHeight', { value: 400 });
+    document.body.append(canvas);
+    start({}, { art: 'loading' });
+    app.sourcesScreen.open();
+    expect(q('.sources-screen').textContent).not.toContain('어린이에게 맞지 않아');
+    app.setArtData({ items: [], excludedCount: 9 });
+    app.sourcesScreen.close();
+    app.sourcesScreen.open();
+    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+  });
+
   test('the sources screen shows the excluded-illustration sentence only when the count is above 0', () => {
     openMenu();
     click(inMenu('자료 출처'));

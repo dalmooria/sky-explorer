@@ -42,6 +42,8 @@
 .ss-item { min-width: 0; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.12); overflow-wrap: anywhere; }
 .ss-name { margin: 0 0 2px; font-size: 16px; }
 .ss-author, .ss-licence, .ss-changes, .ss-checked, .ss-note, .ss-excluded { margin: 0 0 4px; font-size: 14px; }
+/* 저작자와 조건에도 주소가 들어 있을 수 있어 고를 수 있게 한다 */
+.ss-author, .ss-licence { -webkit-user-select: text; user-select: text; }
 .ss-more { margin-top: 4px; }
 .ss-more[aria-expanded="true"] { border-color: #ffd479; box-shadow: inset 0 0 0 1px #ffd479; }
 .ss-details { margin-top: 6px; padding-left: 8px; border-left: 2px solid rgba(255, 255, 255, 0.25); }

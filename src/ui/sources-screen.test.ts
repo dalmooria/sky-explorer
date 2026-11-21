@@ -43,6 +43,15 @@ describe('sources screen', () => {
     expect(overlays.anyScreenOpen()).toBe(true);
   });
 
+  test('like the journal screen it asks the bottom panel to compact while open', () => {
+    make(9);
+    expect(overlays.needsCompactBottom()).toBe(false);
+    screen.open();
+    expect(overlays.needsCompactBottom()).toBe(true);
+    screen.close();
+    expect(overlays.needsCompactBottom()).toBe(false);
+  });
+
   test('the header with "닫기" is outside the scroll area', () => {
     make(9);
     screen.open();

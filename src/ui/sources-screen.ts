@@ -94,7 +94,7 @@ export function createSourcesScreen(deps: SourcesScreenDeps): SourcesScreen {
 
   let isOpen = false;
   let destroyed = false;
-  const overlay = deps.overlays.register('sources-screen', 'screen', (reason) => close(reason));
+  const overlay = deps.overlays.register('sources-screen', 'screen', (reason) => close(reason), { compactBottom: true }); // 도감처럼 아래 판의 날짜 줄을 접어 내용 칸을 넓힌다
   closeBtn.addEventListener('click', () => close('user'));
 
   function open(): void {

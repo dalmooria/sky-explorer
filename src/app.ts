@@ -105,8 +105,6 @@ export interface AppDeps {
    * 두 경우 모두 그림은 꺼 두고, 메뉴의 "별자리 그림"을 켜려 하면 알린다. 도착하면 App.setArtData 로 알린다. 생략하면(시험) 막지 않는다.
    */
   art?: ArtData | null | 'loading';
-  /** 어린이에게 맞지 않아 넣지 않은 그림의 수(정렬 자료의 excludedCount. 못 불러왔으면 0). 출처 화면이 쓴다. 생략하면 `art` 에서 읽는다. */
-  excludedArtCount?: number;
 }
 
 export interface App {
@@ -585,7 +583,7 @@ export function createApp(deps: AppDeps): App {
   const sourcesScreen = createSourcesScreen({
     container,
     overlays: ov,
-    excludedArtCount: () => deps.excludedArtCount ?? artExcludedCount() ?? 0,
+    excludedArtCount: () => artExcludedCount() ?? 0,
     returnFocus: () => hud.menuButton.focus(),
   });
   disposers.push(() => sourcesScreen.destroy());
