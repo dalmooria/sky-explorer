@@ -352,8 +352,12 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
         deps.setActive(true);
       } else {
         barStep = null;
+        // 막대 안의 단추에 초점이 있는 채로 막대가 사라진다(비교가 시작됨, 미션이 다른 길로 끝남): 보이는 곳으로 옮긴다.
+        // 패널이 열리면 패널이 초점을 가져가므로 옮기지 않는다.
+        const focusInBar = bar.parentElement === deps.slot && bar.contains(document.activeElement);
         deps.setActive(false);
         if (bar.parentElement === deps.slot) deps.slot.replaceChildren();
+        if (focusInBar && !opened) deps.returnFocus?.();
       }
       if (opened && phase === 'doing') render();
     } finally {
@@ -619,8 +623,10 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     phase = 'idle';
     mission = null;
     choice = null;
+    const focusInPanel = opened && root.contains(document.activeElement);
     if (opened) closeQuietly();
     route();
+    if (focusInPanel) deps.returnFocus?.(); // 열려 있던 패널이 닫혔다: 초점이 <body> 로 떨어지지 않게
     deps.toast.show(MISSION_TEXT.doneByImport);
   }
   const offs = [

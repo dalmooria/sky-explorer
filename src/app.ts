@@ -522,6 +522,7 @@ export function createApp(deps: AppDeps): App {
     toast,
     requestFrame: deps.requestFrame,
     cancelFrame: deps.cancelFrame,
+    returnFocus: () => hud.menuButton.focus(), // "건너뛰기"처럼 막대 안의 단추로 끝나면 초점을 메뉴 단추로
   });
   disposers.push(() => firstGuide?.destroy());
   const journal = deps.journal ?? createJournalStore({ storage: deps.storage === null ? null : undefined });

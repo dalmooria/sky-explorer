@@ -3377,6 +3377,16 @@ describe('createApp: 첫 안내 (task 19)', () => {
     expect(q('.explore-hint').hidden).toBe(true);
   });
 
+  test('"건너뛰기" pressed with keyboard focus on it: focus lands on the visible 메뉴 button, not <body> (fix wave C, 16)', () => {
+    startGuide();
+    const skip = guideBtn('건너뛰기');
+    skip.focus();
+    expect(document.activeElement).toBe(skip);
+    click(skip);
+    expect(guideShown()).toBe(false);
+    expect(document.activeElement).toBe(byText('메뉴', q('.ctl-top-right')));
+  });
+
   test('a storage that throws: the guide still runs and ends for this session without errors', () => {
     const bad = {
       getItem: () => {

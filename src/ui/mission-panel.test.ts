@@ -935,6 +935,63 @@ describe('completion, result and explanation', () => {
   });
 });
 
+describe('focus when the mission bar goes away (fix wave C, 16)', () => {
+  const barButton = (text: string) => [...slot.querySelectorAll('button')].find((b) => b.textContent === text && !b.hidden)!;
+
+  test('focus on the bar\'s "하늘 비교 시작" when the comparison starts and the bar goes: returnFocus', () => {
+    begin('placeOrion');
+    returnFocus.mockClear();
+    barButton(MISSION_TEXT.startCompare).focus();
+    expect(slot.contains(document.activeElement)).toBe(true);
+    sc.begin(ORI, seoulState(), seoulState()); // 앱에서는 이 단추가 비교를 시작한다
+    expect(barActive).toBe(false);
+    expect(returnFocus).toHaveBeenCalledTimes(1);
+  });
+
+  test('focus on a bar button when the mission ends by an import: returnFocus; focus elsewhere: left alone', async () => {
+    begin('placeOrion');
+    returnFocus.mockClear();
+    barButton(MISSION_TEXT.openPanel).focus();
+    journal.addMany([DONE.placeOrion()]);
+    await flush();
+    expect(barActive).toBe(false);
+    expect(returnFocus).toHaveBeenCalledTimes(1);
+
+    make();
+    begin('halfYearOrion'); // placeOrion 은 끝났다
+    returnFocus.mockClear();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    sc.begin(ORI, seoulState(), seoulState());
+    expect(barActive).toBe(false);
+    expect(returnFocus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  test('"미션 열기" from the bar: the panel takes focus (its title), returnFocus is not called', () => {
+    begin('placeOrion');
+    returnFocus.mockClear();
+    const b = barButton(MISSION_TEXT.openPanel);
+    b.focus();
+    click(b);
+    expect(panel.isOpen()).toBe(true);
+    expect(returnFocus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(root().querySelector('.mp-title'));
+  });
+
+  test('an open doing panel closed by an import with focus inside: returnFocus', async () => {
+    begin('placeOrion');
+    panel.open();
+    returnFocus.mockClear();
+    btn(MISSION_TEXT.close).focus();
+    journal.addMany([DONE.placeOrion()]);
+    await flush();
+    expect(panel.isOpen()).toBe(false);
+    expect(returnFocus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('equipment missions follow the current equipment (rulings)', () => {
   const T = (id: MissionId) => mission(id).title;
   const at = new Date('2026-01-15T10:00:00Z');
