@@ -92,6 +92,23 @@ describe('map screen', () => {
     expect(screen.isOpen()).toBe(true);
   });
 
+  test('the card and candidates sit in a non-scrolling area apart from the scrolling city list', () => {
+    screen.open();
+    const pickArea = document.querySelector('.map-pick')!;
+    const list = document.querySelector('.map-list')!;
+    expect(pickArea.contains(card())).toBe(true);
+    expect(pickArea.contains(document.querySelector('.map-candidates'))).toBe(true);
+    expect(list.contains(card())).toBe(false);
+    expect(pickArea.contains(list)).toBe(false);
+    click(inList('시드니'));
+    expect(pickArea.contains(card())).toBe(true);
+    expect(pickArea.contains(byText('여기로 이동'))).toBe(true);
+    expect(list.contains(byText('여기로 이동'))).toBe(false);
+    const seoul = spot(place('seoul'));
+    tap(seoul.x + 5, seoul.y);
+    for (const b of document.querySelectorAll('.map-candidates button')) expect(list.contains(b)).toBe(false);
+  });
+
   test('canvas has its label and the screen never fades', () => {
     expect(canvas().getAttribute('aria-label')).toBe('세계 지도. 아래 목록에서도 도시를 고를 수 있어.');
     expect(root().classList.contains('idle-fade')).toBe(false);

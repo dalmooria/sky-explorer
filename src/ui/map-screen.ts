@@ -42,6 +42,10 @@ const COVERED_SELECTOR = '.ctl-top-right, .explore-hint';
 
 const LIGHT_LABEL = { day: '낮', twilight: '해 질 녘이나 새벽', night: '밤' } as const;
 
+function timeText(l: { month: number; day: number; hour: number; minute: number }): string {
+  return `${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
+}
+
 function latText(latDeg: number): string {
   return `${latDeg >= 0 ? '북위' : '남위'} ${Math.abs(latDeg).toFixed(1)}°`;
 }
@@ -83,7 +87,10 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
   const listEl = div('map-list');
   listEl.setAttribute('role', 'group');
   listEl.setAttribute('aria-label', '도시 목록');
-  side.append(cardEl, candidatesEl, listEl);
+  // 카드와 후보는 스크롤하지 않는 자리(.map-pick)에, 30곳 목록만 따로 스크롤한다: 고른 도시의 카드와 단추가 늘 보인다.
+  const pick = div('map-pick');
+  pick.append(cardEl, candidatesEl);
+  side.append(pick, listEl);
   body.append(wrap, side);
   root.append(head, body);
   container.append(root);
@@ -150,21 +157,26 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     const c = store.get();
     const l = instantToLocal(selected.timeZone, c.instant);
     const alt = sunAltitudeFrom(subsolarPoint(c.instant), selected.latDeg, selected.lonDeg);
+    const info = div('map-card-info');
     const name = document.createElement('h3');
     name.className = 'map-card-name';
     name.textContent = selected.nameKo;
-    const time = document.createElement('p');
-    time.className = 'map-card-time';
-    time.textContent = `현지 시각 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
-    const light = document.createElement('p');
-    light.className = 'map-card-light';
-    light.textContent = LIGHT_LABEL[cellShade(alt)];
-    const lat = document.createElement('p');
-    lat.className = 'map-card-lat';
-    lat.textContent = latText(selected.latDeg);
+    const line = document.createElement('p');
+    line.className = 'map-card-line';
+    const part = (cls: string, text: string) => {
+      const el = document.createElement('span');
+      el.className = cls;
+      el.textContent = text;
+      return el;
+    };
+    const time = part('map-card-time', timeText(l));
+    const light = part('map-card-light', LIGHT_LABEL[cellShade(alt)]);
+    const lat = part('map-card-lat', latText(selected.latDeg));
+    line.append(time, ' · ', light, ' · ', lat);
+    info.append(name, line);
     timeEl = time;
     lightEl = light;
-    cardEl.append(name, time, light, lat);
+    cardEl.append(info);
     if (selected.id === c.place.id) {
       const here = document.createElement('p');
       here.className = 'map-here';
@@ -189,7 +201,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     const c = store.get();
     const l = instantToLocal(selected.timeZone, c.instant);
     const alt = sunAltitudeFrom(subsolarPoint(c.instant), selected.latDeg, selected.lonDeg);
-    const t = `현지 시각 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
+    const t = timeText(l);
     const lt = LIGHT_LABEL[cellShade(alt)];
     if (timeEl.textContent !== t) timeEl.textContent = t;
     if (lightEl.textContent !== lt) lightEl.textContent = lt;

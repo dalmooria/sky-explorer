@@ -31,36 +31,53 @@
 .map-canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; touch-action: manipulation; cursor: pointer; }
 
 .map-side {
-  flex: 0 0 260px;
+  flex: 0 0 280px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
   min-height: 0;
   -webkit-user-select: text;
   user-select: text;
 }
+/* 카드와 후보: 스크롤하지 않는다. 목록만 스크롤한다. */
+.map-pick { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .map-card {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 6px 8px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--ui-radius);
 }
 .map-card p, .map-card h3 { margin: 0; }
-.map-card-name { font-size: 18px; }
+.map-card-info { flex: 1 1 120px; min-width: 0; }
+.map-card-name { font-size: 16px; line-height: 1.25; }
+.map-card-line { font-size: 13px; line-height: 1.3; }
 .map-card-light { font-weight: 600; }
+.map-card-hint { font-size: 14px; }
+.map-go, .map-here { flex: 0 0 auto; }
 .map-here { color: #ffd479; font-weight: 600; }
-.map-candidates, .map-list { display: flex; flex-direction: column; gap: 6px; }
+.map-candidates { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
 .map-candidates:empty { display: none; }
-.map-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
 .map-candidates .ctl-btn { flex: 1 1 auto; }
+.map-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  align-content: start;
+  gap: 6px;
+}
 
-/* 좁은 화면: 지도 아래에 카드와 목록이 세로로 놓이고 그 부분만 스크롤된다. */
+/* 좁은 화면: 지도 아래에 카드와 목록이 세로로 놓이고, 카드는 그대로 두고 목록만 스크롤된다. */
 @media (max-width: 599px) {
-  .map-body { flex-direction: column; }
+  .map-screen { padding-top: calc(8px + env(safe-area-inset-top) + var(--top-panel-height, 0px)); padding-bottom: calc(8px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px)); gap: 4px; }
+  .map-body { flex-direction: column; gap: 6px; }
   .map-canvas-wrap { flex: 0 0 auto; width: 100%; aspect-ratio: 2 / 1; }
   .map-side { flex: 1 1 auto; }
 }
