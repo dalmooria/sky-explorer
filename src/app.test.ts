@@ -29,6 +29,8 @@ import { aimAtSubject } from './compare/subject';
 import type { ComparisonRecord, FoundRecord, JournalRecord, ObservationRecord, SavedState } from './journal/record';
 import { renderEyepiece } from './observe/render-eyepiece';
 import { SUN_WARNING } from './targets/descriptions.ko';
+import { describeDifference } from './compare/difference';
+import { MISSIONS, missionsDone, orderForMission } from './missions/missions';
 
 vi.mock('./sky/pick-sky', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sky/pick-sky')>();
@@ -2791,5 +2793,213 @@ describe('createApp: 다시 보기와 두 기록 나란히 (task 17)', () => {
       app.store.setInstant(new Date('2026-06-02T03:00:00Z'));
       expect(app.compareScreen.isOpen()).toBe(true);
     });
+  });
+});
+
+describe('createApp: 미션 (task 18)', () => {
+  let realSky: SkyData;
+  const SEOUL = placeById('seoul')!;
+  const T0 = new Date('2026-01-15T12:00:00Z'); // 서울 21:00
+  const S70 = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' } as const;
+  const known = () => ({ constellations: new Set(realSky.constellations.map((c) => c.iau)) as ReadonlySet<string> });
+
+  beforeEach(async () => {
+    realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+    fake = fakeScene();
+    storage = memoryStorage({ [EQUIPMENT_KEY]: JSON.stringify(S70) });
+    rafQueue = [];
+    app = createApp({
+      scene: fake.scene,
+      canvas: canvas as HTMLCanvasElement,
+      skyStars: STARS,
+      sky: realSky,
+      storage,
+      matchMedia: null,
+      now: () => NOW,
+      requestFrame: (cb) => rafQueue.push(cb),
+      cancelFrame: () => void (rafQueue = []),
+      observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
+      map: { createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D, mapArea: () => ({ width: 360, height: 180 }) },
+    });
+    app.store.setPlace(SEOUL);
+    app.store.setInstant(T0);
+  });
+
+  const panel = () => q('.mission-panel');
+  const inPanel = (text: string) => byText(text, panel());
+  const openMenu = () => click(byText('메뉴', q('.ctl-top-right')));
+  const openMissions = () => {
+    openMenu();
+    click(byText('미션', q('.menu-sheet')));
+  };
+  const barLine = () => q('.activity-mission .mb-line').textContent;
+  const barShown = () => !q('.activity-bar').hidden && !q('.activity-mission').hidden;
+  const name = () => panel().querySelector('.mp-name')!.textContent;
+  const stampOfMissions = () => [...document.querySelectorAll('.js-stamp')].find((li) => li.querySelector('.js-stamp-name')!.textContent === '미션 여섯 개')!.querySelector('.js-stamp-state')!.textContent;
+  const flushAll = () => new Promise((r) => setTimeout(r, 0));
+
+  test('the app never opens the panel by itself: start, walking, condition changes', () => {
+    expect(app.missionPanel).not.toBeNull();
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    key('keydown', 'KeyW');
+    fake.frame(16, 10);
+    key('keyup', 'KeyW');
+    app.store.setPlace(placeById('sydney')!);
+    app.store.setInstant(new Date('2026-07-01T00:00:00Z'));
+    app.store.setTarget('saturn');
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    expect(app.overlays.isOpen('mission-panel')).toBe(false);
+  });
+
+  test('place mission end to end: offer → predict → each "다음에 할 일" → save → found with the match line → explanation → stamp', () => {
+    openMissions();
+    expect(app.missionPanel!.isOpen()).toBe(true);
+    expect(app.menu.isOpen()).toBe(false);
+    expect(name()).toBe('지구 반대편의 오리온자리');
+    expect(panel().querySelector('.mp-line')!.textContent).toBe('두 곳에서 오리온자리를 견줘 보자.');
+    click(inPanel('시작'));
+    click(inPanel('옆으로 누워서'));
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    // 1) 막대
+    expect(barShown()).toBe(true);
+    expect(barLine()).toBe('지구 반대편의 오리온자리: 먼저 이 하늘을 기억하자.');
+    click(byText('하늘 비교 시작', q('.activity-mission')));
+    // 2) 비교 막대의 첫 줄(미션 막대는 비교 뒤에 숨는다)
+    expect(app.skyCompare!.snapshot()).toMatchObject({ aim: 'sameSubject', subject: { type: 'constellation', iau: 'Ori' } });
+    expect(q('.activity-mission').hidden).toBe(true);
+    expect(q('.sky-compare-bar .sc-hint').textContent).toBe('지구 반대편의 오리온자리: 지도에서 먼 도시를 골라 봐.');
+    // 지도에서 시드니로
+    click(q('.ctl-place'));
+    click(byText('시드니', q('.map-screen')));
+    click(byText('여기로 이동', q('.map-screen')));
+    expect(app.mapScreen.isOpen()).toBe(false);
+    expect(app.store.get().place.id).toBe('sydney');
+    expect(q('.sky-compare-bar .sc-hint').textContent).toBe("지구 반대편의 오리온자리: 이제 '도감에 기록'을 눌러 봐.");
+    click(byText('도감에 기록', q('.sky-compare-bar')));
+    // 3) 결과
+    const rec = app.journal.all().find((r) => r.kind === 'comparison')!;
+    expect(rec.kind).toBe('comparison');
+    if (rec.kind !== 'comparison') return;
+    const m = MISSIONS.find((x) => x.id === 'placeOrion')!;
+    const d = describeDifference(orderForMission(m, rec), realSky);
+    expect(app.missionPanel!.isOpen()).toBe(true);
+    expect(q('.sky-compare-bar .sc-hint').hidden).toBe(true);
+    const lines = [...panel().querySelectorAll('.mp-result li')].map((li) => li.textContent);
+    expect(lines).toEqual(d.lines.map((l) => `${l.text} ${{ calculated: '계산', cited: '출처 있음', derived: '근사', assumed: '가정' }[l.basis]}`));
+    expect(d.findings.tilt).toBeDefined();
+    const want = m.choices[1].findings.includes(d.findings.tilt!) ? '예상이 맞았어!' : '예상과 달랐네!';
+    expect(panel().querySelector('.mp-verdict')!.textContent).toBe(want);
+    expect(panel().querySelector('.mp-guess')!.textContent).toBe('네 예상: 옆으로 누워서');
+    click(inPanel('설명 보기'));
+    expect(panel().querySelector('.mp-tag')!.textContent).toBe('설명');
+    expect(panel().querySelector('.mp-explain-text')!.textContent).toBe(m.explain);
+    click(inPanel('끝'));
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(byText('메뉴', q('.ctl-top-right')));
+    expect(missionsDone(app.journal.all(), known())).toEqual(['placeOrion']);
+    expect(barShown()).toBe(false);
+    expect(app.skyCompare!.active()).toBe(true); // 비교는 그대로
+    expect(q('.sky-compare-bar .sc-hint').hidden).toBe(true);
+    // 도감의 스탬프
+    app.skyCompare!.stop();
+    openMenu();
+    click(byText('도감', q('.menu-sheet')));
+    expect(stampOfMissions()).toBe('1/6');
+  });
+
+  test('equipment mission end to end: eyepiece → 장비 비교 → save → found after the screens close → explanation → stamp', async () => {
+    app.store.setInstant(new Date('2026-01-15T10:00:00Z')); // 서울 19:00: 토성이 떠 있고 어둡다
+    openMissions();
+    for (let i = 0; i < 6 && name() !== '배율이 다른 두 장비로 본 토성'; i++) click(inPanel('다른 미션'));
+    expect(name()).toBe('배율이 다른 두 장비로 본 토성');
+    expect(panel().querySelector('.mp-line')!.textContent).toBe('두 장비로 토성을 견줘 보자.');
+    click(inPanel('시작'));
+    expect(panel().querySelector('.mp-line')!.textContent).toBe('배율이 높은 쪽에서는 토성이 어떻게 보일까?');
+    click(inPanel('더 크게'));
+    expect(barLine()).toBe('배율이 다른 두 장비로 본 토성: 먼저 토성을 관측하자.');
+    click(byText('관측하러 가기', q('.activity-mission')));
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(app.store.get().targetId).toBe('saturn');
+    expect(q('.observe-screen .os-hint').textContent).toBe("배율이 다른 두 장비로 본 토성: '장비 비교'를 눌러 다른 장비를 골라 봐.");
+    expect(q('.sky-compare-bar .sc-hint')).toBeNull();
+    for (const cb of rafQueue.splice(0)) cb(0);
+    click(byText('장비 비교', q('.observe-screen')));
+    const bag = q('.equipment-bag');
+    click([...bag.querySelectorAll<HTMLElement>('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === '203mm 반사 망원경')!);
+    click(byText('X-Cel LX 9mm · 133배', bag));
+    click(q('.equipment-bag .eb-confirm'));
+    expect(app.compareScreen.isOpen()).toBe(true);
+    click(byText('도감에 기록', q('.compare-screen')));
+    await flushAll();
+    expect(app.missionPanel!.isOpen()).toBe(false); // 화면이 열려 있다: 닫힌 뒤에
+    click(byText('닫기', q('.compare-screen')));
+    expect(app.observeScreen.isOpen()).toBe(true); // 사용자가 닫으면 접안경 화면으로 돌아간다
+    await flushAll();
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    expect(q('.observe-screen .os-hint').hidden).toBe(true);
+    click(byText('닫기', q('.observe-screen')));
+    await flushAll();
+    expect(app.missionPanel!.isOpen()).toBe(true);
+    const rec = app.journal.all().find((r) => r.kind === 'comparison')!;
+    if (rec.kind !== 'comparison') throw new Error('no comparison');
+    const m = MISSIONS.find((x) => x.id === 'saturnTwoScopes')!;
+    const d = describeDifference(orderForMission(m, rec), realSky);
+    expect(d.findings.size).toBe('biggerInB');
+    expect(panel().querySelector('.mp-verdict')!.textContent).toBe('예상이 맞았어!');
+    expect(panel().querySelector('.mp-guess')!.textContent).toBe('네 예상: 더 크게');
+    expect([...panel().querySelectorAll('.mp-result li')].map((li) => li.textContent)).toEqual(
+      d.lines.map((l) => `${l.text} ${{ calculated: '계산', cited: '출처 있음', derived: '근사', assumed: '가정' }[l.basis]}`));
+    click(inPanel('설명 보기'));
+    expect(panel().querySelector('.mp-explain-text')!.textContent).toBe(m.explain);
+    click(inPanel('끝'));
+    expect(missionsDone(app.journal.all(), known())).toEqual(['saturnTwoScopes']);
+    openMenu();
+    click(byText('도감', q('.menu-sheet')));
+    expect(stampOfMissions()).toBe('1/6');
+  });
+
+  test('a place comparison less than 50° apart: the shortfall toast, the mission stays in progress', () => {
+    openMissions();
+    click(inPanel('시작'));
+    click(inPanel('똑같이'));
+    click(byText('하늘 비교 시작', q('.activity-mission')));
+    app.store.setPlace(placeById('singapore')!); // 북반구: 적도 건너편이 아니다
+    click(byText('도감에 기록', q('.sky-compare-bar')));
+    expect(q('.toast-box').textContent).toBe('적도 건너편의 도시와 비교해 봐.');
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    expect(q('.sky-compare-bar .sc-hint').textContent).toBe('지구 반대편의 오리온자리: 지도에서 먼 도시를 골라 봐.');
+  });
+
+  test('the panel and the other sheets are one at a time; Escape closes it and keeps the mission', () => {
+    openMissions();
+    click(inPanel('시작'));
+    openMenu(); // 메뉴가 열리면 패널은 닫힌다
+    expect(app.menu.isOpen()).toBe(true);
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    click(byText('미션', q('.menu-sheet')));
+    expect(app.menu.isOpen()).toBe(false);
+    expect(panel().querySelector('.mp-line')!.textContent).toBe('적도 건너편에서는 오리온자리가 어떻게 놓여 보일까?');
+    escape();
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    expect(app.overlays.inputPaused()).toBe(false);
+  });
+
+  test('"그만두기" in doing nulls every hint and leaves the sky comparison running', () => {
+    openMissions();
+    click(inPanel('시작'));
+    click(inPanel('똑같이'));
+    click(byText('하늘 비교 시작', q('.activity-mission')));
+    expect(q('.sky-compare-bar .sc-hint').hidden).toBe(false);
+    openMissions();
+    click(inPanel('그만두기'));
+    expect(q('.sky-compare-bar .sc-hint').hidden).toBe(true);
+    expect(app.skyCompare!.active()).toBe(true);
+    app.skyCompare!.stop();
+    expect(barShown()).toBe(false);
   });
 });

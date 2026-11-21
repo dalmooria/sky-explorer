@@ -32,6 +32,7 @@ import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
 import { createExploreHud } from './ui/explore-hud';
 import { createInfoSheet } from './ui/info-sheet';
 import { createMenuSheet, type MenuSheet } from './ui/menu-sheet';
+import { createMissionPanel, type MissionPanel } from './ui/mission-panel';
 import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
 import { createJournalScreen, type JournalScreen } from './ui/journal-screen';
@@ -120,6 +121,8 @@ export interface App {
   compareScreen: CompareScreen;
   /** 하늘 비교(작업 16): 처음의 하늘과 지금의 하늘. 하늘 자료가 없으면 null. 다시 보기와 미션이 같은 것을 쓴다. */
   skyCompare: SkyCompare | null;
+  /** 미션 패널(작업 18): 메뉴의 "미션"이 연다. 하늘 자료가 없으면 null. */
+  missionPanel: MissionPanel | null;
   /** 다시 보기(작업 17): 기록의 조건과 시선을 넣고 알맞은 화면을 연다. 지금 자료에 없는 것이 있으면 아무것도 바꾸지 않고 알린다. 도감 화면의 "다시 보기"가 부른다. */
   replay(record: JournalRecord): void;
   /** 이전 기록과 나란히(작업 17): 같은 대상의 두 관측 기록을 비교 화면에 나란히. 조건은 바꾸지 않는다. */
@@ -327,6 +330,7 @@ export function createApp(deps: AppDeps): App {
   let menu: MenuSheet | null = null;
   let sheet: ReturnType<typeof createTargetSheet> | null = null;
   let info: ReturnType<typeof createInfoSheet> | null = null;
+  let missionPanel: MissionPanel | null = null;
   /** 메뉴와 대상 시트는 한 번에 하나만: 조율자는 sheet 끼리 서로 닫지 않으므로 여기서 맞춘다. */
   const toggleMenu = () => {
     if (!menu) return;
@@ -336,6 +340,7 @@ export function createApp(deps: AppDeps): App {
     }
     sheet?.hide();
     info?.hide();
+    missionPanel?.close();
     menu.open();
   };
 
@@ -618,7 +623,8 @@ export function createApp(deps: AppDeps): App {
     else if (skyCompare.active()) toast.show(SKY_COMPARE_BUSY_TEXT);
     else startSkyCompare('sameDirection', { type: 'sky' });
   };
-  const openMission = () => toast.show(NOT_READY_TEXT);
+  // 메뉴의 "미션": 미션 패널(하늘 자료가 없으면 만들지 않아 알림만).
+  const openMission = () => (missionPanel ? missionPanel.open() : toast.show(NOT_READY_TEXT));
   const menuSheet = createMenuSheet({
     container,
     overlays: ov,
@@ -698,6 +704,49 @@ export function createApp(deps: AppDeps): App {
   }
   // ---- 다시 보기와 두 기록 나란히(작업 17)
   const knownConstellations = { constellations: new Set((deps.sky?.constellations ?? []).map((c) => c.iau)) as ReadonlySet<string> };
+
+  // 미션(작업 18): 펼친 패널은 sheet, "다음에 할 일"은 활동 막대의 미션 자리 / 비교 막대 / 접안경 화면 가운데 한 곳.
+  if (skyData && skyCompare) {
+    const sc = skyCompare;
+    const mp = createMissionPanel({
+      container,
+      slot: activityBar.slot('mission'),
+      setActive: (on) => activityBar.setActive('mission', on),
+      overlays: ov,
+      journal,
+      store,
+      sky: skyData,
+      skyCompare: {
+        // "하늘 비교 시작": 다른 비교의 시작과 같은 길(열린 시트를 닫는다)
+        start: (aim, subject, frozen) => {
+          menu?.close();
+          sheet?.hide();
+          info?.hide();
+          sc.start(aim, subject, frozen);
+        },
+        active: () => sc.active(),
+        snapshot: () => sc.snapshot(),
+        subscribe: (l) => sc.subscribe(l),
+        setHint: (t) => sc.setHint(t),
+      },
+      observeScreen,
+      overlaysChanged: (l) => ov.subscribe(l),
+      observe: (targetId) => observe(targetId), // 대상 시트의 "관측"과 같은 길
+      onGoTo: (instant) => goTo(instant),
+      onOpenMap: () => map.open(),
+      known: knownConstellations,
+      toast,
+      returnFocus: () => hud.menuButton.focus(),
+      // 패널이 열리면(결과가 스스로 열릴 때도) 다른 시트를 닫는다
+      onOpen: () => {
+        menu?.close();
+        sheet?.hide();
+        info?.hide();
+      },
+    });
+    missionPanel = mp;
+    disposers.push(() => mp.destroy());
+  }
   /**
    * 다시 보기와 나란히 보기 앞에: 남은 알림을 감추고, 도감과 열린 시트를 닫고, 다른 화면(접안경, 비교, 지도, 대상 목록)을 'parent' 로 닫고
    * (돌아가기·초점 옮기기·"조건이 바뀌어 닫았어" 없이), 돌고 있던 하늘 비교를 멈춘다.
@@ -801,8 +850,9 @@ export function createApp(deps: AppDeps): App {
     add('sun', sun.horizontal);
     const ids = pickTargets(points, xPx, yPx);
     if (ids.length > 0) {
-      menu?.close(); // 메뉴와 대상 시트와 정보 시트는 한 번에 하나
+      menu?.close(); // 메뉴와 대상 시트와 정보 시트와 미션 패널은 한 번에 하나
       infoSheet?.hide();
+      missionPanel?.close();
       targetSheet.show(ids);
       return;
     }
@@ -819,6 +869,7 @@ export function createApp(deps: AppDeps): App {
       if (hits.length > 0) {
         menu?.close();
         targetSheet.hide();
+        missionPanel?.close();
         infoSheet.show(hits);
         return;
       }
@@ -851,6 +902,7 @@ export function createApp(deps: AppDeps): App {
     get skyCompare() {
       return skyCompare;
     },
+    missionPanel,
     replay: (record) => replay(record),
     compareRecords: (older, newer) => compareRecords(older, newer),
     destroy() {

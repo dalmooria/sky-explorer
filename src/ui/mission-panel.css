@@ -1,0 +1,55 @@
+/*
+ * 미션 패널(작업 18): 받침(활동 막대, 비교 막대, 아래 판) 바로 위에 뜨는 시트(알림과 같은 기준 --dock-height). 넘치면 .mp-scroll 안에서만 스크롤하고,
+ * 단추 줄(.mp-actions)은 스크롤 바깥이라 늘 보인다. 모든 단추는 ctl-btn(44px 이상).
+ */
+.ctl-panel.mission-panel {
+  z-index: 11; /* 받침(10) 위: 받침 전체(활동 막대·비교 막대 포함) 위에 뜨고, 좁아서 겹치면 패널이 위에 보인다 */
+  left: calc(8px + env(safe-area-inset-left));
+  right: calc(8px + env(safe-area-inset-right));
+  /*
+   * 받침 바로 위. 받침이 높아(하늘 비교 중의 좁은 화면) 그 위에 MP_MIN(280px) 이 남지 않으면 받침 위로 내려와 겹친다(z-index 11):
+   * 결과와 설명을 스크롤 없이 읽을 수 있는 높이가 화면 높이보다 먼저다.
+   */
+  bottom: max(calc(8px + env(safe-area-inset-bottom)), min(calc(8px + env(safe-area-inset-bottom) + var(--dock-height, 0px)), calc(100% - 8px - env(safe-area-inset-top) - 280px)));
+  margin: 0 auto;
+  max-width: 520px;
+  /* 위 판 아래에서 받침 위까지. 그보다 좁으면 280px(화면이 그보다 낮으면 화면 높이)까지 늘고, 넘치면 .mp-scroll 이 스크롤한다 */
+  max-height: min(calc(100% - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), max(280px, calc(100% - 24px - var(--dock-height, 0px) - var(--top-panel-height, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom))));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgb(8, 12, 24); /* 뒤의 이름표·비교 글이 비쳐 섞이지 않게 */
+  -webkit-user-select: text;
+  user-select: text;
+}
+.ctl-panel.mission-panel[hidden] { display: none; }
+.mp-title { flex: 0 0 auto; margin: 0; padding: 0 4px; font-size: 13px; font-weight: 600; color: #ffd479; }
+.mp-title:focus { outline: none; }
+.mp-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+.mp-scroll p { margin: 0; }
+.mp-name { font-size: 17px; font-weight: 700; }
+.mp-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.mp-choices .ctl-btn { flex: 1 1 auto; }
+.mp-result { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 2px; }
+.mp-verdict { font-weight: 700; color: #ffd479; }
+.mp-explain { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 6px 8px; border-left: 3px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.06); }
+/* 이름표: 계산 문장과 다른, 계획서가 정한 고정 설명이라는 표시 */
+.mp-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #0b1020; background: #c8d2e6; }
+.mp-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.mp-actions [hidden] { display: none; }
+.mp-primary { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; font-weight: 600; }
+
+/* 활동 막대의 미션 자리: 한 줄(두 줄까지 접힘) + 단추. 이 자리일 때만 막대가 글 두 줄보다 높아질 수 있다. */
+.ctl-panel.activity-bar:has(> .activity-mission:not([hidden])) {
+  max-height: min(9em, 34vh);
+  overflow-y: auto;
+}
+.activity-slot.activity-mission { max-height: none; overflow: visible; }
+.mission-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.mission-bar [hidden] { display: none !important; }
+.mb-line { flex: 1 1 200px; min-width: 0; margin: 0; font-weight: 600; color: #ffd479; overflow-wrap: anywhere; }
+.mb-buttons { flex: 0 0 auto; display: flex; gap: 6px; margin-left: auto; }
+.mb-action { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; font-weight: 600; }
+@media (max-height: 480px) {
+  .mb-buttons .ctl-btn { padding: 4px 8px; font-size: 14px; }
+}
