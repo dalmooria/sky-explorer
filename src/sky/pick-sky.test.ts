@@ -137,3 +137,40 @@ describe('pickSky: a line star is its own answer (ruling)', () => {
     expect(pickSky({ x: 80, y: -100 }, project, s)).toEqual([{ type: 'constellation', iau: 'Own' }]);
   });
 });
+
+describe('pickSky: a constellation whose whole line lies within 8px of its own named stars (ruling)', () => {
+  // 14px 한 선분, 두 끝이 모두 이름 있는 선의 별: 선의 모든 점이 어느 별에서 8px 안이다
+  const short = sky('Cmp', [[H(0, 10), H(1.4, 10)]]);
+  const both = [{ id: 1, h: H(0, 10), lineOf: 'Cmp' }, { id: 2, h: H(1.4, 10), lineOf: 'Cmp' }];
+
+  test('a tap anywhere on its line (or on its star) also offers the constellation, after the star', () => {
+    for (const x of [0, 3.5, 7, 10.5, 14]) {
+      const hits = pickSky({ x, y: -100 }, project, { namedStars: both, constellations: [short] });
+      expect(hits[0].type).toBe('star');
+      expect(hits).toContainEqual({ type: 'constellation', iau: 'Cmp' });
+    }
+  });
+
+  test('one end not a named star: points near that end are farther than 8px from every own named star, so the old rule stays', () => {
+    const one = [{ id: 1, h: H(0, 10), lineOf: 'Cmp' }];
+    const long = sky('Cmp', [[H(0, 10), H(2, 10)]]); // 20px: the far end is 20px from the star
+    expect(pickSky({ x: 0, y: -100 }, project, { namedStars: one, constellations: [long] })).toEqual([{ type: 'star', id: 1 }]);
+  });
+
+  test('a long line stays star-only at its star even if another of its segments is short', () => {
+    const mixed = sky('Cmp', [[H(0, 10), H(1.4, 10)], [H(1.4, 10), H(20, 10)]]);
+    expect(pickSky({ x: 0, y: -100 }, project, { namedStars: both, constellations: [mixed] })).toEqual([{ type: 'star', id: 1 }]);
+  });
+
+  test('only the on-screen part counts when the screen size is given', () => {
+    // 긴 선이지만 화면(0..30 × -200..0) 안의 부분은 두 별의 8px 안뿐이다
+    const mixed = sky('Cmp', [[H(0, 10), H(1.4, 10)], [H(1.4, 10), H(20, 10)]]);
+    const screenRight = { width: 18, height: 200 };
+    const shifted = (h: Horizontal) => {
+      const p = project(h);
+      return { x: p.x, y: p.y + 200 };
+    };
+    expect(pickSky({ x: 0, y: 100 }, shifted, { namedStars: both, constellations: [mixed] })).toEqual([{ type: 'star', id: 1 }]);
+    expect(pickSky({ x: 0, y: 100 }, shifted, { namedStars: both, constellations: [mixed] }, screenRight)).toContainEqual({ type: 'constellation', iau: 'Cmp' });
+  });
+});

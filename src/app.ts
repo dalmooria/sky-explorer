@@ -910,6 +910,8 @@ export function createApp(deps: AppDeps): App {
           namedStars: namedStars.map((st) => ({ id: st.id, h: starHorizontal(st, place, instant), lineOf: (st.hip === null ? null : constellationOfHip(st.hip, skyData.constellations)) ?? undefined })),
           constellations: allConstellationSkies(skyData, place, instant),
         },
+        // 장면이 그리는 크기(resize 와 같은 값). 아직 크기가 없으면 화면 안을 가리지 않는다.
+        canvas.clientWidth > 0 && canvas.clientHeight > 0 ? { width: canvas.clientWidth, height: canvas.clientHeight } : undefined,
       );
       if (hits.length > 0) {
         menu?.close();
