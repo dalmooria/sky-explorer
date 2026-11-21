@@ -1,0 +1,678 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Observability, ObservabilityInfo } from '../astro/observability';
+import type { Suggestion } from '../astro/suggest';
+import type { Star } from '../data/load';
+import { PLACES } from '../data/places';
+import { createFakeContext } from '../observe/fake-context';
+import { DRAWERS, type DrawInput, type DrawResult, type ObserveFrame } from '../observe/frame';
+import { NAKED_EYE, type Equipment } from '../optics/equipment';
+import { opticsOf } from '../optics/optics';
+import { createConditionStore, type ConditionStore } from '../state/conditions';
+import { SUN_WARNING } from '../targets/descriptions.ko';
+import { TARGETS, type TargetKind } from '../targets/targets';
+import { createOverlays, type Overlays } from './overlays';
+import { APPROX_LABEL, createObserveScreen, REAL_DATA_NOTE, type ObserveScreen } from './observe-screen';
+import { STATE_TEXT } from './target-sheet';
+
+/** 판정과 제안을 시험이 정할 수 있게 감싼다. 정하지 않으면 진짜 계산으로 넘긴다. */
+const mocks = vi.hoisted(() => ({
+  obs: null as null | ((id: string) => ObservabilityInfo),
+  suggest: null as null | ((id: string) => Suggestion | null),
+  clear: null as null | ((id: string) => Date | null),
+  suggestCalls: 0,
+  clearCalls: [] as number[],
+  tables: 0,
+}));
+vi.mock('../astro/observability', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../astro/observability')>();
+  return {
+    ...actual,
+    observability: (t: { id: string }, ...rest: [never, never]) => (mocks.obs ? mocks.obs(t.id) : actual.observability(t as never, ...rest)),
+  };
+});
+vi.mock('../astro/suggest', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../astro/suggest')>();
+  return {
+    ...actual,
+    createSkyTable: (...a: unknown[]) => {
+      mocks.tables++;
+      return (actual.createSkyTable as (...x: unknown[]) => unknown)(...a);
+    },
+    suggest: (t: { id: string }, ...rest: unknown[]) => {
+      mocks.suggestCalls++;
+      return mocks.suggest ? mocks.suggest(t.id) : (actual.suggest as (...a: unknown[]) => Suggestion | null)(t, ...rest);
+    },
+    suggestClearOfSun: (t: { id: string }, _p: unknown, _f: unknown, fieldDeg: number, ...rest: unknown[]) => {
+      mocks.clearCalls.push(fieldDeg);
+      return mocks.clear ? mocks.clear(t.id) : (actual.suggestClearOfSun as (...a: unknown[]) => Date | null)(t, _p, _f, fieldDeg, ...rest);
+    },
+  };
+});
+
+const info = (state: Observability, extra: Partial<ObservabilityInfo> = {}): ObservabilityInfo => ({
+  state, moonlit: false, altDeg: 40, azDeg: 180, sunAltDeg: -40, sunSeparationDeg: 120, ...extra,
+});
+
+const T0 = new Date('2026-11-20T12:00:00Z'); // 서울 21:00
+const SEOUL = PLACES.find((p) => p.id === 'seoul')!;
+const SYDNEY = PLACES.find((p) => p.id === 'sydney')!;
+const SCOPE_70: Equipment = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' };
+const SCOPE_130: Equipment = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-25mm' };
+const SCOPE_5SE: Equipment = { kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' };
+const BINO: Equipment = { kind: 'binocular', binocularId: 'cometron-7x50' };
+const STARS: Star[] = [{ id: 1, hip: 1, raHours: 1, decDeg: 1, mag: 5, ci: 0.5, pmRaMasYr: 0, pmDecMasYr: 0 }];
+
+let store: ConditionStore;
+let overlays: Overlays;
+let screen: ObserveScreen;
+let container: HTMLElement;
+let fake: ReturnType<typeof createFakeContext>;
+let rafQueue: Array<FrameRequestCallback | null>;
+let drawn: Array<{ frame: ObserveFrame; input: DrawInput; clip: boolean }>;
+let drawerResult: DrawResult;
+let onOpenList: ReturnType<typeof vi.fn<() => void>>;
+let onOpenMap: ReturnType<typeof vi.fn<() => void>>;
+let onGoTo: ReturnType<typeof vi.fn<(instant: Date) => void>>;
+let sceneActive: boolean[];
+let size: { width: number; height: number };
+
+const ALL_KINDS: TargetKind[] = ['moon', 'planet', 'double', 'openCluster', 'globular', 'nebula', 'galaxy'];
+const drawers = (): typeof DRAWERS =>
+  Object.fromEntries(
+    ALL_KINDS.map((k) => [
+      k,
+      (_ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput) => {
+        drawn.push({ frame, input, clip: fake.log.clipActive() });
+        return drawerResult;
+      },
+    ]),
+  );
+
+function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?: typeof DRAWERS } = {}): void {
+  mocks.obs = null; mocks.suggest = null; mocks.clear = null; mocks.suggestCalls = 0; mocks.clearCalls = []; mocks.tables = 0;
+  container = document.createElement('div');
+  document.body.append(container);
+  sceneActive = [];
+  overlays = createOverlays({ container, setSceneActive: (a) => sceneActive.push(a), setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+  store = createConditionStore({ place: SEOUL, instant: T0, equipment: opts.equipment ?? NAKED_EYE, targetId: opts.targetId === undefined ? 'saturn' : opts.targetId });
+  fake = createFakeContext();
+  rafQueue = [];
+  drawn = [];
+  drawerResult = { notes: [] };
+  size = { width: 300, height: 300 };
+  onOpenList = vi.fn<() => void>(); onOpenMap = vi.fn<() => void>(); onGoTo = vi.fn<(instant: Date) => void>();
+  screen = createObserveScreen({
+    container, store, overlays, skyStars: STARS,
+    onGoTo, onOpenMap, onOpenList,
+    canvasSize: () => size,
+    createContext: () => fake.ctx,
+    requestFrame: (cb) => rafQueue.push(cb),
+    cancelFrame: (id) => void (rafQueue[id - 1] = null),
+    drawers: opts.drawers ?? drawers(),
+  });
+}
+/** 예약된 프레임을 한 번 돌린다. */
+const runFrame = () => {
+  const q = rafQueue.splice(0);
+  for (const cb of q) cb?.(0);
+};
+const pendingFrames = () => rafQueue.filter((c) => c !== null).length;
+
+beforeEach(() => build());
+afterEach(() => {
+  screen.destroy();
+  overlays.destroy();
+  document.body.replaceChildren();
+});
+
+const root = () => container.querySelector<HTMLElement>('.observe-screen')!;
+const q = <T extends Element = HTMLElement>(sel: string) => root().querySelector<T>(sel)!;
+const btn = (text: string) => [...root().querySelectorAll('button')].find((b) => b.textContent === text)!;
+const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+const scrollText = () => q('.os-scroll').textContent ?? '';
+
+describe('열기', () => {
+  test('대상이 있으면 화면 요소가 모두 나온다', () => {
+    screen.open();
+    expect(screen.isOpen()).toBe(true);
+    expect(root().hidden).toBe(false);
+    expect(q('canvas.os-canvas')).toBeTruthy();
+    expect(q('.os-name').textContent).toBe('토성');
+    expect(q('.os-approx').textContent).toBe(APPROX_LABEL);
+    expect(q('.os-equip').textContent).toBe('맨눈');
+    expect(q('.os-easy').textContent).toBe('맨눈으로 본 하늘이야.');
+    for (const label of ['가까이 보기', '수치 보기', '다른 대상', '닫기']) expect(btn(label), label).toBeTruthy();
+    expect(btn('가까이 보기').classList.contains('ctl-btn')).toBe(true);
+    expect(overlays.isOpen('observe-screen')).toBe(true);
+    expect(overlays.needsCompactBottom()).toBe(true);
+    expect(sceneActive.at(-1)).toBe(false);
+  });
+  test('열자마자 한 번 그린다(프레임을 기다리지 않는다)', () => {
+    screen.open();
+    expect(drawn).toHaveLength(1);
+    expect(pendingFrames()).toBe(0);
+  });
+  test('대상이 없으면 열자마자 onOpenList 가 불리고 화면은 열리지 않는다', () => {
+    screen.destroy();
+    overlays.destroy();
+    document.body.replaceChildren();
+    build({ targetId: null });
+    screen.open();
+    expect(onOpenList).toHaveBeenCalledTimes(1);
+    expect(screen.isOpen()).toBe(false);
+    expect(overlays.isOpen('observe-screen')).toBe(false);
+    expect(root().hidden).toBe(true);
+  });
+  test('닫기 단추와 Escape 로 닫는다', () => {
+    screen.open();
+    click(btn('닫기'));
+    expect(screen.isOpen()).toBe(false);
+    expect(root().hidden).toBe(true);
+    expect(overlays.isOpen()).toBe(false);
+    screen.open();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(screen.isOpen()).toBe(false);
+  });
+  test('"다른 대상" 은 onOpenList 를 부른다', () => {
+    screen.open();
+    click(btn('다른 대상'));
+    expect(onOpenList).toHaveBeenCalledTimes(1);
+  });
+  test('다른 화면이 열리면 밀려나 닫힌다(그리기도 멈춘다)', () => {
+    screen.open();
+    const other = overlays.register('other', 'screen', () => {});
+    other.opened();
+    expect(screen.isOpen()).toBe(false);
+    drawn.length = 0;
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    expect(pendingFrames()).toBe(0);
+  });
+});
+
+describe('쉬운 설명', () => {
+  const easy = () => q('.os-easy').textContent;
+  test.each([
+    ['맨눈', NAKED_EYE, '맨눈으로 본 하늘이야.'],
+    ['쌍안경', BINO, '7배로 보고 있어. 보이는 하늘의 폭은 달 13개쯤이야.'],
+    ['70AZ 20mm', SCOPE_70, '45배로 보고 있어. 보이는 하늘의 폭은 달 2개쯤이야.'],
+  ])('%s', (_n, eq, want) => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ equipment: eq });
+    screen.open();
+    expect(easy()).toBe(want);
+  });
+  test('실제 시야가 0.5° 보다 좁으면 "달 하나보다 좁아", 0.75° 쯤이면 "달 하나쯤이야"', () => {
+    screen.open();
+    store.setEquipment({ kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'xcel-lx-9mm' }); // 9.5mm/1250mm ≈ 0.44°
+    runFrame();
+    expect(opticsOf({ kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'xcel-lx-9mm' }).trueFovDeg).toBeLessThan(0.5);
+    expect(easy()).toMatch(/^139배로 보고 있어\. 보이는 하늘의 폭은 달 하나보다 좁아\.$/);
+    store.setEquipment({ kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' }); // 50/50 = 1°
+    runFrame();
+    expect(easy()).toBe('50배로 보고 있어. 보이는 하늘의 폭은 달 2개쯤이야.');
+  });
+  test('폭이 달 1개로 반올림되면 "달 하나쯤이야"', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    // 70AZ 10mm: 90배, 50/90 = 0.556° → 1.1 → 1
+    build({ equipment: { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-10mm' } });
+    screen.open();
+    expect(q('.os-easy').textContent).toBe('90배로 보고 있어. 보이는 하늘의 폭은 달 하나쯤이야.');
+  });
+});
+
+describe('확대 (R5)', () => {
+  test('1 → 4 → 16 → 1, 글자와 단추 이름', () => {
+    screen.open();
+    expect(q('.os-zoom').hidden).toBe(true);
+    click(btn('가까이 보기'));
+    runFrame();
+    expect(q('.os-zoom').hidden).toBe(false);
+    expect(q('.os-zoom').textContent).toBe('확대 4배');
+    expect(q('.os-zoom-btn').textContent).toBe('더 가까이');
+    expect(drawn.at(-1)!.frame.zoom).toBe(4);
+    click(q('.os-zoom-btn'));
+    runFrame();
+    expect(q('.os-zoom').textContent).toBe('확대 16배');
+    expect(q('.os-zoom-btn').textContent).toBe('실제 크기로');
+    expect(drawn.at(-1)!.frame.zoom).toBe(16);
+    click(q('.os-zoom-btn'));
+    runFrame();
+    expect(q('.os-zoom').hidden).toBe(true);
+    expect(q('.os-zoom-btn').textContent).toBe('가까이 보기');
+    expect(drawn.at(-1)!.frame.zoom).toBe(1);
+  });
+  test('장비나 대상이 바뀌면 실제 크기로 돌아간다', () => {
+    mocks.obs = () => info('good');
+    screen.open();
+    click(q('.os-zoom-btn'));
+    runFrame();
+    store.setEquipment(SCOPE_70);
+    runFrame();
+    expect(drawn.at(-1)!.frame.zoom).toBe(1);
+    expect(q('.os-zoom-btn').textContent).toBe('가까이 보기');
+    click(q('.os-zoom-btn'));
+    click(q('.os-zoom-btn'));
+    runFrame();
+    expect(drawn.at(-1)!.frame.zoom).toBe(16);
+    store.setTarget('jupiter');
+    runFrame();
+    expect(drawn.at(-1)!.frame.zoom).toBe(1);
+  });
+  test('순간·장소만 바뀌면 확대는 그대로다', () => {
+    screen.open();
+    click(q('.os-zoom-btn'));
+    store.setInstant(new Date(T0.getTime() + 3600_000));
+    runFrame();
+    expect(drawn.at(-1)!.frame.zoom).toBe(4);
+  });
+});
+
+describe('수치', () => {
+  const rows = () => Object.fromEntries([...root().querySelectorAll('.os-row')].map((r) => [r.querySelector('.os-row-label')!.textContent!, { value: r.querySelector('.os-row-value')!.textContent!, basis: r.querySelector('.os-row-basis')!.textContent!, el: r }]));
+  const open = () => click(btn('수치 보기'));
+  const buildWith = (eq: Equipment, id = 'saturn') => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ equipment: eq, targetId: id });
+    screen.open();
+    open();
+  };
+
+  test('처음에는 접혀 있고, 단추로 펼치고 접는다', () => {
+    screen.open();
+    expect(q('.os-numbers').hidden).toBe(true);
+    expect(q('.os-numbers-btn').getAttribute('aria-expanded')).toBe('false');
+    open();
+    expect(q('.os-numbers').hidden).toBe(false);
+    expect(q('.os-numbers-btn').getAttribute('aria-expanded')).toBe('true');
+    click(q('.os-numbers-btn'));
+    expect(q('.os-numbers').hidden).toBe(true);
+  });
+  test('70AZ 20mm: 줄마다 값과 근거(계산 / 출처 있음 / 근사 / 가정)', () => {
+    buildWith(SCOPE_70);
+    const r = rows();
+    expect(r['배율']).toMatchObject({ value: '45배', basis: '계산' });
+    expect(r['실제 시야'].value).toMatch(/^1\.11° \(67′\)$/);
+    expect(r['실제 시야'].basis).toBe('가정'); // 동봉 접안렌즈의 겉보기 시야를 50°로 가정(R2)
+    expect(r['구경']).toMatchObject({ value: '70mm', basis: '출처 있음' });
+    expect(r['사출동공']).toMatchObject({ value: '1.6mm', basis: '계산' });
+    expect(r['집광력']).toMatchObject({ basis: '계산' });
+    expect(r['집광력'].value).toBe('눈의 100배');
+    expect(r['분해능']).toMatchObject({ value: '1.97″', basis: '계산' });
+    expect(r['가장 작은 세부']).toMatchObject({ basis: '근사' });
+    expect(r['한계 등급']).toMatchObject({ value: '11.7등급', basis: '근사' });
+    expect(r['지금 하늘에서의 한계 등급'].basis).toBe('가정');
+    expect(r['지금 하늘에서의 한계 등급'].value).toMatch(/^\d+\.\d등급$/);
+    expect(r['최대 유효 배율']).toMatchObject({ value: '140배', basis: '근사' });
+    expect(r['상의 방향']).toMatchObject({ value: '바로 선 상', basis: '근사' });
+    expect(r['대상의 겉보기 크기'].basis).toBe('계산');
+    expect(r['대상의 겉보기 크기'].value).toMatch(/″/);
+    expect(q('.os-numbers').textContent).toContain(REAL_DATA_NOTE);
+  });
+  test('X-Cel 9mm 의 실제 시야는 시야 조리개 식이라 "계산"', () => {
+    buildWith({ kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'xcel-lx-9mm' });
+    expect(rows()['실제 시야'].basis).toBe('계산');
+  });
+  test('쌍안경: 실제 시야는 출처 있음, 사출동공 옆에 R3 의 문장', () => {
+    buildWith(BINO);
+    const r = rows();
+    expect(r['실제 시야']).toMatchObject({ value: '6.60° (396′)', basis: '출처 있음' });
+    expect(r['사출동공'].value).toBe('7.1mm');
+    expect(r['사출동공'].el.textContent).toContain('눈동자보다 넓어서 일부는 눈에 들어오지 않아.');
+    expect(r['상의 방향'].value).toBe('바로 선 상');
+  });
+  test('눈동자보다 좁은 사출동공에는 그 문장이 없다', () => {
+    buildWith(SCOPE_70);
+    expect(rows()['사출동공'].el.textContent).not.toContain('눈동자보다 넓어서');
+  });
+  test('맨눈: 구경 "눈동자 7mm"(가정), 분해능과 한계 등급은 가정', () => {
+    buildWith(NAKED_EYE);
+    const r = rows();
+    expect(r['구경']).toMatchObject({ value: '눈동자 7mm', basis: '가정' });
+    expect(r['분해능']).toMatchObject({ basis: '가정' });
+    expect(r['한계 등급']).toMatchObject({ value: '6.5등급', basis: '가정' });
+    expect(r['실제 시야']).toMatchObject({ value: '60.00° (3600′)', basis: '가정' });
+    expect(r['배율']).toMatchObject({ value: '1배', basis: '계산' });
+  });
+  test('상의 방향 글자', () => {
+    buildWith(SCOPE_5SE);
+    expect(rows()['상의 방향'].value).toBe('좌우가 뒤집힌 상');
+    buildWith(SCOPE_130);
+    expect(rows()['상의 방향'].value).toBe('위아래와 좌우가 모두 뒤집힌 상');
+  });
+  test('대상의 겉보기 크기: 행성과 달은 각지름, 성단은 장축(출처 있음), 합성 값은 근사, 이중성은 가장 넓은 간격, 자료 없으면 안내', () => {
+    buildWith(NAKED_EYE, 'saturn');
+    expect(rows()['대상의 겉보기 크기']).toMatchObject({ basis: '계산' });
+    expect(rows()['대상의 겉보기 크기'].value).toMatch(/^\d+(\.\d)?″$/);
+    buildWith(NAKED_EYE, 'moon');
+    expect(rows()['대상의 겉보기 크기'].value).toMatch(/″/);
+    buildWith(NAKED_EYE, 'pleiades');
+    expect(rows()['대상의 겉보기 크기']).toMatchObject({ value: '150′', basis: '출처 있음' });
+    buildWith(NAKED_EYE, 'double-cluster');
+    expect(rows()['대상의 겉보기 크기']).toMatchObject({ value: '41.5′', basis: '근사' });
+    const dbl = TARGETS.find((t) => t.id === 'albireo')!;
+    const widest = Math.max(...dbl.double!.components.map((c) => c.sepArcsec));
+    buildWith(NAKED_EYE, 'albireo');
+    expect(rows()['대상의 겉보기 크기']).toMatchObject({ basis: '출처 있음' });
+    expect(rows()['대상의 겉보기 크기'].value).toContain(String(Math.round(widest * 10) / 10).replace(/\.0$/, ''));
+    expect(rows()['대상의 겉보기 크기'].value).toMatch(/″$/);
+  });
+  test('크기 자료가 없는 대상은 "이 대상은 크기 자료가 없어"', () => {
+    // 크기도 각지름도 이중성 간격도 없는 가짜 대상을 쓰는 대신, 모든 실제 대상이 어느 한 값을 갖는지 확인한다
+    for (const t of TARGETS) {
+      const has = t.body !== undefined || t.sizeArcmin !== null || (t.double?.components.length ?? 0) > 0;
+      if (!has) {
+        buildWith(NAKED_EYE, t.id);
+        expect(rows()['대상의 겉보기 크기'].value).toBe('이 대상은 크기 자료가 없어');
+      }
+    }
+    expect(TARGETS.length).toBeGreaterThan(0);
+  });
+});
+
+describe('상의 방향 안내', () => {
+  test.each([
+    [SCOPE_70, null],
+    [BINO, null],
+    [NAKED_EYE, null],
+    [SCOPE_5SE, '이 망원경은 좌우가 뒤집혀 보여.'],
+    [SCOPE_130, '이 망원경은 위아래와 좌우가 모두 뒤집혀 보여.'],
+  ])('%j', (eq, want) => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ equipment: eq });
+    screen.open();
+    const note = q('.os-orient');
+    if (want === null) expect(note.hidden).toBe(true);
+    else {
+      expect(note.hidden).toBe(false);
+      expect(note.textContent).toBe(want);
+      expect(q('.os-scroll').contains(note)).toBe(true);
+    }
+  });
+});
+
+describe('볼 수 없을 때', () => {
+  test('below: 그리는 함수가 불리지 않고 상태 문장과 제안의 글·단추가 보인다', () => {
+    mocks.obs = () => info('below', { altDeg: -20 });
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
+    screen.open();
+    expect(drawn).toHaveLength(0);
+    expect(scrollText()).toContain(STATE_TEXT.below);
+    const go = q<HTMLButtonElement>('.os-goto');
+    expect(go.hidden).toBe(false);
+    expect(go.textContent).toBe('보기 좋은 시간으로 이동');
+    click(go);
+    expect(onGoTo).toHaveBeenCalledWith(new Date('2026-11-21T14:00:00Z'));
+  });
+  test('below 이고 오늘은 어려우면 글이 보이고, 지금 이 도시에서 못 뜨면 "다른 도시 살펴보기"', () => {
+    mocks.obs = () => info('below', { altDeg: -20 });
+    mocks.suggest = () => ({ kind: 'neverRises' });
+    screen.open();
+    expect(scrollText()).toContain('여기서는 볼 수 없어. 다른 도시로 가 볼까?');
+    expect(q('.os-goto').hidden).toBe(true);
+    const city = q<HTMLButtonElement>('.os-city');
+    expect(city.hidden).toBe(false);
+    click(city);
+    expect(onOpenMap).toHaveBeenCalledTimes(1);
+  });
+  test('tooBright: 그리되 상태 문장과 이동 단추가 보인다', () => {
+    mocks.obs = () => info('tooBright', { sunAltDeg: 20, sunSeparationDeg: 90 });
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T10:00:00Z'), quality: 'ok', withinDay: true });
+    screen.open();
+    expect(drawn).toHaveLength(1);
+    expect(scrollText()).toContain(STATE_TEXT.tooBright);
+    expect(q('.os-goto').textContent).toBe('볼 수 있는 시간으로 이동');
+    expect(q('.os-goto').hidden).toBe(false);
+  });
+  test('good 이면 제안이 없고 상태 문장만', () => {
+    mocks.obs = () => info('good');
+    screen.open();
+    expect(scrollText()).toContain(STATE_TEXT.good);
+    expect(q('.os-goto').hidden).toBe(true);
+    expect(mocks.suggestCalls).toBe(0);
+  });
+});
+
+describe('해 가까이 (R22)', () => {
+  const near = () => info('ok', { sunAltDeg: 30, sunSeparationDeg: 3 });
+  test('그리는 함수가 불리지 않고 SUN_WARNING 이 보이고, 이동할 순간이 있으면 단추', () => {
+    mocks.obs = near;
+    mocks.clear = () => new Date('2026-11-21T11:00:00Z');
+    screen.open();
+    expect(drawn).toHaveLength(0);
+    expect(scrollText()).toContain(SUN_WARNING);
+    const go = q<HTMLButtonElement>('.os-goto');
+    expect(go.hidden).toBe(false);
+    expect(go.textContent).toBe('해에서 멀어진 때로 이동');
+    click(go);
+    expect(onGoTo).toHaveBeenCalledWith(new Date('2026-11-21T11:00:00Z'));
+  });
+  test('순간이 없으면 단추 없이 경고만', () => {
+    mocks.obs = near;
+    mocks.clear = () => null;
+    screen.open();
+    expect(scrollText()).toContain(SUN_WARNING);
+    expect(q('.os-goto').hidden).toBe(true);
+  });
+  test('경고는 평소에는 숨는다', () => {
+    mocks.obs = () => info('good');
+    screen.open();
+    expect(scrollText()).not.toContain(SUN_WARNING);
+  });
+  test('확대해 보이는 폭이 좁아져도 판정은 실제 시야(확대 1)로 한다', () => {
+    // 맨눈: 실제 시야 60° → 한계 max(15, 35) = 35°. 간격 20° 는 가깝다. 확대 16 의 보이는 폭 3.75° 였다면 15° 라 가깝지 않다.
+    mocks.obs = () => info('ok', { sunAltDeg: 30, sunSeparationDeg: 20 });
+    mocks.clear = () => null;
+    screen.open();
+    expect(drawn).toHaveLength(0);
+    click(q('.os-zoom-btn'));
+    click(q('.os-zoom-btn'));
+    runFrame();
+    expect(drawn).toHaveLength(0);
+    expect(scrollText()).toContain(SUN_WARNING);
+    expect(mocks.clearCalls.every((f) => f === 60)).toBe(true);
+  });
+  test('해가 진 뒤(해 고도 ≤ −1°)에는 간격이 가까워도 경고가 없다', () => {
+    mocks.obs = () => info('ok', { sunAltDeg: -5, sunSeparationDeg: 3 });
+    mocks.suggest = () => null;
+    screen.open();
+    expect(drawn).toHaveLength(1);
+    expect(scrollText()).not.toContain(SUN_WARNING);
+  });
+});
+
+describe('그리는 함수', () => {
+  test('프레임과 입력: 관측창으로 잘린 상태에서 불리고, 대상·장소·순간·별을 받는다', () => {
+    screen.open();
+    const d = drawn[0];
+    expect(d.clip).toBe(true);
+    expect(fake.log.clipActive()).toBe(false); // 끝난 뒤에는 풀려 있다
+    expect(d.input.target.id).toBe('saturn');
+    expect(d.input.place).toBe(SEOUL);
+    expect(d.input.when).toEqual(T0);
+    expect(d.input.skyStars).toBe(STARS);
+    expect(d.frame.radiusPx).toBe(146);
+    expect(d.frame.optics.trueFovDeg).toBe(60);
+    expect(Number.isFinite(d.frame.zenithAngleDeg)).toBe(true);
+    expect(d.frame.limitingMag).toBeLessThanOrEqual(6.5);
+    expect(fake.log.drawnOutside(150, 150, 146 + 1)).toEqual([]);
+  });
+  test('상의 방향은 장비의 것이다', () => {
+    store.setEquipment(SCOPE_5SE);
+    screen.open();
+    expect(drawn.at(-1)!.frame.optics.orientation).toBe('mirrored');
+  });
+  test('notes 가 화면에 나오고 근거가 있으면 근거와 함께 나온다', () => {
+    drawerResult = { notes: [{ text: '고리가 보여.' }, { text: '이 크기에서는 틈이 안 보여.', basis: 'derived' }] };
+    screen.open();
+    const notes = q('.os-notes');
+    expect(notes.textContent).toContain('고리가 보여.');
+    expect(notes.textContent).toContain('이 크기에서는 틈이 안 보여.');
+    expect(notes.textContent).toContain('근사');
+    expect(q('.os-scroll').contains(notes)).toBe(true);
+  });
+  test('그릴 수 없는 종류: 준비 중 안내와 이름, 수치만 보이고 오류가 없다', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ drawers: {} });
+    expect(() => screen.open()).not.toThrow();
+    expect(scrollText()).toContain('이 대상의 관측 화면은 아직 준비 중이야.');
+    expect(q('.os-name').textContent).toBe('토성');
+    click(btn('수치 보기'));
+    expect(q('.os-numbers').hidden).toBe(false);
+    expect(q('.os-numbers').textContent).toContain('배율');
+  });
+  test('기본 drawers(DRAWERS)에는 해를 그리는 길이 없다', () => {
+    expect(Object.keys(DRAWERS)).not.toContain('sun');
+    for (const k of Object.keys(DRAWERS)) expect(ALL_KINDS).toContain(k as TargetKind);
+  });
+  test('2D 컨텍스트를 못 얻어도 글은 나온다', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    container = document.createElement('div');
+    document.body.append(container);
+    overlays = createOverlays({ container, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+    store = createConditionStore({ place: SEOUL, instant: T0, targetId: 'saturn' });
+    screen = createObserveScreen({ container, store, overlays, skyStars: STARS, onGoTo, onOpenMap, onOpenList, canvasSize: () => size, createContext: () => null, drawers: drawers() });
+    expect(() => screen.open()).not.toThrow();
+    expect(q('.os-easy').textContent).toBe('맨눈으로 본 하늘이야.');
+  });
+});
+
+describe('조건을 따라간다', () => {
+  beforeEach(() => {
+    mocks.obs = () => info('good'); // 어느 대상·장소에서도 그리도록
+    screen.open();
+  });
+
+  test('순간·장소·장비·대상이 바뀌면 다시 그리고 글자가 바뀐다', () => {
+    const n0 = drawn.length;
+    store.setInstant(new Date(T0.getTime() + 600_000));
+    runFrame();
+    expect(drawn).toHaveLength(n0 + 1);
+    expect(drawn.at(-1)!.input.when).toEqual(store.get().instant);
+    store.setPlace(SYDNEY);
+    runFrame();
+    expect(drawn.at(-1)!.input.place.id).toBe('sydney');
+    store.setEquipment(SCOPE_70);
+    runFrame();
+    expect(q('.os-equip').textContent).toBe('70mm 굴절 망원경 · 20mm');
+    expect(q('.os-easy').textContent).toContain('45배로');
+    expect(drawn.at(-1)!.frame.optics.magnification).toBe(45);
+    store.setTarget('jupiter');
+    runFrame();
+    expect(q('.os-name').textContent).toBe('목성');
+    expect(drawn.at(-1)!.input.target.id).toBe('jupiter');
+  });
+  test('순간만 바뀔 때는 버튼 노드가 그대로다', () => {
+    const before = [...root().querySelectorAll('button')];
+    store.setInstant(new Date(T0.getTime() + 600_000));
+    runFrame();
+    store.setInstant(new Date(T0.getTime() + 1200_000));
+    runFrame();
+    const after = [...root().querySelectorAll('button')];
+    expect(after).toEqual(before);
+    after.forEach((b, i) => expect(b).toBe(before[i]));
+  });
+  test('한 프레임에 여러 번 바뀌어도 한 번만 그린다', () => {
+    const n0 = drawn.length;
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    store.setInstant(new Date(T0.getTime() + 120_000));
+    store.setEquipment(SCOPE_70);
+    click(q('.os-zoom-btn'));
+    expect(pendingFrames()).toBe(1);
+    runFrame();
+    expect(drawn).toHaveLength(n0 + 1);
+    expect(pendingFrames()).toBe(0);
+  });
+  test('닫혀 있으면 그리지 않는다', () => {
+    click(btn('닫기'));
+    drawn.length = 0;
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    store.setEquipment(SCOPE_70);
+    expect(pendingFrames()).toBe(0);
+    runFrame();
+    expect(drawn).toHaveLength(0);
+  });
+  test('닫으면 예약된 프레임이 취소되고, 다시 열면 바로 그린다', () => {
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    expect(pendingFrames()).toBe(1);
+    click(btn('닫기'));
+    expect(pendingFrames()).toBe(0);
+    screen.open();
+    expect(drawn.length).toBeGreaterThan(1);
+  });
+  test('대상이 비면(null) 화면이 닫힌다', () => {
+    store.setTarget(null);
+    runFrame();
+    expect(screen.isOpen()).toBe(false);
+  });
+});
+
+describe('제안 다시 계산하기 (시트와 같은 때)', () => {
+  beforeEach(() => {
+    mocks.obs = () => info('below', { altDeg: -20 });
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date(T0.getTime() + 3600_000), quality: 'good', withinDay: true });
+    screen.open();
+  });
+  test('열 때 한 번, 순간만 바뀌면 다시 계산하지 않는다', () => {
+    expect(mocks.suggestCalls).toBe(1);
+    store.setInstant(new Date(T0.getTime() + 600_000));
+    runFrame();
+    store.setInstant(new Date(T0.getTime() + 1200_000));
+    runFrame();
+    expect(mocks.suggestCalls).toBe(1);
+  });
+  test('대상이 바뀌면, 장소가 바뀌면, 상태가 바뀌면 다시 계산한다', () => {
+    store.setTarget('jupiter');
+    runFrame();
+    expect(mocks.suggestCalls).toBe(2);
+    store.setPlace(SYDNEY);
+    runFrame();
+    expect(mocks.suggestCalls).toBe(3);
+    mocks.obs = () => info('tooBright', { sunAltDeg: 10 });
+    store.setInstant(new Date(T0.getTime() + 300_000));
+    runFrame();
+    expect(mocks.suggestCalls).toBe(4);
+  });
+  test('기억한 순간이 과거가 되면 다시 계산한다', () => {
+    store.setInstant(new Date(T0.getTime() + 3600_000 + 60_000));
+    runFrame();
+    expect(mocks.suggestCalls).toBe(2);
+  });
+  test('다시 열면 다시 계산한다', () => {
+    click(btn('닫기'));
+    screen.open();
+    expect(mocks.suggestCalls).toBe(2);
+  });
+  test('장소마다 하늘 표는 하나만 만든다', () => {
+    // suggest 를 가짜로 바꿨으므로 표는 이 화면이 만든 것만 센다
+    const t = mocks.tables;
+    expect(t).toBe(1);
+    store.setTarget('jupiter');
+    runFrame();
+    expect(mocks.tables).toBe(1);
+    store.setPlace(SYDNEY);
+    runFrame();
+    expect(mocks.tables).toBe(2);
+  });
+});
+
+describe('배치', () => {
+  test('글과 수치는 스크롤되는 영역 안에, 확대·닫기 단추와 관측창과 근사 표시는 그 밖에 있다', () => {
+    screen.open();
+    const scroll = q('.os-scroll');
+    for (const sel of ['.os-easy', '.os-state', '.os-orient', '.os-notes', '.os-numbers', '.os-goto']) expect(scroll.contains(q(sel)), sel).toBe(true);
+    for (const sel of ['canvas.os-canvas', '.os-zoom-btn', '.os-approx', '.os-numbers-btn', '.os-name', '.os-equip']) expect(scroll.contains(q(sel)), sel).toBe(false);
+    expect(btn('닫기') && scroll.contains(btn('닫기'))).toBe(false);
+  });
+  test('DOM 순서: 이름 줄, 관측창, 근사 표시, 단추 줄, 스크롤 영역', () => {
+    screen.open();
+    const order = [...q('.os-body').children].map((c) => c.className.split(' ')[0]);
+    expect(order).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-buttons', 'os-scroll']);
+  });
+  test('캔버스의 뒷면 크기는 CSS 크기 × 기기 픽셀 비율(최대 2)', () => {
+    screen.open();
+    const c = q<HTMLCanvasElement>('canvas.os-canvas');
+    expect(c.width).toBe(300 * Math.min(window.devicePixelRatio || 1, 2));
+    expect(c.style.width).toBe('300px');
+  });
+});

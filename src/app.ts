@@ -1,6 +1,7 @@
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
 import type { Place } from './astro/types';
+import type { Star } from './data/load';
 import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
@@ -21,6 +22,7 @@ import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
+import { createObserveScreen, type ObserveScreen, type ObserveScreenDeps } from './ui/observe-screen';
 import { createOverlays, type Overlays } from './ui/overlays';
 import { createTargetList } from './ui/target-list';
 import { createTargetSheet } from './ui/target-sheet';
@@ -37,6 +39,8 @@ export type AppScene = Pick<
 export interface AppDeps {
   scene: AppScene;
   canvas: HTMLCanvasElement;
+  /** 관측 화면이 별 자리를 그릴 때 쓰는 하늘의 별(main.ts 가 불러온 data.stars). */
+  skyStars: readonly Star[];
   /** 판과 지도를 붙일 곳. 기본은 document.body. */
   container?: HTMLElement;
   win?: Window;
@@ -51,6 +55,8 @@ export interface AppDeps {
   cancelFrame?: (id: number) => void;
   /** 지도 캔버스를 시험에서 바꿔 끼우는 곳(jsdom 에는 2D 그리기가 없다). */
   map?: Pick<MapScreenDeps, 'createContext' | 'mapArea' | 'pixelRatio'>;
+  /** 관측 화면의 캔버스를 시험에서 바꿔 끼우는 곳(jsdom 에는 배치도 2D 그리기도 없다). */
+  observe?: Pick<ObserveScreenDeps, 'createContext' | 'canvasSize' | 'drawers'>;
 }
 
 export interface App {
@@ -60,6 +66,7 @@ export interface App {
   mapScreen: MapScreen;
   /** 화면 조율자. 뒤에 오는 화면(목록, 접안경, 장비 가방, 대상 시트)이 여기에 등록한다. */
   overlays: Overlays;
+  observeScreen: ObserveScreen;
   destroy(): void;
 }
 
@@ -108,7 +115,7 @@ export function createApp(deps: AppDeps): App {
   let overlays: Overlays | null = null;
   let bag: EquipmentBag | null = null;
   let promptSync: () => void = () => {};
-  /** 대상 시트와 대상 목록이 함께 쓰는 "관측" 자리. 작업 10 이 여기에서 접안경 화면을 연다. */
+  /** 대상 시트, 대상 목록, 망원경 보기 단추가 함께 쓰는 "관측" 자리: 대상을 정하고 관측 화면을 연다. */
   let observe: (targetId: string) => void = () => {};
   const goTo = (instant: Date) => {
     controls.stopPlayback();
@@ -261,12 +268,6 @@ export function createApp(deps: AppDeps): App {
     returnFocus: () => canvas, // 닫으면 초점이 <body> 로 떨어지지 않게 캔버스로
   });
   disposers.push(() => sheet.destroy());
-  observe = (targetId) => {
-    store.setTarget(targetId);
-    // 작업 10: 접안경 화면은 아직 없다. 접안경을 여는 일은 여기에 더한다. 그때까지는 목록과 시트를 닫는다.
-    sheet.hide();
-    targetList.close();
-  };
   // 대상 목록(작업 9): 망원경 앞에서 모든 대상을 지금 보기 좋은 순서로 보여 준다. 닫으면 연 단추로 초점이 돌아간다.
   /** 목록을 연 것이 "망원경 보기" 단추인가(안 열리면 초점을 돌려줄 곳이 없다). activeElement 는 Safari·Firefox 에서 <body> 라 믿지 않는다. */
   let listOpenedByPrompt = false;
@@ -293,14 +294,32 @@ export function createApp(deps: AppDeps): App {
     listOpenedByPrompt = true; // 지금은 이 단추만 목록을 연다
     targetList.open();
   };
+  // 관측 화면: 열리면 조율자가 목록과 대상 시트를 닫는다. 초점은 관측 화면이 가져간다.
+  const observeScreen = createObserveScreen({
+    container,
+    store,
+    overlays: ov,
+    skyStars: deps.skyStars,
+    requestFrame: deps.requestFrame,
+    cancelFrame: deps.cancelFrame,
+    ...deps.observe,
+    onGoTo: (instant) => goTo(instant),
+    onOpenMap: () => map.open(),
+    onOpenList: () => targetList.open(),
+    returnFocus: () => canvas,
+  });
+  disposers.push(() => observeScreen.destroy());
+  observe = (targetId) => {
+    store.setTarget(targetId);
+    observeScreen.open();
+  };
   // 망원경 보기 단추(작업 9): 망원경 2.5 m 안, 걷기 시점에서만 나타난다.
   const prompt = createTelescopePrompt({
     container,
     explorer: exp,
     store,
     suppressed: () => ov.isOpen(), // 화면, 대상 시트, 장비 가방, 대화 상자 어느 것이든 열려 있으면 숨긴다
-    // 작업 10: 접안경 화면이 생기면 대상이 있을 때(id) observe(id) 를 부르도록 바꾼다. 지금은 둘 다 목록을 연다.
-    onUse: () => openTargetList(),
+    onUse: (targetId) => (targetId ? observe(targetId) : openTargetList()),
   });
   promptSync = () => prompt.sync();
   disposers.push(() => prompt.destroy());
@@ -337,6 +356,7 @@ export function createApp(deps: AppDeps): App {
     controls,
     mapScreen: map,
     overlays: ov,
+    observeScreen,
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
     },

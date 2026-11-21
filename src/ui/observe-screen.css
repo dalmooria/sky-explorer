@@ -1,0 +1,118 @@
+/*
+ * 관측 화면. 지도·목록 화면처럼 3D 화면과 위 오른쪽 판을 덮고(z-index 8),
+ * 위 왼쪽 판과 아래 판(z-index 10)은 그 위에 남아 쓰인다: 안쪽 여백으로 그 자리를 비운다.
+ * 관측창(캔버스)은 정사각형이고 한 변(--os-side)은 observe-screen.ts 가 잰다(200px 이상).
+ * 세로 화면: 이름 줄, 관측창, "눈으로 보는 모습(근사)", 단추 줄, 스크롤되는 글.
+ * 가로 화면(.os-landscape, 너비 > 높이이고 높이 ≤ 480px): 왼쪽에 관측창, 오른쪽에 나머지.
+ * 글과 수치는 .os-scroll 안에서만 스크롤한다. 관측창, 근사 표시, 확대·닫기 단추는 늘 보인다.
+ */
+.observe-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  padding:
+    calc(16px + env(safe-area-inset-top) + var(--top-panel-height, 0px))
+    calc(8px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px))
+    calc(8px + env(safe-area-inset-left));
+  color: #f2f5fb;
+  background: #0b1020;
+  font-size: 15px;
+  line-height: 1.35;
+  --os-side: 240px;
+}
+.observe-screen[hidden] { display: none; }
+@media (max-height: 480px) {
+  .observe-screen {
+    padding-top: calc(8px + env(safe-area-inset-top) + var(--top-panel-height, 0px));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
+  }
+}
+
+.os-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: 'head' 'canvas' 'approx' 'buttons' 'scroll';
+}
+.os-landscape .os-body {
+  grid-template-columns: var(--os-side) minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-areas: 'canvas head' 'canvas buttons' 'canvas approx' 'canvas scroll';
+  column-gap: 10px;
+}
+
+.os-head {
+  grid-area: head;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.os-name { margin: 0; font-size: 17px; }
+.os-equip { grid-column: 1 / -1; margin: 0; font-size: 13px; opacity: 0.8; }
+
+.os-canvas-wrap {
+  grid-area: canvas;
+  position: relative;
+  width: var(--os-side);
+  height: var(--os-side);
+  justify-self: center;
+  align-self: start;
+}
+.os-canvas { display: block; width: 100%; height: 100%; }
+.os-zoom {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(11, 16, 32, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+}
+.os-zoom[hidden] { display: none; }
+
+.os-approx { grid-area: approx; margin: 0; font-size: 13px; font-weight: 600; text-align: center; color: #ffd479; }
+.os-landscape .os-approx { text-align: left; }
+
+.os-buttons { grid-area: buttons; display: flex; flex-wrap: wrap; gap: 6px; }
+.os-buttons .ctl-btn { flex: 1 1 auto; }
+
+.os-scroll {
+  grid-area: scroll;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.os-scroll > p, .os-scroll > ul { margin: 0; }
+.os-scroll [hidden] { display: none; }
+.os-warn { color: #ffb4a8; font-weight: 700; }
+.os-state { font-weight: 600; }
+.os-notes { padding-left: 18px; }
+.os-numbers { align-self: stretch; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.os-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'label value basis' 'extra extra extra';
+  column-gap: 8px;
+  align-items: baseline;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.os-row-label { grid-area: label; opacity: 0.85; }
+.os-row-value { grid-area: value; font-weight: 600; text-align: right; }
+.os-row-basis { grid-area: basis; font-size: 12px; padding: 0 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); }
+.os-row-basis:empty { display: none; }
+.os-row-extra { grid-area: extra; font-size: 13px; color: #ffd479; }
+.os-real-note { margin: 4px 0 0; font-size: 13px; opacity: 0.85; }

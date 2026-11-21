@@ -1,0 +1,542 @@
+import { bodyState } from '../astro/bodies';
+import { observability, tooCloseToSun, type Observability } from '../astro/observability';
+import { moonWash } from '../astro/sky-light';
+import { createSkyTable, suggest, suggestClearOfSun, type SkyTable, type Suggestion } from '../astro/suggest';
+import type { Place } from '../astro/types';
+import type { Star } from '../data/load';
+import { zenithAngleDeg } from '../observe/eyepiece-geometry';
+import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawResult, type Note, type ObserveFrame, type Zoom } from '../observe/frame';
+import { equipmentLabel, type ImageOrientation } from '../optics/equipment';
+import { EYE_PUPIL_MM, opticsOf, type Basis, type OpticsResult } from '../optics/optics';
+import type { ConditionStore } from '../state/conditions';
+import { SUN_WARNING } from '../targets/descriptions.ko';
+import { targetById, type Target } from '../targets/targets';
+import { button, div } from './dom';
+import type { CloseReason, Overlays } from './overlays';
+import { STATE_TEXT, suggestionText } from './target-sheet';
+
+/**
+ * 관측 화면: 접안경으로 본 모습을 그리는 전체 화면. 지도·목록처럼 위 왼쪽 판과 아래 판 사이를 채운다.
+ * 관측창(캔버스)과 글은 이 파일이 배치하고, 대상을 그리는 일은 `drawers`(종류별)가 맡는다.
+ * 조건(순간, 장소, 장비, 대상)이나 확대가 바뀌면 다음 애니메이션 프레임에 한 번만 다시 그린다. 닫혀 있으면 그리지 않는다.
+ * 제안(suggest)은 0.1초쯤 걸릴 수 있어서 대상 시트와 같은 때에만 다시 계산한다.
+ */
+
+export const APPROX_LABEL = '눈으로 보는 모습(근사)';
+export const REAL_DATA_NOTE = '별이 있는 자리와 밝기는 실제 별 목록에서 왔어. 흐림과 선명함은 근사야.';
+const PENDING_TEXT = '이 대상의 관측 화면은 아직 준비 중이야.';
+const CLEAR_OF_SUN_BUTTON = '해에서 멀어진 때로 이동';
+const CITY_BUTTON = '다른 도시 살펴보기';
+const WIDE_EXIT_PUPIL_NOTE = '눈동자보다 넓어서 일부는 눈에 들어오지 않아.';
+const NO_SIZE_TEXT = '이 대상은 크기 자료가 없어';
+/** 한 줄에 쓰는 달의 지름(도). 쉬운 설명에서 시야의 폭을 "달 몇 개"로 말한다. */
+const MOON_WIDTH_DEG = 0.5;
+
+const BASIS_TEXT: Record<Basis, string> = { calculated: '계산', cited: '출처 있음', derived: '근사', assumed: '가정' };
+const ORIENTATION_TEXT: Record<ImageOrientation, string> = {
+  upright: '바로 선 상',
+  mirrored: '좌우가 뒤집힌 상',
+  rotated180: '위아래와 좌우가 모두 뒤집힌 상',
+};
+const ORIENTATION_NOTE: Partial<Record<ImageOrientation, string>> = {
+  mirrored: '이 망원경은 좌우가 뒤집혀 보여.',
+  rotated180: '이 망원경은 위아래와 좌우가 모두 뒤집혀 보여.',
+};
+const ZOOM_BUTTON: Record<Zoom, string> = { 1: '가까이 보기', 4: '더 가까이', 16: '실제 크기로' };
+
+/** 세로 화면에서 관측창 아래 글 칸에 남겨 두는 최소 높이(px). 관측창이 200px 보다 작아져야 할 때만 이보다 줄어든다. */
+const TEXT_MIN_PX = 88;
+/** 가로 화면에서 오른쪽 열의 최소 너비(px). */
+const RIGHT_COLUMN_MIN_PX = 240;
+const GAP_PX = 6;
+const LANDSCAPE_MAX_HEIGHT_PX = 480;
+
+export interface ObserveScreen {
+  open(): void;
+  close(): void;
+  isOpen(): boolean;
+  destroy(): void;
+}
+
+export interface ObserveScreenDeps {
+  container: HTMLElement;
+  store: ConditionStore;
+  overlays: Pick<Overlays, 'register'>;
+  skyStars: readonly Star[];
+  /** 앱이 재생을 멈추고 순간을 옮긴다. */
+  onGoTo: (instant: Date) => void;
+  onOpenMap: () => void;
+  onOpenList: () => void;
+  /** 관측창(캔버스)의 CSS 크기. 기본은 배치가 정한 한 변. jsdom 에서는 배치가 없으므로 시험이 바꿔 끼운다. */
+  canvasSize?: () => { width: number; height: number };
+  createContext?: (canvas: HTMLCanvasElement) => CanvasRenderingContext2D | null;
+  requestFrame?: (cb: FrameRequestCallback) => number;
+  cancelFrame?: (id: number) => void;
+  drawers?: typeof DRAWERS;
+  /** 사용자가 닫았을 때 초점을 돌려줄 곳(보통 3D 캔버스). 다른 화면에 밀려 닫힌 때는 옮기지 않는다. */
+  returnFocus?: () => HTMLElement | null;
+}
+
+interface Memo {
+  key: string;
+  suggestion: Suggestion | null;
+  clearOfSun: Date | null;
+}
+
+const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
+const setText = (el: HTMLElement, text: string): void => {
+  if (el.textContent !== text) el.textContent = text;
+};
+const setHidden = (el: HTMLElement, hidden: boolean): void => {
+  if (el.hidden !== hidden) el.hidden = hidden;
+};
+const minus = (s: string) => s.replace('-', '−');
+
+/** 각도(″). 작을수록 소수 자릿수를 남긴다. */
+function arcsecText(v: number): string {
+  if (v < 10) return `${v.toFixed(2)}″`;
+  if (v < 100) return `${v.toFixed(1)}″`;
+  return `${Math.round(v)}″`;
+}
+const trim = (v: number) => String(Number(v.toFixed(1)));
+
+/** 쉬운 설명: 배율과, 보이는 하늘의 폭이 달 몇 개쯤인지. */
+export function easySentence(o: OpticsResult, isEye: boolean): string {
+  if (isEye) return '맨눈으로 본 하늘이야.';
+  const head = `${Math.round(o.magnification)}배로 보고 있어. 보이는 하늘의 폭은`;
+  if (o.trueFovDeg < MOON_WIDTH_DEG) return `${head} 달 하나보다 좁아.`;
+  const n = Math.round(o.trueFovDeg / MOON_WIDTH_DEG);
+  return n === 1 ? `${head} 달 하나쯤이야.` : `${head} 달 ${n}개쯤이야.`;
+}
+
+interface NumberRow {
+  el: HTMLElement;
+  value: HTMLElement;
+  basis: HTMLElement;
+  extra: HTMLElement;
+}
+
+function makeRow(label: string): NumberRow {
+  const el = div('os-row');
+  const l = document.createElement('span');
+  l.className = 'os-row-label';
+  l.textContent = label;
+  const value = document.createElement('span');
+  value.className = 'os-row-value';
+  const basis = document.createElement('span');
+  basis.className = 'os-row-basis';
+  const extra = document.createElement('span');
+  extra.className = 'os-row-extra';
+  extra.hidden = true;
+  el.append(l, value, basis, extra);
+  return { el, value, basis, extra };
+}
+
+const ROW_LABELS = [
+  '배율', '실제 시야', '구경', '사출동공', '집광력', '분해능', '가장 작은 세부', '한계 등급',
+  '지금 하늘에서의 한계 등급', '최대 유효 배율', '상의 방향', '대상의 겉보기 크기',
+] as const;
+type RowLabel = (typeof ROW_LABELS)[number];
+
+/** 대상의 겉보기 크기와 그 근거. 크기 자료가 없으면 null. */
+function apparentSize(t: Target, place: Place, when: Date): { value: string; basis: Basis } | null {
+  if (t.body) {
+    const arcsec = bodyState(t.body, place, when).angularDiameterArcsec;
+    return { value: arcsec >= 300 ? `${arcsecText(arcsec)} (${Math.round(arcsec / 60)}′)` : arcsecText(arcsec), basis: 'calculated' };
+  }
+  if (t.sizeArcmin) return { value: `${trim(t.sizeArcmin.major)}′`, basis: t.sizeArcmin.basis === 'derived' ? 'derived' : 'cited' };
+  const comps = t.double?.components ?? [];
+  if (comps.length > 0) return { value: arcsecText(Math.max(...comps.map((c) => c.sepArcsec))), basis: 'cited' };
+  return null;
+}
+
+export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
+  const { container, store } = deps;
+  const drawers = deps.drawers ?? DRAWERS;
+  const requestFrame = deps.requestFrame ?? ((cb) => window.requestAnimationFrame(cb));
+  const cancelFrame = deps.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
+
+  // ---- 뼈대
+  const root = div('observe-screen');
+  root.hidden = true;
+  root.setAttribute('role', 'region');
+  root.setAttribute('aria-label', '관측 화면');
+  const body = div('os-body');
+
+  const head = div('os-head');
+  const nameEl = document.createElement('h2');
+  nameEl.className = 'os-name';
+  nameEl.tabIndex = -1;
+  const closeBtn = button('ctl-btn os-close', '닫기');
+  const equipEl = document.createElement('p');
+  equipEl.className = 'os-equip';
+  head.append(nameEl, closeBtn, equipEl);
+
+  const canvasWrap = div('os-canvas-wrap');
+  const canvas = document.createElement('canvas');
+  canvas.className = 'os-canvas';
+  canvas.setAttribute('role', 'img');
+  const zoomEl = document.createElement('span');
+  zoomEl.className = 'os-zoom';
+  zoomEl.hidden = true;
+  canvasWrap.append(canvas, zoomEl);
+
+  const approxEl = document.createElement('p');
+  approxEl.className = 'os-approx';
+  approxEl.textContent = APPROX_LABEL;
+
+  const buttons = div('os-buttons');
+  const zoomBtn = button('ctl-btn os-zoom-btn', ZOOM_BUTTON[1]);
+  const numbersBtn = button('ctl-btn os-numbers-btn', '수치 보기');
+  numbersBtn.setAttribute('aria-expanded', 'false');
+  const otherBtn = button('ctl-btn os-other-btn', '다른 대상');
+  buttons.append(zoomBtn, numbersBtn, otherBtn);
+
+  const scroll = div('os-scroll');
+  const p = (cls: string) => {
+    const el = document.createElement('p');
+    el.className = cls;
+    return el;
+  };
+  const warnEl = p('os-warn');
+  const stateEl = p('os-state');
+  const suggestEl = p('os-suggest');
+  const goBtn = button('ctl-btn os-goto', '');
+  const cityBtn = button('ctl-btn os-city', CITY_BUTTON);
+  const easyEl = p('os-easy');
+  const pendingEl = p('os-pending');
+  const orientEl = p('os-orient');
+  const notesEl = document.createElement('ul');
+  notesEl.className = 'os-notes';
+  const numbersEl = div('os-numbers');
+  numbersEl.hidden = true;
+  const rows = {} as Record<RowLabel, NumberRow>;
+  for (const label of ROW_LABELS) {
+    rows[label] = makeRow(label);
+    numbersEl.append(rows[label].el);
+  }
+  const realNoteEl = p('os-real-note');
+  realNoteEl.textContent = REAL_DATA_NOTE;
+  numbersEl.append(realNoteEl);
+  for (const el of [warnEl, suggestEl, goBtn, cityBtn, pendingEl, orientEl]) el.hidden = true;
+  scroll.append(warnEl, stateEl, suggestEl, goBtn, cityBtn, easyEl, pendingEl, orientEl, notesEl, numbersEl);
+
+  body.append(head, canvasWrap, approxEl, buttons, scroll);
+  root.append(body);
+  container.append(root);
+
+  // ---- 상태
+  let isOpen = false;
+  let zoom: Zoom = 1;
+  let pending: number | null = null;
+  let memo: Memo | null = null;
+  let table: { key: string; table: SkyTable } | null = null;
+  let goInstant: Date | null = null;
+  let noteSignature = '';
+  let layoutSide = 0;
+  let ctx: CanvasRenderingContext2D | null = null;
+  let ctxTried = false;
+
+  const canvasSize = deps.canvasSize ?? (() => ({ width: layoutSide, height: layoutSide }));
+
+  // ---- 배치: 관측창은 한 변이 같은 정사각형. 나머지는 CSS 가 맡는다.
+  function layout(): void {
+    const W = body.clientWidth;
+    const H = body.clientHeight;
+    if (!W || !H) return;
+    const landscape = root.clientWidth > root.clientHeight && root.clientHeight <= LANDSCAPE_MAX_HEIGHT_PX;
+    root.classList.toggle('os-landscape', landscape);
+    let side: number;
+    if (landscape) {
+      side = Math.min(H, W - RIGHT_COLUMN_MIN_PX);
+    } else {
+      const rowsH = head.offsetHeight + approxEl.offsetHeight + buttons.offsetHeight + 4 * GAP_PX;
+      side = Math.min(W, H - rowsH - TEXT_MIN_PX);
+    }
+    side = Math.max(MIN_CIRCLE_PX, Math.floor(side));
+    layoutSide = side;
+    root.style.setProperty('--os-side', `${side}px`);
+  }
+
+  // ---- 제안(대상 시트와 같은 규칙)
+  function tableFor(place: Place): SkyTable {
+    const key = placeKey(place);
+    if (table?.key !== key) table = { key, table: createSkyTable(place) };
+    return table.table;
+  }
+  function memoFor(key: string, instant: Date, compute: () => Omit<Memo, 'key'>): Memo {
+    const remembered = memo?.suggestion?.kind === 'goTo' ? memo.suggestion.instant : memo?.clearOfSun;
+    if (!memo || memo.key !== key || (remembered && remembered.getTime() < instant.getTime())) memo = { key, ...compute() };
+    return memo;
+  }
+
+  function showNotes(notes: Note[], unavailable: boolean): void {
+    setHidden(pendingEl, !unavailable);
+    setText(pendingEl, unavailable ? PENDING_TEXT : '');
+    const sig = notes.map((n) => `${n.text}|${n.basis ?? ''}`).join('\n');
+    if (sig === noteSignature) return;
+    noteSignature = sig;
+    notesEl.replaceChildren(
+      ...notes.map((n) => {
+        const li = document.createElement('li');
+        li.className = 'os-note';
+        li.append(n.text);
+        if (n.basis) {
+          const b = document.createElement('span');
+          b.className = 'os-row-basis';
+          b.textContent = BASIS_TEXT[n.basis];
+          li.append(' ', b);
+        }
+        return li;
+      }),
+    );
+  }
+
+  function setRow(label: RowLabel, value: string, basis: Basis | null, extra = ''): void {
+    const r = rows[label];
+    setText(r.value, value);
+    setText(r.basis, basis ? BASIS_TEXT[basis] : '');
+    setText(r.extra, extra);
+    setHidden(r.extra, extra === '');
+  }
+
+  function fillNumbers(t: Target, place: Place, when: Date, o: OpticsResult, isEye: boolean, limitingMag: number): void {
+    setRow('배율', `${Number(o.magnification.toFixed(1))}배`, 'calculated');
+    setRow('실제 시야', `${o.trueFovDeg.toFixed(2)}° (${Math.round(o.trueFovDeg * 60)}′)`, o.trueFovBasis);
+    setRow('구경', isEye ? `눈동자 ${EYE_PUPIL_MM}mm` : `${o.apertureMm}mm`, isEye ? 'assumed' : 'cited');
+    setRow('사출동공', `${o.exitPupilMm.toFixed(1)}mm`, 'calculated', o.exitPupilMm > EYE_PUPIL_MM ? WIDE_EXIT_PUPIL_NOTE : '');
+    setRow('집광력', `눈의 ${Math.round(o.lightGrasp)}배`, 'calculated');
+    setRow('분해능', arcsecText(o.resolutionArcsec), isEye ? 'assumed' : 'calculated');
+    setRow('가장 작은 세부', arcsecText(o.smallestDetailArcsec), 'derived');
+    setRow('한계 등급', `${o.limitingMag.toFixed(1)}등급`, isEye ? 'assumed' : 'derived');
+    setRow('지금 하늘에서의 한계 등급', `${minus(limitingMag.toFixed(1))}등급`, 'assumed');
+    setRow('최대 유효 배율', isEye ? '맨눈이라 해당 없어' : `${Math.round(o.maxUsefulMagnification)}배`, 'derived');
+    setRow('상의 방향', ORIENTATION_TEXT[o.orientation], 'derived');
+    const size = apparentSize(t, place, when);
+    setRow('대상의 겉보기 크기', size ? size.value : NO_SIZE_TEXT, size ? size.basis : null);
+  }
+
+  // ---- 그리기
+  function getContext(): CanvasRenderingContext2D | null {
+    if (!ctxTried) {
+      ctxTried = true;
+      ctx = deps.createContext ? deps.createContext(canvas) : canvas.getContext('2d');
+    }
+    return ctx;
+  }
+
+  function sizeCanvas(w: number, h: number): number {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const bw = Math.round(w * dpr);
+    const bh = Math.round(h * dpr);
+    if (canvas.width !== bw) canvas.width = bw;
+    if (canvas.height !== bh) canvas.height = bh;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    return dpr;
+  }
+
+  /** 글과 관측창을 지금 조건에 맞춘다. */
+  function render(): void {
+    const c = store.get();
+    const t = c.targetId ? targetById(c.targetId) : undefined;
+    if (!t) {
+      close('parent');
+      return;
+    }
+    layout();
+    const { place, instant, equipment } = c;
+    const o = opticsOf(equipment);
+    const isEye = equipment.kind === 'eye';
+    const info = observability(t, place, instant);
+    const sunClose = tooCloseToSun(info, o.trueFovDeg); // R22: 판정은 늘 실제 시야(확대 1)로
+    const moon = bodyState('moon', place, instant);
+    const sky = { sunAltDeg: info.sunAltDeg, moonAltDeg: moon.horizontal.altDeg, moonWash: moonWash(moon.horizontal.altDeg, moon.illuminatedFraction) };
+
+    // 제안
+    let suggestion = '';
+    let goLabel: string | null = null;
+    let showCity = false;
+    goInstant = null;
+    if (sunClose) {
+      const m = memoFor(`${t.id}|${placeKey(place)}|sun|${o.trueFovDeg}`, instant, () => ({
+        suggestion: null,
+        clearOfSun: suggestClearOfSun(t, place, instant, o.trueFovDeg, tableFor(place)),
+      }));
+      if (m.clearOfSun) {
+        goLabel = CLEAR_OF_SUN_BUTTON;
+        goInstant = m.clearOfSun;
+      }
+    } else if (info.state !== 'good') {
+      const m = memoFor(`${t.id}|${placeKey(place)}|${info.state}`, instant, () => ({
+        suggestion: suggest(t, place, instant, tableFor(place)),
+        clearOfSun: null,
+      }));
+      if (m.suggestion) {
+        const s = suggestionText(m.suggestion);
+        suggestion = s.text;
+        goLabel = s.button;
+        if (m.suggestion.kind === 'goTo') goInstant = m.suggestion.instant;
+        showCity = m.suggestion.kind === 'neverRises' || m.suggestion.kind === 'noNight';
+      }
+    }
+
+    // 글
+    setText(nameEl, t.nameKo);
+    setText(equipEl, equipmentLabel(equipment));
+    canvas.setAttribute('aria-label', `${t.nameKo}, ${equipmentLabel(equipment)}으로 본 모습(근사)`);
+    setText(easyEl, easySentence(o, isEye));
+    setText(zoomEl, `확대 ${zoom}배`);
+    setHidden(zoomEl, zoom === 1);
+    setText(zoomBtn, ZOOM_BUTTON[zoom]);
+    setText(warnEl, sunClose ? SUN_WARNING : '');
+    setHidden(warnEl, !sunClose);
+    setText(stateEl, STATE_TEXT[info.state as Observability]);
+    setText(suggestEl, suggestion);
+    setHidden(suggestEl, suggestion === '');
+    setText(goBtn, goLabel ?? '');
+    setHidden(goBtn, goLabel === null);
+    setHidden(cityBtn, !showCity);
+    const orientNote = ORIENTATION_NOTE[o.orientation] ?? '';
+    setText(orientEl, orientNote);
+    setHidden(orientEl, orientNote === '');
+
+    // 관측창
+    const px = canvasSize();
+    const context = px.width >= 1 && px.height >= 1 ? getContext() : null;
+    const frame = makeFrame(px.width >= 1 && px.height >= 1 ? px : { width: MIN_CIRCLE_PX, height: MIN_CIRCLE_PX }, o, zoom, zenithAngleDeg({ azDeg: info.azDeg, altDeg: info.altDeg }, place.latDeg), sky);
+    fillNumbers(t, place, instant, o, isEye, frame.limitingMag);
+
+    const canDraw = info.state !== 'below' && !sunClose;
+    const drawer = canDraw ? drawers[t.kind] : undefined;
+    let result: DrawResult = { notes: [] };
+    if (context) {
+      const dpr = sizeCanvas(px.width, px.height);
+      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      context.clearRect(0, 0, px.width, px.height);
+      if (drawer) {
+        context.save();
+        drawFrameBackground(context, frame);
+        result = drawer(context, frame, { target: t, place, when: instant, skyStars: deps.skyStars });
+        context.restore();
+      } else {
+        drawEmptyCircle(context, frame);
+      }
+    } else if (drawer) {
+      // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글만 보여 준다.
+    }
+    showNotes(result.notes, canDraw && !drawer);
+  }
+
+  function drawEmptyCircle(context: CanvasRenderingContext2D, frame: ObserveFrame): void {
+    context.save();
+    context.lineWidth = 2;
+    context.strokeStyle = '#3a4358';
+    context.beginPath();
+    context.arc(frame.cx, frame.cy, frame.radiusPx, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+  }
+
+  function markDirty(): void {
+    if (!isOpen || pending !== null) return;
+    pending = requestFrame(() => {
+      pending = null;
+      if (isOpen) render();
+    });
+  }
+
+  // ---- 단추
+  zoomBtn.addEventListener('click', () => {
+    zoom = ZOOM_STEPS[(ZOOM_STEPS.indexOf(zoom) + 1) % ZOOM_STEPS.length];
+    markDirty();
+  });
+  numbersBtn.addEventListener('click', () => {
+    const show = numbersEl.hidden;
+    numbersEl.hidden = !show;
+    numbersBtn.setAttribute('aria-expanded', String(show));
+    setText(numbersBtn, show ? '수치 접기' : '수치 보기');
+    if (show) numbersEl.scrollIntoView?.({ block: 'nearest' });
+  });
+  otherBtn.addEventListener('click', () => deps.onOpenList());
+  closeBtn.addEventListener('click', () => close('user'));
+  goBtn.addEventListener('click', () => {
+    if (goInstant) deps.onGoTo(goInstant);
+  });
+  cityBtn.addEventListener('click', () => deps.onOpenMap());
+
+  // ---- 열고 닫기
+  const overlay = deps.overlays.register('observe-screen', 'screen', (reason) => close(reason), { compactBottom: true });
+
+  function open(): void {
+    if (isOpen) return;
+    if (store.get().targetId === null) {
+      deps.onOpenList(); // 볼 대상이 없다: 목록에서 고르게 한다
+      return;
+    }
+    isOpen = true;
+    zoom = 1;
+    memo = null;
+    noteSignature = '';
+    root.hidden = false;
+    render();
+    scroll.scrollTop = 0;
+    nameEl.focus();
+    overlay.opened(); // 아래 판이 접혀 크기가 바뀌면 크기 감시가 다시 그린다
+    startObservers();
+  }
+
+  function close(reason: CloseReason = 'user'): void {
+    if (!isOpen) return;
+    isOpen = false;
+    if (pending !== null) {
+      cancelFrame(pending);
+      pending = null;
+    }
+    stopObservers();
+    root.hidden = true;
+    overlay.closed();
+    if (reason === 'user') deps.returnFocus?.()?.focus();
+  }
+
+  // 크기가 바뀌면(창, 아래 판 접힘, 위 판 높이) 다시 배치하고 그린다.
+  let resizeObserver: ResizeObserver | null = null;
+  const onResize = () => markDirty();
+  function startObservers(): void {
+    window.addEventListener('resize', onResize);
+    if (typeof ResizeObserver === 'function' && !resizeObserver) {
+      resizeObserver = new ResizeObserver(onResize);
+      resizeObserver.observe(root);
+    }
+  }
+  function stopObservers(): void {
+    window.removeEventListener('resize', onResize);
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+  }
+
+  const unsubscribe = store.subscribe((c, changed) => {
+    if (!isOpen) return;
+    if (changed.equipment || changed.target) zoom = 1;
+    if (changed.target && c.targetId === null) {
+      close('parent');
+      return;
+    }
+    if (changed.place || changed.instant || changed.equipment || changed.target) markDirty();
+  });
+
+  return {
+    open,
+    close: () => close('user'),
+    isOpen: () => isOpen,
+    destroy() {
+      unsubscribe();
+      if (pending !== null) cancelFrame(pending);
+      pending = null;
+      stopObservers();
+      isOpen = false;
+      overlay.closed();
+      root.remove();
+    },
+  };
+}

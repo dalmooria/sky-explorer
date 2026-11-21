@@ -4,7 +4,9 @@ import { createApp, type App, type AppScene } from './app';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
 import type { Horizontal } from './astro/types';
+import type { Star } from './data/load';
 import { PLACES } from './data/places';
+import { createFakeContext } from './observe/fake-context';
 import { targetById } from './targets/targets';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
@@ -15,6 +17,11 @@ import { SITE } from './world/terrain';
 type Located = Awaited<ReturnType<typeof requestMyLocation>>;
 
 const NOW = new Date('2026-11-20T12:00:00Z');
+const STARS: Star[] = [
+  { id: 1, hip: 1, raHours: 1, decDeg: 1, mag: 5, ci: 0.5, pmRaMasYr: 0, pmDecMasYr: 0 },
+  { id: 2, hip: 2, raHours: 2, decDeg: -3, mag: 6, ci: null, pmRaMasYr: 10, pmDecMasYr: -5 },
+  { id: 3, hip: null, raHours: 20, decDeg: 40, mag: 3.2, ci: 1.1, pmRaMasYr: 0, pmDecMasYr: 0 },
+];
 
 /** 장면 가짜: 부른 것을 적고, 프레임은 시험이 돌린다. */
 function fakeScene() {
@@ -58,12 +65,14 @@ function start(initialStorage: Record<string, string> = {}): void {
   app = createApp({
     scene: fake.scene,
     canvas: canvas as HTMLCanvasElement,
+    skyStars: STARS,
     storage,
     requestLocation,
     matchMedia: null,
     now: () => NOW,
     requestFrame: (cb) => rafQueue.push(cb),
     cancelFrame: () => void (rafQueue = []),
+    observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
     map: {
       createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D,
       mapArea: () => ({ width: 360, height: 180 }),
@@ -672,11 +681,14 @@ describe('createApp: telescope prompt and target list (task 9)', () => {
     expect(listShown()).toBe(false);
   });
 
-  test('with a target chosen the button still does something visible (until the eyepiece screen exists)', () => {
+  test('with a target chosen the button opens the observe screen (and closes nothing else it should not)', () => {
     walkToTelescope();
     app.store.setTarget('moon');
     click(promptEl());
-    expect(listShown()).toBe(true);
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(listShown()).toBe(false);
+    expect(q('.observe-screen .os-name').textContent).toBe('달');
+    expect(promptShown()).toBe(false);
   });
 
   test('the open list pauses walking and rendering and compacts the bottom panel', () => {
@@ -783,6 +795,129 @@ describe('createApp: target sheet focus (task 7 fix)', () => {
     e('pointerup');
     expect(document.activeElement).toBe(q('.target-sheet .ts-name'));
     click(byText('관측', q('.target-sheet')));
+    // 관측 화면이 열려 초점은 그 이름으로 간다(시트는 부모가 닫힌 것이라 초점을 캔버스로 돌리지 않는다). 사용자가 닫으면 캔버스로 돌아온다.
+    expect(document.activeElement).toBe(q('.observe-screen .os-name'));
+    click(byText('닫기', q('.observe-screen')));
     expect(document.activeElement).toBe(canvas);
+  });
+});
+
+describe('createApp: observe screen (task 10)', () => {
+  beforeEach(() => start());
+  const observeShown = () => !q('.observe-screen').hidden;
+  function walkToTelescope() {
+    key('keydown', 'KeyW');
+    for (let i = 0; i < 120 && !app.explorer.state().nearTelescope; i++) fake.frame(16);
+    key('keyup', 'KeyW');
+    fake.frame(16);
+    expect(app.explorer.state().nearTelescope).toBe(true);
+  }
+  function openFromSheet(id = 'saturn') {
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById(id)!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) =>
+      Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null,
+    );
+    for (const type of ['pointerdown', 'pointerup']) {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(ev, 'pointerId', { value: 9 });
+      Object.defineProperty(ev, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(ev);
+    }
+    click(byText('관측', q('.target-sheet')));
+  }
+
+  test('the sheet 관측 opens the screen: it shows the name and APPROX label, the sheet closes, 3D stops, the bottom panel folds', () => {
+    openFromSheet();
+    expect(app.store.get().targetId).toBe('saturn');
+    expect(observeShown()).toBe(true);
+    expect(app.overlays.isOpen('observe-screen')).toBe(true);
+    expect(q('.target-sheet').hidden).toBe(true);
+    expect(q('.observe-screen .os-name').textContent).toBe('토성');
+    expect(q('.observe-screen .os-approx').textContent).toBe('눈으로 보는 모습(근사)');
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(false);
+    expect(q('.ctl-bottom').classList.contains('is-compact')).toBe(true);
+  });
+
+  test('a row of the list opens it and the list closes', () => {
+    walkToTelescope();
+    click(q('.telescope-prompt')); // 대상이 없으니 목록
+    expect(q('.target-list').hidden).toBe(false);
+    click(q<HTMLElement>('.tl-row'));
+    expect(observeShown()).toBe(true);
+    expect(q('.target-list').hidden).toBe(true);
+    expect(app.overlays.isOpen('target-list')).toBe(false);
+  });
+
+  test('"다른 대상" opens the list (the observe screen is replaced)', () => {
+    openFromSheet();
+    click(byText('다른 대상', q('.observe-screen')));
+    expect(q('.target-list').hidden).toBe(false);
+    expect(observeShown()).toBe(false);
+    expect(app.overlays.isOpen('observe-screen')).toBe(false);
+  });
+
+  test('the top-left panel stays usable, the bag opens over the screen, and closing the bag does not restart walking (Review Focus 3)', () => {
+    openFromSheet();
+    expect(q('.ctl-top-left').hasAttribute('inert')).toBe(false);
+    const before = { ...walker() };
+    click(q('.ctl-equipment'));
+    expect(app.overlays.isOpen()).toBe(true);
+    escape(); // 가방만 닫힌다
+    expect(observeShown()).toBe(true);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(false);
+    key('keydown', 'KeyS');
+    fake.frame(250);
+    key('keyup', 'KeyS');
+    expect(walker()).toEqual(before);
+  });
+
+  test('changing the equipment from the bag while open changes the texts', () => {
+    openFromSheet();
+    expect(q('.observe-screen .os-easy').textContent).toBe('맨눈으로 본 하늘이야.');
+    app.store.setEquipment({ kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' });
+    rafQueue.splice(0).forEach((cb) => cb(0));
+    expect(q('.observe-screen .os-easy').textContent).toBe('45배로 보고 있어. 보이는 하늘의 폭은 달 2개쯤이야.');
+    expect(q('.observe-screen .os-equip').textContent).toBe('70mm 굴절 망원경 · 20mm');
+  });
+
+  test('"다른 도시 살펴보기" opens the map; the screen closes and does not come back when the map closes', () => {
+    app.store.setTarget('acrux'); // 서울에서는 지평선 위로 오르지 않는다
+    app.observeScreen.open();
+    const city = byText('다른 도시 살펴보기', q('.observe-screen'));
+    expect(city.hidden).toBe(false);
+    click(city);
+    expect(app.mapScreen.isOpen()).toBe(true);
+    expect(observeShown()).toBe(false);
+    click(q('.map-close'));
+    expect(observeShown()).toBe(false);
+  });
+
+  test('the go-to button stops playback and moves the instant', () => {
+    app.store.setInstant(new Date('2026-11-21T03:00:00Z')); // 서울 낮 12시
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    const go = q<HTMLButtonElement>('.observe-screen .os-goto');
+    expect(go.hidden).toBe(false);
+    const before = app.store.get().instant.getTime();
+    click(go);
+    expect(app.store.get().instant.getTime()).toBeGreaterThan(before);
+  });
+
+  test('the telescope prompt is hidden while the screen is open and comes back when it closes', () => {
+    walkToTelescope();
+    app.store.setTarget('saturn');
+    click(q('.telescope-prompt'));
+    expect(observeShown()).toBe(true);
+    expect(q('.telescope-prompt').hidden).toBe(true);
+    click(byText('닫기', q('.observe-screen')));
+    expect(q('.telescope-prompt').hidden).toBe(false);
+  });
+
+  test('opening the map over the screen replaces it', () => {
+    openFromSheet();
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(true);
+    expect(observeShown()).toBe(false);
   });
 });
