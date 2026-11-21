@@ -6,6 +6,7 @@ import type { BodyId } from '../astro/types';
 import { EYE_PUPIL_MM, type OpticsResult, type Basis } from '../optics/optics';
 import type { DoubleComponent, Target } from '../targets/targets';
 import { offsetFromCentre } from './eyepiece-geometry';
+import { completeToMagOf } from './field-stars';
 import { CAPABILITIES, MOON_MAP, RING } from './reference-data';
 
 export interface DetailStep { id: string; textKo: string; basis: Basis; sourceUrl?: string }
@@ -274,7 +275,7 @@ export function clusterDetail(
 ): ClusterDetail {
   const majorArcmin = t.sizeArcmin?.major ?? null;
   const sizeKnown = majorArcmin !== null;
-  const completeTo = t.field ? t.field.completeToMag : 6.5;
+  const completeTo = completeToMagOf(t);
   const steps: DetailStep[] = [];
   if (!Number.isFinite(limitingMag) || !Number.isFinite(shownFieldDeg)) {
     steps.push({ id: 'cluster-limit-unknown', textKo: '얼마나 어두운 별까지 보이는지 몰라서 별을 세지 않았어.', basis: 'assumed' });
@@ -324,13 +325,7 @@ export function clusterDetail(
       basis: 'assumed',
     });
   }
-  if (dataLimited) {
-    steps.push({
-      id: 'cluster-data-limit',
-      textKo: '이 장비는 더 어두운 별도 보지만 우리 자료에는 그 별들이 없어.',
-      basis: 'derived',
-    });
-  }
+  // 자료의 한계(R16)는 그리는 쪽이 catalogueNotice(field-stars.ts)로 안내한다: 이중성·성운과 같은 한 문장이고, 별을 그렸을 때만 말한다.
   return { visibleStars, fitsInField, fitsTrueField, dataLimited, atLeast: dataLimited, steps };
 }
 

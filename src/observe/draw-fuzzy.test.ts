@@ -126,6 +126,13 @@ const layerCount = (kind: 'globular' | 'extended', semiMajorPx: number) => Math.
 const radiusFraction = (n: number, i: number) => (n - i) / n;
 const cumulativeShare = (n: number, p: number, i: number) => ((i + 1) / n) ** p;
 
+/** R16 의 안내(전체 검토 고침 3). 둘레의 별을 그리는 화면에서 한계 등급이 자료의 등급(주변 별이 있으면 8, 없으면 6.5)보다 깊을 때 마지막 줄. */
+const R16 = (mag: number) => `이 화면의 별은 ${mag}등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.`;
+const R16_RE = /^이 화면의 별은 .+등급까지만 들어 있어\. 진짜 하늘에는 더 어두운 별이 많아\.$/;
+const r16Expected = (t: Target, f: ObserveFrame): string | null => {
+  const complete = t.field ? t.field.completeToMag : 6.5;
+  return f.limitingMag > complete ? R16(complete) : null;
+};
 const T = {
   none: { inst: '이 장비로는 보이지 않아.', sky: '하늘이 밝아서 안 보여.' },
   unknown: '이 대상은 밝기 자료가 없어서 흐리게 그렸어.',
@@ -157,7 +164,8 @@ function expectedFor(t: Target, f: ObserveFrame): Expected {
   const minorPx = sz.minor === null ? majorPx : ((sz.minor / 60) / f.shownFieldDeg) * 2 * f.radiusPx;
   if (tier === 'none') {
     const instrumentShows = tierOf(t.mag, f.optics.limitingMag) !== 'none';
-    return { tier, opacity, shape: 'none', majorPx, minorPx, notes: [instrumentShows ? T.none.sky : T.none.inst] };
+    const notice = r16Expected(t, f);
+    return { tier, opacity, shape: 'none', majorPx, minorPx, notes: [instrumentShows ? T.none.sky : T.none.inst, ...(notice ? [notice] : [])] };
   }
   const pointLike = sz.major * 60 < f.optics.smallestDetailArcsec;
   const dot = pointLike || majorPx < 2;
@@ -178,6 +186,8 @@ function expectedFor(t: Target, f: ObserveFrame): Expected {
     if (!pointLike && f.zoom < 16) notes.push(ZOOM_HINT);
     else if (majorPx < 2) notes.push(DOT_ENLARGED_NOTE);
   }
+  const notice = r16Expected(t, f);
+  if (notice) notes.push(notice);
   return { tier, opacity, shape: dot ? 'dot' : 'patch', majorPx, minorPx, notes };
 }
 
@@ -198,7 +208,8 @@ function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: n
   expect(new Set(r.texts).size, `${tag}: 같은 안내가 둘`).toBe(r.texts.length);
   for (const n of r.result.notes) expect(n.basis !== undefined || n.text === ZOOM_HINT, `${tag}: 근거 없는 안내 ${n.text}`).toBe(true);
   expect(r.texts, `${tag}: 안내`).toEqual(want.notes);
-  for (const n of r.result.notes) if (n.text !== ZOOM_HINT && !/시야에 다 들어와|시야보다 (훨씬 )?커서|확대한 화면보다 커서/.test(n.text)) expect(n.basis, `${tag}: ${n.text}`).toBe('assumed');
+  for (const n of r.result.notes) if (n.text !== ZOOM_HINT && !/시야에 다 들어와|시야보다 (훨씬 )?커서|확대한 화면보다 커서/.test(n.text)) expect(n.basis, `${tag}: ${n.text}`).toBe(R16_RE.test(n.text) ? 'cited' : 'assumed');
+  expect(r.texts.length, `${tag}: 안내는 다섯 줄까지`).toBeLessThanOrEqual(5);
 
   // 주변의 별: starsInView 와 같고, 얼룩보다 나중에, 투명하지 않게
   const expectedStars = starsInView(input(t), t.position!, f);
@@ -254,7 +265,8 @@ function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: n
     // 점: 지름 max(2px, 실제 크기)(작은 점처럼 보이는 것) 또는 2px
     expect(layers[0].rx).toBeCloseTo(layers[0].ry, 9);
     expect(drawn, `${tag}: 점의 지름`).toBeCloseTo(pointLike ? Math.max(2, want.majorPx) : 2, 6);
-    if (!pointLike) expect(r.texts.length, `${tag}: 점에는 안내가 둘 이하`).toBeLessThanOrEqual(2);
+    // 점에 대한 안내는 둘 이하(둘레의 별에 대한 R16 안내는 세지 않는다)
+    if (!pointLike) expect(r.texts.filter((x) => !R16_RE.test(x)).length, `${tag}: 점에는 안내가 둘 이하`).toBeLessThanOrEqual(2);
     expect(r.texts.includes(T.fits), `${tag}: 점에는 "시야에 다 들어와."가 없다`).toBe(false);
     return { drawnMajorPx: drawn };
   }
@@ -353,7 +365,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const l1 = layersOf(r1.calls);
     expect(l1.length).toBe(1); // 2px 이 안 돼서 점
     expect(2 * l1[0].rx).toBeCloseTo(2, 9);
-    expect(r1.texts).toEqual([T.grey, ZOOM_HINT]); // 점에는 "시야에 다 들어와."가 없다
+    expect(r1.texts).toEqual([T.grey, ZOOM_HINT, R16(8)]); // 점에는 "시야에 다 들어와."가 없다. 마지막은 둘레의 별의 R16 안내
     expect(r1.texts).toContain(ZOOM_HINT);
     expect(r1.texts).not.toContain(T.point);
     const f16 = frameOf(BINO, 16);
@@ -582,7 +594,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
       const l = layersOf(r.calls);
       expect(l.length, id).toBe(1);
       expect(2 * l[0].rx, id).toBeCloseTo(2, 9);
-      expect(r.texts.length, id).toBeLessThanOrEqual(2);
+      expect(r.texts.filter((x) => !R16_RE.test(x)).length, id).toBeLessThanOrEqual(2);
       expect(r.texts, id).toContain(ZOOM_HINT);
       expect(r.texts, id).not.toContain(T.fits);
     }

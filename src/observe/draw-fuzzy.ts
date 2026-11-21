@@ -9,7 +9,7 @@
 import { fuzzyDetail, type DetailStep } from './detail';
 import { screenAngleDeg } from './eyepiece-geometry';
 import { DOT_ENLARGED_NOTE } from './draw-saturn';
-import { starsInView } from './field-stars';
+import { catalogueNotice, starsInView } from './field-stars';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { fillDot, starColor, starRadiusPx } from './star-dot';
 
@@ -133,8 +133,12 @@ export function drawFuzzy(ctx: CanvasRenderingContext2D, frame: ObserveFrame, in
   }
 
   // 둘레의 별은 자료에 있는 그대로 얼룩 위에 그린다(얼룩이 안 보여도 둘레의 별은 진짜다).
-  for (const s of starsInView(input, centre, frame)) {
+  const shownStars = starsInView(input, centre, frame);
+  for (const s of shownStars) {
     fillDot(ctx, frame.cx + frame.px(s.x), frame.cy + frame.px(s.y), starRadiusPx(s.mag, frame.limitingMag, frame.radiusPx), starColor(s.ci));
   }
+  // R16: 자료가 담은 등급보다 깊이 보이면 그렇다고 한다(마지막 줄)
+  const notice = catalogueNotice(t, frame);
+  if (notice) notes.push(notice);
   return { notes };
 }

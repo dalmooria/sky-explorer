@@ -20,7 +20,7 @@ import { drawPlanet } from './draw-planet';
 import { CASSINI_THINNER_NOTE, DOT_ENLARGED_NOTE, drawSaturn, ENLARGED_SHAPE_NOTE, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { createFakeContext, type Call, type Shape } from './fake-context';
-import { fieldStarsAtEpoch, starsInView } from './field-stars';
+import { catalogueNotice, completeToMagOf, fieldStarsAtEpoch, starsInView } from './field-stars';
 import { starRadiusPx } from './star-dot';
 import { DRAWERS, drawFrameBackground, makeFrame, skyRgb, ZOOM_HINT, type DrawInput, type DrawTarget, type ObserveFrame, type Zoom } from './frame';
 import { CAPABILITIES, MOON_MAP, RING } from './reference-data';
@@ -1388,11 +1388,26 @@ function checkDoubleCase(t: Target, inp: DrawInput, f: ObserveFrame, tag: string
     expect(r.texts.filter((x) => TOO_FAINT.test(x)), `${tag}: 장비 탓 안내`).toEqual(m.faintHidden.length > 0 ? [tooFaintCompanionsNote(m.faintHidden, f.optics.kind === 'eye')] : []);
     expect(r.texts, `${tag}: 일부만 안 보일 때 "하늘이 밝아서 안 보여."는 없다`).not.toContain('하늘이 밝아서 안 보여.');
   }
-  // 단계 문장은 그 짝별이 그려진 갈래('drawn')일 때만 보인다
+  // R16(전체 검토 고침 3): 이중성을 그렸고 한계 등급이 자료의 등급보다 깊으면 마지막 줄. 안내는 다섯 줄까지.
+  const complete = t.field ? t.field.completeToMag : 6.5;
+  const r16 = `이 화면의 별은 ${complete}등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.`;
+  const noticeWanted = m.allHidden === null && f.limitingMag > complete;
+  expect(r.texts.includes(r16), `${tag}: R16 안내`).toBe(noticeWanted);
+  if (noticeWanted) expect(r.result.notes[r.result.notes.length - 1], `${tag}: R16 안내는 마지막`).toEqual({ text: r16, basis: 'cited' });
+  expect(r.texts.length, `${tag}: 안내는 다섯 줄까지`).toBeLessThanOrEqual(5);
+  if (noticeWanted) seen.r16 = (seen.r16 ?? 0) + 1;
+  // 단계 문장은 그 짝별이 그려진 갈래('drawn')일 때만 보인다. 단계를 출처로 거듭 말하는 문장은 다섯 줄을 넘을 때 빠질 수 있다.
   for (const st of det.steps) {
     const l = labelOfStep(st.id);
     expect(l, `${tag}: 단계 ${st.id}`).not.toBeNull();
-    expect(r.texts.includes(st.textKo), `${tag}: 단계 문장 ${st.textKo}`).toBe(m.outcome.get(l!) === 'drawn');
+    const shown = r.texts.includes(st.textKo);
+    const repeats = /^double-(alcor-cited|epsilon-cited|.+-nasa)$/.test(st.id);
+    if (repeats && !shown && m.outcome.get(l!) === 'drawn') {
+      expect(noticeWanted && r.texts.length === 5, `${tag}: ${st.id} 는 다섯 줄을 넘을 때만 빠진다`).toBe(true);
+      seen.capped = (seen.capped ?? 0) + 1;
+      continue;
+    }
+    expect(shown, `${tag}: 단계 문장 ${st.textKo}`).toBe(m.outcome.get(l!) === 'drawn');
   }
   // 짝별마다 갈래 꼭 하나, 그리고 보인 단계 문장은 그린 점(묶음)에 맞는다
   const skyListed = listedIn(r.texts, SKY_HIDES);
@@ -1475,6 +1490,8 @@ describe('전수: 모든 이중성 × 12가지 장비 × 확대 3단계 × 관�
     expect(seen.single).toBeGreaterThan(0);
     expect(seen.drawn).toBeGreaterThan(0);
     expect(seen.offScreen).toBeGreaterThan(0);
+    expect(seen.r16).toBeGreaterThan(0);
+    expect(seen.capped).toBeGreaterThan(0); // 엡실론 쌍안경 확대 1: R16 안내 때문에 출처 문장 하나가 빠진다
     expect(ms).toBeLessThan(5000);
   });
 
@@ -1621,6 +1638,12 @@ describe('전수: 모든 산개성단 × 12가지 장비 × 확대 3단계 × �
               const countText = inside === 0 ? zeroText : dataLimited ? `자료 안에서 성단의 별 ${inside}개 이상이 보여.` : `성단 안에서 별 ${inside}개가 보여.`;
               expect(r.texts.filter((x) => /별 \d+개|보이는 별이 없어|성단의 별이 보이지 않아|성단의 별이 안 보여/.test(x)), `${tag}: 별의 수 안내는 하나`).toEqual([countText]);
               expect(r.result.notes.find((n) => n.text === countText)!.basis, `${tag}: 별의 수의 근거`).toBe(skyLoss ? 'assumed' : 'derived');
+              // R16: 한계 등급이 자료의 등급보다 깊으면 마지막 줄(전체 검토 고침 3). 예전 문장은 없다.
+              const r16 = `이 화면의 별은 ${completeTo}등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.`;
+              expect(r.texts.includes(r16), `${tag}: R16 안내`).toBe(dataLimited);
+              if (r.texts.includes(r16)) expect(r.result.notes[r.result.notes.length - 1]).toEqual({ text: r16, basis: 'cited' });
+              expect(r.texts).not.toContain('이 장비는 더 어두운 별도 보지만 우리 자료에는 그 별들이 없어.');
+              expect(r.texts.length, `${tag}: 안내는 다섯 줄까지`).toBeLessThanOrEqual(5);
               expect(r.texts.some((x) => ZERO_NOTES.includes(x)), `${tag}: 별이 없다는 안내는 성단 안의 별이 0 일 때만`).toBe(inside === 0);
               if (inside === 0) {
                 zero++;
@@ -1899,5 +1922,44 @@ describe('전체 검토 고침 4: 산개성단 — 낮에는 하늘 탓', () => 
     const r = run((ctx) => drawCluster(ctx, f, input(pleiades)), f);
     expect(r.result.notes).toContainEqual({ text: '하늘이 밝아서 성단의 별이 안 보여.', basis: 'assumed' });
     expect(r.texts).not.toContain('이 장비로는 성단의 별이 보이지 않아.');
+  });
+});
+
+describe('전체 검토 고침 3: 자료의 등급 안내(R16)는 세 그리기가 같은 한 문장으로', () => {
+  const R16_8 = '이 화면의 별은 8등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.';
+  const notesOf = (draw: DrawTarget, t: Target, e: Equipment, skyState = NIGHT) => {
+    const f = frameOf(e, 1, 37, SIZE, skyState);
+    return run((ctx) => draw(ctx, f, input(t)), f).result.notes;
+  };
+  it('이중성: 알비레오 70AZ·20mm 밤에는 마지막 줄, 맨눈 밤(한계 6.5 ≤ 8)과 낮에는 없다', () => {
+    const albireo = targetById('albireo')!;
+    const n = notesOf(drawDouble, albireo, S70);
+    expect(n[n.length - 1]).toEqual({ text: R16_8, basis: 'cited' });
+    expect(notesOf(drawDouble, albireo, EYE).map((x) => x.text)).not.toContain(R16_8);
+    expect(notesOf(drawDouble, albireo, S70, DAY).map((x) => x.text)).not.toContain(R16_8);
+  });
+  it('산개성단: 플레이아데스 쌍안경 밤에는 같은 문장(예전 "이 장비는 더 어두운 별도 보지만…"은 없다), 맨눈 밤에는 없다', () => {
+    const n = notesOf(drawCluster, pleiades, BINO);
+    expect(n[n.length - 1]).toEqual({ text: R16_8, basis: 'cited' });
+    expect(n.map((x) => x.text)).not.toContain('이 장비는 더 어두운 별도 보지만 우리 자료에는 그 별들이 없어.');
+    expect(n.some((x) => /개 이상이 보여\.$/.test(x.text))).toBe(true); // "이 수 이상"의 문장은 그대로
+    expect(notesOf(drawCluster, pleiades, EYE).map((x) => x.text)).not.toContain(R16_8);
+    expect(notesOf(drawCluster, pleiades, BINO, DAY).map((x) => x.text)).not.toContain(R16_8);
+  });
+  it('구상성단·성운·은하: M13 8"·X-Cel 밤에는 같은 문장(시야 안에 자료의 별이 하나도 없어도: 빈 시야가 자료의 한계 때문이다), 맨눈 밤에는 없다', () => {
+    const m13 = targetById('m13')!;
+    const f = frameOf(XCEL8, 1, 37, SIZE);
+    expect(starsInView(input(m13), m13.position!, f)).toHaveLength(0);
+    const n = notesOf(DRAWERS.globular!, m13, XCEL8);
+    expect(n[n.length - 1]).toEqual({ text: R16_8, basis: 'cited' });
+    expect(notesOf(DRAWERS.globular!, m13, EYE).map((x) => x.text)).not.toContain(R16_8);
+  });
+  it('도우미: 주변 별 자료가 없으면 6.5등급, 한계가 자료의 등급과 같거나 얕으면 말하지 않는다', () => {
+    const bare: Target = { ...targetById('albireo')!, field: undefined };
+    expect(completeToMagOf(bare)).toBe(6.5);
+    expect(catalogueNotice(bare, { limitingMag: 7 })).toEqual({ text: '이 화면의 별은 6.5등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.', basis: 'cited' });
+    expect(catalogueNotice(bare, { limitingMag: 6.5 })).toBeNull();
+    expect(catalogueNotice(targetById('albireo')!, { limitingMag: 8 })).toBeNull();
+    expect(catalogueNotice(targetById('albireo')!, { limitingMag: 8.01 })).toEqual({ text: R16_8, basis: 'cited' });
   });
 });

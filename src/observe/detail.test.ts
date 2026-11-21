@@ -584,7 +584,9 @@ describe('fix round 1', () => {
     for (const c of COMBOS) {
       const r = clusterDetail(p, mergedStarsFor(p), c.o.limitingMag, c.o.trueFovDeg);
       expect(r.steps.find((s) => s.id === 'cluster-count')!.basis).toBe('derived');
-      for (const st of r.steps.filter((x) => x.id === 'cluster-data-limit')) expect(st.basis).toBe('derived');
+      // 자료의 한계 안내는 단계가 아니라 그리는 쪽의 R16 한 문장이다(전체 검토 고침 3). 자료의 한계 판정은 그대로 남는다.
+      expect(r.steps.some((x) => x.id === 'cluster-data-limit')).toBe(false);
+      expect(r.dataLimited).toBe(c.o.limitingMag > 8);
     }
   });
 

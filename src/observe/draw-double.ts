@@ -15,7 +15,7 @@ import { starAtEpoch } from '../astro/stars';
 import { doubleDetail, fieldGeometryBasis } from './detail';
 import { EYE_TOO_FAINT_NOTE, SKY_TOO_BRIGHT_NOTE, TOO_FAINT_NOTE } from './draw-saturn';
 import { fieldOffsetDeg } from './eyepiece-geometry';
-import { componentOffsetsArcsec, starsInView } from './field-stars';
+import { catalogueNotice, componentOffsetsArcsec, starsInView } from './field-stars';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { fillDot, starColor, starRadiusPx } from './star-dot';
 
@@ -26,6 +26,10 @@ const OVERLAP_FRACTION = 0.8;
 const SPLIT_MIN_GAP_PX = 1;
 /** 갈라진 쌍을 떼려고 점을 줄일 때의 가장 작은 반지름(px). */
 const MIN_DOT_PX = 0.5;
+/** 관측창의 안내는 다섯 줄까지. */
+const MAX_NOTES = 5;
+/** 단계 문장이 말한 것을 안내 자료로 다시 말하는 문장(다섯 줄을 넘으면 먼저 뺀다). */
+const REPEATS_A_STEP = /^double-(alcor-cited|epsilon-cited|.+-nasa)$/;
 export const SMALLER_DOTS_NOTE = '별의 점은 실제 보이는 것보다 작게 그렸어.';
 export const CANNOT_SPLIT_NOTE = '이 화면에서는 두 별을 갈라 그릴 수 없어.';
 
@@ -206,7 +210,8 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   }
 
   // 둘레의 별, 그다음 이중성(어두운 것부터)
-  for (const s of starsInView(input, centre, frame)) {
+  const fieldStars = starsInView(input, centre, frame);
+  for (const s of fieldStars) {
     fillDot(ctx, frame.cx + frame.px(s.x), frame.cy + frame.px(s.y), starRadiusPx(s.mag, frame.limitingMag, frame.radiusPx), starColor(s.ci));
   }
   const order = [...placed.values()].filter((g) => g.inField && !g.mergedAway && !g.faint).sort((a, b) => b.mag - a.mag);
@@ -242,11 +247,20 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   }
   if (quiet.has('Alcor')) hidden.add('double-alcor-cited');
   if (quiet.has('ε² C')) hidden.add('double-epsilon-cited');
-  const notes: Note[] = [];
+  const notes: (Note & { stepId?: string })[] = [];
   for (const st of detail.steps) {
     if (hidden.has(st.id) || notes.some((m) => m.text === st.textKo)) continue;
-    notes.push({ text: st.textKo, basis: st.basis });
+    notes.push({ text: st.textKo, basis: st.basis, stepId: st.id });
   }
   for (const n of extra) if (!notes.some((m) => m.text === n.text)) notes.push(n);
-  return { notes };
+  // R16: 자료가 담은 등급보다 깊이 보이면 그렇다고 한다(마지막 줄). 안내가 다섯 줄을 넘게 되면 단계 문장을 거듭 말하는
+  // 안내 자료의 문장(같은 갈라짐을 출처로 다시 말한다)을 뒤에서부터 뺀다. 지금은 거문고자리 엡실론의 쌍안경 확대 1 에서만 일어난다.
+  const notice = catalogueNotice(t, frame);
+  if (notice) {
+    for (let i = notes.length - 1; i >= 0 && notes.length + 1 > MAX_NOTES; i--) {
+      if (REPEATS_A_STEP.test(notes[i].stepId ?? '')) notes.splice(i, 1);
+    }
+    notes.push(notice);
+  }
+  return { notes: notes.map(({ text, basis }) => (basis === undefined ? { text } : { text, basis })) };
 }

@@ -3,7 +3,7 @@
 import { starAtEpoch } from '../astro/stars';
 import type { Target } from '../targets/targets';
 import { fieldOffsetDeg, offsetFromCentre } from './eyepiece-geometry';
-import type { DrawInput, ObserveFrame } from './frame';
+import type { DrawInput, Note, ObserveFrame } from './frame';
 
 const DEG = Math.PI / 180;
 /** 짝별의 자리에서 이 안의 하늘의 별은 그 짝별로 본다(WDS 와 HYG 의 자리는 20″쯤 다를 수 있다). */
@@ -99,4 +99,30 @@ export function starsInView(
   frame: ObserveFrame,
 ): { x: number; y: number; mag: number; ci: number | null; id: number }[] {
   return inView(fieldStarsAtEpoch(input), centre, frame);
+}
+
+// ---------------------------------------------------------------- R16: 자료가 빠짐없이 담은 등급의 안내
+/** 하늘의 별 목록(stars.v1.json)이 담은 가장 어두운 등급. 대상의 주변 별이 없으면 이 등급까지가 화면의 별이다. */
+export const SKY_STARS_COMPLETE_MAG = 6.5;
+
+/** 이 대상의 화면에 그리는 별이 빠짐없이 들어 있는 등급: 주변 별 자료가 있으면 그 completeToMag(8.0), 없으면 6.5. */
+export function completeToMagOf(t: Target): number {
+  return t.field ? t.field.completeToMag : SKY_STARS_COMPLETE_MAG;
+}
+
+/** "8등급", "6.5등급": 자료의 값을 소수 첫째 자리까지(0 이면 정수로) 쓴다. */
+const magText = (mag: number) => (Math.round(mag * 10) / 10).toString();
+export const catalogueLimitText = (completeToMag: number) =>
+  `이 화면의 별은 ${magText(completeToMag)}등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.`;
+
+/**
+ * 설계 §9, 판정 R16. 자료의 별(둘레의 별)을 그리는 화면에서 지금의 한계 등급(하늘 밝기를 뺀 값)이 자료가 빠짐없이 담은
+ * 등급보다 깊으면 "이 화면의 별은 N등급까지만 들어 있어. …" 한 문장. 등급은 자료에서 온 값이라 출처 있음이다. 아니면 null.
+ * 시야 안에 자료의 별이 하나도 없어도 말한다: 빈 시야가 바로 자료의 한계 때문일 수 있다(8"·X-Cel 로 본 M13).
+ * 이중성, 산개성단, 구상성단·성운·은하 그리기가 함께 쓴다(같은 말을 한다).
+ */
+export function catalogueNotice(t: Target, frame: Pick<ObserveFrame, 'limitingMag'>): Note | null {
+  const complete = completeToMagOf(t);
+  if (!(frame.limitingMag > complete)) return null;
+  return { text: catalogueLimitText(complete), basis: 'cited' };
 }
