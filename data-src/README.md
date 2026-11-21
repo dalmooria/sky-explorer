@@ -49,3 +49,16 @@ Source, pinned:
   - sha256 `9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b` (the script refuses any other file).
   - Licence: public domain. Terms of use read on 2026-11-21 (https://www.naturalearthdata.com/about/terms-of-use/): "All versions of Natural Earth raster + vector map data found on this website are in the public domain. You may use the maps in any manner, including modifying the content and design, electronic dissemination, and offset printing." and "No permission is needed to use Natural Earth. Crediting the authors is unnecessary."
 - Properties used: `NAME`, `LATITUDE`, `LONGITUDE`, `POP_MAX` (the larger `POP_MAX` wins when a name appears twice). The `TIMEZONE` field is not used; IANA names are written in the script.
+
+## World map land grid (`tools/build-world-map.mjs`)
+
+Re-download and rebuild:
+
+    node tools/build-world-map.mjs --fetch
+
+Source, pinned (same repository and commit as the cities):
+
+- https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a56bd078437bca8184e78163e5039ad19/geojson/ne_110m_land.geojson -> `ne_110m_land.geojson` (not committed)
+  - sha256 `9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9` (the script refuses any other file).
+  - Licence: public domain, same terms of use as above (checked 2026-11-21).
+- Output `src/map/land-mask.v1.json`: a 180 x 90 grid of 2 degree cells; a cell is land when its centre is inside a land polygon (even-odd rule).
