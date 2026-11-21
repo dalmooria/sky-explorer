@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { PLACES } from '../data/places';
 import { instantToLocal, localToInstant } from '../time/zoned';
-import type { Conditions } from '../state/conditions';
+import type { Conditions as AllConditions } from '../state/conditions';
 import { createPlayback, NIGHT_SKY_MS_PER_REAL_SECOND, YEAR_DAYS_PER_REAL_SECOND } from './playback';
+
+type Conditions = Pick<AllConditions, 'place' | 'instant'>; // 재생은 장소와 순간만 쓴다
 
 const seoul = PLACES[0];
 const start: Conditions = { place: seoul, instant: new Date('2026-11-20T12:00:00Z') };

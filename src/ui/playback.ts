@@ -5,7 +5,7 @@ export type PlaybackMode = 'off' | 'night' | 'year';
 
 export interface Playback {
   /** 경과 시간(ms)을 쌓고, 그만큼 흐른 새 순간을 돌려준다. */
-  advance(c: Conditions, elapsedMs: number): Date;
+  advance(c: Pick<Conditions, 'place' | 'instant'>, elapsedMs: number): Date;
   reset(): void;
 }
 

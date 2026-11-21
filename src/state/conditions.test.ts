@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { PLACES } from '../data/places';
+import type { Equipment } from '../optics/equipment';
 import { instantToLocal } from '../time/zoned';
 import { createConditionStore, initialConditions } from './conditions';
 
@@ -54,5 +55,85 @@ describe('createConditionStore', () => {
     off();
     store.setInstant(new Date('2026-12-01T00:00:00Z'));
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('equipment and target', () => {
+  const make = () => createConditionStore(initialConditions(new Date('2026-11-20T03:00:00Z')));
+  const scope: Equipment = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-25mm' };
+
+  test('defaults: naked eye, no target', () => {
+    expect(make().get()).toMatchObject({ equipment: { kind: 'eye' }, targetId: null });
+  });
+  test('initial equipment and target are used; invalid ones fall back', () => {
+    const base = initialConditions(new Date('2026-11-20T03:00:00Z'));
+    expect(createConditionStore({ ...base, equipment: scope, targetId: 'moon' }).get()).toMatchObject({ equipment: scope, targetId: 'moon' });
+    const bad = createConditionStore({ ...base, equipment: { kind: 'scope', scopeId: 'x', eyepieceId: 'y' } as Equipment, targetId: 'sun' });
+    expect(bad.get()).toMatchObject({ equipment: { kind: 'eye' }, targetId: null });
+  });
+  test('setEquipment changes only equipment and reports it', () => {
+    const store = make();
+    const { place, instant } = store.get();
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setEquipment(scope);
+    expect(store.get().equipment).toEqual(scope);
+    expect(store.get().place).toBe(place);
+    expect(store.get().instant).toBe(instant);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn.mock.calls[0][1]).toEqual({ place: false, instant: false, equipment: true, target: false });
+  });
+  test('setEquipment with an equal value does not notify; invalid is ignored', () => {
+    const store = make();
+    store.setEquipment(scope);
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setEquipment({ ...scope });
+    store.setEquipment({ kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'astromaster-20mm' });
+    store.setEquipment({ kind: 'nope' } as unknown as Equipment);
+    expect(fn).not.toHaveBeenCalled();
+    expect(store.get().equipment).toEqual(scope);
+  });
+  test('setTarget changes only the target and reports it', () => {
+    const store = make();
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setTarget('moon');
+    expect(store.get().targetId).toBe('moon');
+    expect(fn.mock.calls[0][1]).toEqual({ place: false, instant: false, equipment: false, target: true });
+    store.setTarget('moon');
+    expect(fn).toHaveBeenCalledTimes(1);
+    store.setTarget(null);
+    expect(store.get().targetId).toBeNull();
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+  test('the sun and unknown ids are ignored', () => {
+    const store = make();
+    store.setTarget('moon');
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setTarget('sun');
+    store.setTarget('no-such-target');
+    expect(store.get().targetId).toBe('moon');
+    expect(fn).not.toHaveBeenCalled();
+  });
+  test('changing place or instant keeps equipment and target; changed marks only them', () => {
+    const store = make();
+    store.setEquipment(scope);
+    store.setTarget('moon');
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setPlace(sydney);
+    expect(fn.mock.calls[0][1]).toEqual({ place: true, instant: false, equipment: false, target: false });
+    store.setInstant(new Date('2026-12-01T00:00:00Z'));
+    expect(fn.mock.calls[1][1]).toEqual({ place: false, instant: true, equipment: false, target: false });
+    expect(store.get()).toMatchObject({ equipment: scope, targetId: 'moon' });
+  });
+  test('a listener taking one argument still works', () => {
+    const store = make();
+    const seen: string[] = [];
+    store.subscribe((c) => seen.push(c.place.id));
+    store.setPlace(sydney);
+    expect(seen).toEqual(['sydney']);
   });
 });

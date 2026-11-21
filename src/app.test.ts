@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, type App, type AppScene } from './app';
 import { myPlace, type requestMyLocation } from './location/my-location';
+import { EQUIPMENT_KEY } from './state/equipment-store';
 import { LAST_PLACE_KEY } from './state/last-place';
 import type { CameraPose } from './world/camera-rig';
 import { SITE } from './world/terrain';
@@ -225,5 +226,39 @@ describe('createApp: startup with a stored my-location place', () => {
     expect(first.textContent).toBe('내 위치');
     expect(first.getAttribute('aria-current')).toBe('true');
     expect(requestLocation).not.toHaveBeenCalled();
+  });
+});
+
+describe('createApp: equipment and target', () => {
+  const scope = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-10mm' } as const;
+
+  test('changing only equipment or target does not call scene.update; place and instant do', () => {
+    start();
+    const calls = fake.scene.update.mock.calls.length;
+    app.store.setEquipment(scope);
+    app.store.setTarget('moon');
+    app.store.setEquipment({ kind: 'eye' });
+    app.store.setTarget(null);
+    expect(fake.scene.update.mock.calls.length).toBe(calls);
+    app.store.setInstant(new Date('2026-12-01T12:00:00Z'));
+    expect(fake.scene.update.mock.calls.length).toBe(calls + 1);
+  });
+
+  test('starts with the saved equipment', () => {
+    start({ [EQUIPMENT_KEY]: JSON.stringify(scope) });
+    expect(app.store.get().equipment).toEqual(scope);
+  });
+
+  test('starts with the naked eye when nothing usable is saved', () => {
+    start({ [EQUIPMENT_KEY]: '{broken' });
+    expect(app.store.get().equipment).toEqual({ kind: 'eye' });
+  });
+
+  test('saves the equipment when it changes, and not when only the target changes', () => {
+    start();
+    app.store.setTarget('moon');
+    expect(storage.data.has(EQUIPMENT_KEY)).toBe(false);
+    app.store.setEquipment(scope);
+    expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toEqual(scope);
   });
 });

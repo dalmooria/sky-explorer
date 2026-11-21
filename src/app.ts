@@ -7,6 +7,7 @@ import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
 import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
 import type { SkyScene, View } from './sky/sky-scene';
 import { createConditionStore, initialConditions, type ConditionStore } from './state/conditions';
+import { loadEquipment, saveEquipment } from './state/equipment-store';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { loadSettings, saveSettings } from './state/settings';
 import { createControls, type Controls } from './ui/controls';
@@ -65,11 +66,17 @@ export function createApp(deps: AppDeps): App {
   const disposers: Array<() => void> = [];
 
   // 마지막으로 본 도시(없으면 서울)의 오늘 현지 21:00
-  const store = createConditionStore(initialConditions(now(), loadLastPlace(deps.storage)));
+  const store = createConditionStore({
+    ...initialConditions(now(), loadLastPlace(deps.storage)),
+    equipment: loadEquipment(deps.storage),
+  });
   let lastPlaceKey = placeKey(store.get().place);
   let explorer: Explorer | null = null;
   disposers.push(
-    store.subscribe((c) => {
+    store.subscribe((c, changed) => {
+      if (changed.equipment) saveEquipment(c.equipment, deps.storage);
+      // 장비나 대상만 바뀔 때는 하늘을 다시 계산하지 않는다.
+      if (!changed.place && !changed.instant) return;
       scene.update(c.place, c.instant);
       if (placeKey(c.place) !== lastPlaceKey) {
         lastPlaceKey = placeKey(c.place);
