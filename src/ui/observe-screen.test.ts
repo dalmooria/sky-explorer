@@ -52,6 +52,17 @@ vi.mock('../astro/suggest', async (importOriginal) => {
   };
 });
 
+/** 크기 자료가 없는 가짜 대상: 각지름(천체)도, 크기도, 이중성 간격도 없다. 실제 대상 목록에는 그런 대상이 없어서 만들어 넣는다. */
+const NO_SIZE_ID = vi.hoisted(() => 'no-size-fixture');
+vi.mock('../targets/targets', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../targets/targets')>();
+  const fixture = {
+    id: NO_SIZE_ID, nameKo: '크기 없는 가짜', kind: 'galaxy', position: { raHours: 5, decDeg: 20 },
+    mag: 9, magBand: 'V', sizeArcmin: null, firstFour: false, source: 'test', sourceUrl: '', licence: '', checked: '',
+  } as import('../targets/targets').Target;
+  return { ...actual, targetById: (id: string) => (id === NO_SIZE_ID ? fixture : actual.targetById(id)) };
+});
+
 const info = (state: Observability, extra: Partial<ObservabilityInfo> = {}): ObservabilityInfo => ({
   state, moonlit: false, altDeg: 40, azDeg: 180, sunAltDeg: -40, sunSeparationDeg: 120, ...extra,
 });
@@ -313,6 +324,30 @@ describe('수치', () => {
     expect(r['대상의 겉보기 크기'].value).toMatch(/″/);
     expect(q('.os-numbers').textContent).toContain(REAL_DATA_NOTE);
   });
+  test('글자 그대로의 값(손으로 계산): 70AZ·20mm, 쌍안경 7x50, 맨눈', () => {
+    // 70AZ·20mm: 900/20 = 45배, 50°/45 = 1.111°, 70/45 = 1.56mm, (70/7)² = 100, 138/70 = 1.971″,
+    // max(1.971, 120/45 = 2.667) = 2.67″, 7.5 + 5·log10(7) = 11.73, 2 × 70 = 140
+    const want70: Record<string, string> = {
+      '배율': '45배', '실제 시야': '1.11° (67′)', '구경': '70mm', '사출동공': '1.6mm', '집광력': '눈의 100배',
+      '분해능': '1.97″', '가장 작은 세부': '2.67″', '한계 등급': '11.7등급', '최대 유효 배율': '140배', '상의 방향': '바로 선 상',
+    };
+    // 쌍안경 7x50: 7배, 6.6°, 50/7 = 7.14mm, (50/7)² = 51.0, 138/50 = 2.76″, max(2.76, 120/7 = 17.14) = 17.1″,
+    // 7.5 + 5·log10(5) = 10.99, 2 × 50 = 100
+    const wantBino: Record<string, string> = {
+      '배율': '7배', '실제 시야': '6.60° (396′)', '구경': '50mm', '사출동공': '7.1mm', '집광력': '눈의 51배',
+      '분해능': '2.76″', '가장 작은 세부': '17.1″', '한계 등급': '11.0등급', '최대 유효 배율': '100배', '상의 방향': '바로 선 상',
+    };
+    // 맨눈: 관례값(동공 7mm, 시력 120″, 6.5등급)
+    const wantEye: Record<string, string> = {
+      '배율': '1배', '실제 시야': '60.00° (3600′)', '구경': '눈동자 7mm', '사출동공': '7.0mm', '집광력': '눈의 1배',
+      '분해능': '120″', '가장 작은 세부': '120″', '한계 등급': '6.5등급', '최대 유효 배율': '맨눈이라 해당 없어', '상의 방향': '바로 선 상',
+    };
+    for (const [eq, want] of [[SCOPE_70, want70], [BINO, wantBino], [NAKED_EYE, wantEye]] as const) {
+      buildWith(eq);
+      const r = rows();
+      for (const [label, value] of Object.entries(want)) expect(r[label].value, `${JSON.stringify(eq)} ${label}`).toBe(value);
+    }
+  });
   test('X-Cel 9mm 의 실제 시야는 시야 조리개 식이라 "계산"', () => {
     buildWith({ kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'xcel-lx-9mm' });
     expect(rows()['실제 시야'].basis).toBe('계산');
@@ -398,16 +433,11 @@ describe('수치', () => {
       expect(labels.slice(i - 1, i + 2)).toEqual(['상의 방향', '대상의 밝기', id === 'albireo' ? '별 사이 간격' : '대상의 겉보기 크기']);
     }
   });
-  test('크기 자료가 없는 대상은 "이 대상은 크기 자료가 없어"', () => {
-    // 크기도 각지름도 이중성 간격도 없는 가짜 대상을 쓰는 대신, 모든 실제 대상이 어느 한 값을 갖는지 확인한다
-    for (const t of TARGETS) {
-      const has = t.body !== undefined || t.sizeArcmin !== null || (t.double?.components.length ?? 0) > 0;
-      if (!has) {
-        buildWith(NAKED_EYE, t.id);
-        expect(rows()['대상의 겉보기 크기'].value).toBe('이 대상은 크기 자료가 없어');
-      }
-    }
-    expect(TARGETS.length).toBeGreaterThan(0);
+  test('크기 자료가 없는 대상은 "이 대상은 크기 자료가 없어"(근거 없음)', () => {
+    buildWith(NAKED_EYE, NO_SIZE_ID);
+    expect(q('.os-name').textContent).toBe('크기 없는 가짜');
+    expect(rows()['대상의 겉보기 크기']).toMatchObject({ value: '이 대상은 크기 자료가 없어', basis: '' });
+    expect(rows()['별 사이 간격']).toBeUndefined();
   });
 });
 
