@@ -5,6 +5,7 @@
 // 진짜 캔버스와 같게 한 점:
 // - arc 와 ellipse: 변환이 닮음 변환(회전, 같은 비율의 확대, 뒤집기)이면 arc 는 원, ellipse 는 타원으로 기록한다.
 //   확대 비율이 x, y 에서 다르거나 기울이면 arc 도 타원(ellipse 도형: 긴 반지름 rx, 짧은 반지름 ry, 긴 축의 회전)으로 기록한다.
+// - drawImage: 변환과 자르기를 따른다. 대상 사각형의 모서리를 변환을 적용해 기록한다.
 // - putImageData: 변환, 자르기, 투명도를 모두 무시한다. 모서리는 항상 단위 행렬로 놓고 clipActive 는 false 로 기록한다.
 // - stroke: 선의 굵기(lineWidthPx = lineWidth × 변환의 확대)를 기록하고, drawnOutside 는 그 절반만큼 더 나간 것으로 센다.
 // - shadowBlur 와 shadowColor 를 호출마다 기록한다(관측창에는 빛무리를 쓰지 않는다).
@@ -293,6 +294,14 @@ export function createFakeContext(): FakeContext {
     },
     createImageData(w: number, h: number) {
       return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4), colorSpace: 'srgb' };
+    },
+    drawImage(img: { width?: number; height?: number }, ...a: number[]) {
+      // 진짜 캔버스처럼 변환과 자르기를 따른다. 기록하는 도형은 대상 사각형(변환을 적용한 모서리).
+      let dx: number, dy: number, dw: number, dh: number;
+      if (a.length >= 8) [, , , , dx, dy, dw, dh] = a;
+      else if (a.length >= 4) [dx, dy, dw, dh] = a;
+      else [dx, dy, dw, dh] = [a[0], a[1], img.width ?? 0, img.height ?? 0];
+      record('drawImage', [img, ...a], [rectShape('image', dx, dy, dw, dh)], true);
     },
     putImageData(img: { width: number; height: number }, dx: number, dy: number) {
       // 진짜 캔버스처럼 변환, 자르기, 투명도를 무시한다.

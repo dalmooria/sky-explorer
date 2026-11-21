@@ -101,6 +101,31 @@ describe('createFakeContext', () => {
     expect(s.corners[2]).toEqual({ x: 5, y: 5 });
   });
 
+  test('drawImage 는 변환과 자르기를 따른다(대상 사각형의 모서리를 화면 좌표로)', () => {
+    const { ctx, log } = createFakeContext();
+    const src = { width: 4, height: 2 } as unknown as CanvasImageSource;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(50, 50, 10, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.translate(10, 20);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(src, 1, 2, 6, 3);
+    ctx.restore();
+    ctx.drawImage(src, 5, 6);
+    const [a, b] = log.draws();
+    expect(a.op).toBe('drawImage');
+    expect(a.clipActive).toBe(true);
+    const s = a.shapes[0];
+    if (s.type !== 'image') throw new Error('image');
+    expect(s.corners[0].x).toBeCloseTo(8, 9); // (1, 2) 를 90° 돌려 (−2, 1), 옮겨 (8, 21)
+    expect(s.corners[0].y).toBeCloseTo(21, 9);
+    expect(s.corners[2].x).toBeCloseTo(5, 9); // (7, 5) → (−5, 7) → (5, 27)
+    expect(s.corners[2].y).toBeCloseTo(27, 9);
+    expect(b.clipActive).toBe(false);
+    expect(b.shapes[0]).toMatchObject({ type: 'image', x: 5, y: 6, width: 4, height: 2 });
+  });
+
   test('putImageData 는 자르기도 무시한다(자르기 밖으로 나가면 밖으로 센다)', () => {
     const { ctx, log } = createFakeContext();
     ctx.save();

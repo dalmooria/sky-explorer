@@ -490,6 +490,17 @@ describe('해 가까이 (R22)', () => {
 });
 
 describe('그리는 함수', () => {
+  test('화면 밖 그림판: 넘겨준 것을 그리는 함수에 그대로 준다. 바꿔 낀 2D 그리기만 있으면(캔버스 없음) 주지 않는다', () => {
+    const createLayer = vi.fn((w: number, h: number) => ({ ctx: createFakeContext().ctx, source: { width: w, height: h } as unknown as CanvasImageSource }));
+    build({ extra: { createLayer } });
+    screen.open();
+    expect(drawn[0].input.createLayer).toBe(createLayer);
+    screen.destroy();
+    build();
+    screen.open();
+    expect(drawn[0].input.createLayer).toBeUndefined();
+  });
+
   test('프레임과 입력: 관측창으로 잘린 상태에서 불리고, 대상·장소·순간·별을 받는다', () => {
     screen.open();
     const d = drawn[0];

@@ -118,6 +118,19 @@ describe('saturnDetail', () => {
     expect(tier(T8_X, 40, 5)).toBe('ring');
   });
 
+  it.runIf(CAPABILITIES.ringDimensions)('Cassini denied only by the tilt: the step says the rings are too flat (8" X-Cel at 133x, tilt 6 deg)', () => {
+    const flat = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: -6 }, T8_X.o);
+    expect(flat.ring).toBe('ring');
+    const step = flat.steps.find((s) => s.id === 'saturn-no-cassini')!;
+    expect(step.textKo).toBe('지금은 고리가 많이 누워 있어서 고리 사이의 가는 선이 안 보여.');
+    expect(step.basis).toBe('assumed');
+    // magnification or width short: the old wording stays
+    const low = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: -6 }, T70_20.o);
+    expect(low.steps.find((s) => s.id === 'saturn-no-cassini')!.textKo).toBe('고리 사이의 가는 어두운 선은 이 장비로는 아직 안 보여.');
+    const open = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, T5_X.o); // 139x but the division is narrower than its resolution
+    expect(open.steps.find((s) => s.id === 'saturn-no-cassini')!.textKo).toBe('고리 사이의 가는 어두운 선은 이 장비로는 아직 안 보여.');
+  });
+
   it('gap and Cassini width follow the ring geometry', () => {
     if (!CAPABILITIES.ringDimensions || !RING) return;
     const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, T8_X.o);

@@ -95,6 +95,11 @@ export interface DrawInput {
   place: Place;
   when: Date;
   skyStars: readonly Star[];
+  /**
+   * 화면 밖 그림판(레이어)을 만든다. 달은 원판을 한 번 그려 두고 다시 쓴다(drawImage 는 변환과 자르기를 따른다).
+   * 없으면(시험, 캔버스가 없는 곳) 관측창에 직접 칠한다. 그리는 함수는 DOM 을 직접 쓰지 않는다.
+   */
+  createLayer?: (width: number, height: number) => { ctx: CanvasRenderingContext2D; source: CanvasImageSource };
 }
 export interface Note {
   text: string;
@@ -109,14 +114,20 @@ export type DrawTarget = (ctx: CanvasRenderingContext2D, frame: ObserveFrame, in
 const NIGHT_RGB = [6, 8, 16] as const;
 const DAY_RGB = [128, 160, 200] as const;
 
-function skyColour(brightness: number): string {
+/** 관측창 바탕의 색(0~255 세 값). `drawFrameBackground` 가 칠하는 색과 같다. */
+export function skyRgb(brightness: number): [number, number, number] {
   const c = NIGHT_RGB.map((n, i) => Math.round(n + (DAY_RGB[i] - n) * brightness));
+  return [c[0], c[1], c[2]];
+}
+
+function skyColour(brightness: number): string {
+  const c = skyRgb(brightness);
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 }
 
-/** 확대 단계마다 다른 테두리: 1 은 실선, 4 와 16 은 간격이 다른 점선(화면만 보고도 단계를 안다). */
 /** 테두리의 굵기(px). 관측창보다 큰 대상(달)은 테두리를 덮지 않게 이만큼 안쪽까지만 그린다. */
 export const BORDER_WIDTH_PX = 2;
+/** 확대 단계마다 다른 테두리: 1 은 실선, 4 와 16 은 간격이 다른 점선(화면만 보고도 단계를 안다). */
 const BORDER_DASH: Record<Zoom, number[]> = { 1: [], 4: [10, 6], 16: [2, 6] };
 
 /**

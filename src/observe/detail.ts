@@ -149,9 +149,12 @@ export function saturnDetail(view: { ringMajorArcsec: number | null; ringTiltDeg
     }
   }
   if (ring === 'ring') {
+    // 장비는 충분한데(배율, 분해능) 고리의 기울기만 모자라면 이유를 기울기로 말한다.
+    const onlyTilt =
+      cassiniArcsec >= o.resolutionArcsec && o.magnification >= CASSINI_MIN_MAGNIFICATION && Math.abs(view.ringTiltDeg) < CASSINI_MIN_TILT_DEG;
     steps.push({
       id: 'saturn-no-cassini',
-      textKo: '고리 사이의 가는 어두운 선은 이 장비로는 아직 안 보여.',
+      textKo: onlyTilt ? '지금은 고리가 많이 누워 있어서 고리 사이의 가는 선이 안 보여.' : '고리 사이의 가는 어두운 선은 이 장비로는 아직 안 보여.',
       basis: 'assumed',
     });
   }

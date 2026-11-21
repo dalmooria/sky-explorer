@@ -61,6 +61,15 @@ describe('moonView', () => {
     }
   });
 
+  it('칭동은 astronomy-engine Libration 의 elon, elat (지구 중심)', async () => {
+    const { Libration } = await import('astronomy-engine');
+    for (const iso of ['2026-11-20T12:00:00Z', '2027-02-03T00:00:00Z']) {
+      const when = new Date(iso);
+      const l = Libration(when);
+      expect(moonView(seoul, when).librationDeg).toEqual({ lon: l.elon, lat: l.elat });
+    }
+  });
+
   it('적경·적위는 J2000 (bodyJ2000 과 같다)', async () => {
     const { bodyJ2000 } = await import('./bodies');
     const when = new Date('2026-11-20T12:00:00Z');

@@ -6,7 +6,7 @@ import { createSkyTable, suggest, suggestClearOfSun, type SkyTable, type Suggest
 import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
 import { zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
-import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawResult, type Note, type ObserveFrame, type Zoom } from '../observe/frame';
+import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawInput, type DrawResult, type Note, type ObserveFrame, type Zoom } from '../observe/frame';
 import { equipmentLabel, type ImageOrientation } from '../optics/equipment';
 import { EYE_PUPIL_MM, opticsOf, type Basis, type OpticsResult } from '../optics/optics';
 import type { ConditionStore } from '../state/conditions';
@@ -66,6 +66,11 @@ export interface ObserveScreenDeps {
   /** 관측창(캔버스)의 CSS 크기. 기본은 배치가 정한 한 변. jsdom 에서는 배치가 없으므로 시험이 바꿔 끼운다. */
   canvasSize?: () => { width: number; height: number };
   createContext?: (canvas: HTMLCanvasElement) => CanvasRenderingContext2D | null;
+  /**
+   * 화면 밖 그림판을 만드는 곳(달이 원판을 그려 두고 다시 쓴다). 없으면 진짜 캔버스일 때 document 의 canvas 로 만든다.
+   * `createContext` 를 바꿔 낀 시험에서는(캔버스 없음) 주지 않는다.
+   */
+  createLayer?: DrawInput['createLayer'];
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
   drawers?: typeof DRAWERS;
@@ -345,6 +350,28 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   }
 
   // ---- 그리기
+  /** undefined: 아직 정하지 않음, null: 그림판 없음. */
+  let layerFactory: DrawInput['createLayer'] | null | undefined = deps.createLayer;
+  function getLayerFactory(): DrawInput['createLayer'] {
+    if (layerFactory === undefined) {
+      if (deps.createContext) layerFactory = null;
+      else {
+        const probe = document.createElement('canvas').getContext('2d');
+        layerFactory = probe
+          ? (w, h) => {
+              const c = document.createElement('canvas');
+              c.width = w;
+              c.height = h;
+              const lctx = c.getContext('2d');
+              if (!lctx) throw new Error('layer canvas has no 2d context');
+              return { ctx: lctx, source: c };
+            }
+          : null;
+      }
+    }
+    return layerFactory ?? undefined;
+  }
+
   function getContext(): CanvasRenderingContext2D | null {
     if (!ctxTried) {
       ctxTried = true;
@@ -455,7 +482,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
         context.save();
         try {
           drawFrameBackground(context, frame);
-          result = drawer(context, frame, { target: t, place, when: instant, skyStars: deps.skyStars });
+          result = drawer(context, frame, { target: t, place, when: instant, skyStars: deps.skyStars, createLayer: getLayerFactory() });
           drawerFailureLogged = false;
         } catch (err) {
           failed = true;

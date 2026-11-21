@@ -1,19 +1,25 @@
 // 이중성 그리기. 관측창의 가운데는 주별이다. 짝별마다 그 짝별을 잰 기준(from)과의 단계(doubleDetail)를 본다:
 //   single    — 기준 별의 묶음에 합친다(등급은 빛의 양으로 더하고, 자리는 밝기 중심, 색은 더 밝은 별의 색).
 //   elongated — 겹친 두 점(화면에서 떨어져 보이면 밝기 중심을 지킨 채 겹치는 거리까지 당긴다).
-//   split     — 따로 그린다.
+//   split     — 따로 그린다. 두 점의 가장자리 사이에 1px 이상의 틈이 있어야 한다. 모자라면 확대 16 이 아닐 때는 그대로(겹친 모습)
+//               두고 ZOOM_HINT, 확대 16 에서는 두 점을 같은 비율로 줄여(반지름 0.5px 아래로는 안 줄인다) 틈을 1px 로 만들고 안내한다.
 // 기준이 다른 짝별이면 그 짝별의 묶음에 합친다(거문고자리 엡실론의 D 는 C 에 합쳐지고 A 에 합쳐지지 않는다).
 // 둘레의 별은 starsInView 의 별(데이터에 있는 별)만 그린다.
 import { starAtEpoch } from '../astro/stars';
-import { doubleDetail, isDrawable } from './detail';
+import { doubleDetail } from './detail';
 import { fieldOffsetDeg } from './eyepiece-geometry';
 import { componentOffsetsArcsec, starsInView } from './field-stars';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { fillDot, starColor, starRadiusPx } from './star-dot';
 
 const PRIMARY = 'primary';
-/** 겹친 두 점: 가운데 사이의 거리를 두 반지름의 합의 이 비율 이하로 둔다(가정). */
+/** 겹친 두 점: 가운데 사이의 거리를 두 반지름의 합의 이 비율 이하로 둔다. 0.8 은 가정이다(분해능 아래의 간격에서만 쓰인다). */
 const OVERLAP_FRACTION = 0.8;
+/** 갈라진 쌍의 가장자리 사이에 있어야 할 틈(px). */
+const SPLIT_MIN_GAP_PX = 1;
+/** 갈라진 쌍을 떼려고 점을 줄일 때의 가장 작은 반지름(px). */
+const MIN_DOT_PX = 0.5;
+export const SMALLER_DOTS_NOTE = '별의 점은 실제 보이는 것보다 작게 그렸어.';
 
 interface Member {
   label: string;
@@ -122,15 +128,28 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     b.x = mx + (b.x - mx) * k;
     b.y = my + (b.y - my) * k;
   }
-  for (const c of detail.components) {
-    if (c.tier === 'split' && c.inField && !isDrawable(comps.find((x) => x.label === c.label)!.sepArcsec, frame) && frame.zoom < 16) {
+  // 갈라진 쌍: 틈이 1px 보다 작으면 확대 16 이 아닐 때는 ZOOM_HINT, 확대 16 에서는 점을 줄인다
+  for (const c of comps) {
+    const info = tierOf.get(c.label);
+    if (info?.tier !== 'split' || !info.inField) continue;
+    const a = placed.get(find(c.label));
+    const b = placed.get(find(c.from));
+    if (!a || !b || a === b) continue;
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (d >= a.r + b.r + SPLIT_MIN_GAP_PX) continue;
+    if (frame.zoom < 16) {
       addNote({ text: ZOOM_HINT });
+      continue;
     }
+    const f = Math.max(0, (d - SPLIT_MIN_GAP_PX) / (a.r + b.r));
+    a.r = Math.max(MIN_DOT_PX, Math.min(a.r, a.r * f));
+    b.r = Math.max(MIN_DOT_PX, Math.min(b.r, b.r * f));
+    addNote({ text: SMALLER_DOTS_NOTE, basis: 'assumed' });
   }
   // 시야 밖의 짝별은 그리지 않는다(그 짝별이 홀로 묶음일 때)
   for (const c of comps) {
     const g = placed.get(find(c.label));
-    if (g && !g.inField) addNote({ text: outOfFieldNote(c.label) });
+    if (g && !g.inField) addNote({ text: outOfFieldNote(c.label), basis: 'calculated' });
   }
 
   // 둘레의 별, 그다음 이중성(어두운 것부터)

@@ -1,4 +1,4 @@
-import { SearchMoonPhase } from 'astronomy-engine';
+import { Libration, SearchMoonPhase } from 'astronomy-engine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import shippedStars from '../../public/data/stars.v1.json';
 import { moonView } from '../astro/moon-view';
@@ -13,13 +13,13 @@ import { targetById, type Target } from '../targets/targets';
 import { clusterDetail, saturnDetail } from './detail';
 import { drawCluster } from './draw-cluster';
 import { drawDouble } from './draw-double';
-import { drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
+import { diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
 import { CASSINI_THINNER_NOTE, drawPlanet, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { createFakeContext, type Call, type Shape } from './fake-context';
 import { starsInView } from './field-stars';
 import { starRadiusPx } from './star-dot';
-import { DRAWERS, drawFrameBackground, makeFrame, ZOOM_HINT, type DrawInput, type DrawTarget, type ObserveFrame, type Zoom } from './frame';
+import { DRAWERS, drawFrameBackground, makeFrame, skyRgb, ZOOM_HINT, type DrawInput, type DrawTarget, type ObserveFrame, type Zoom } from './frame';
 import { CAPABILITIES, MOON_MAP, RING } from './reference-data';
 
 const DEG = Math.PI / 180;
@@ -103,6 +103,8 @@ function projectedExtent(rs: ReturnType<typeof rects>, cx: number, cy: number, u
   return { lo, hi };
 }
 
+const quarterV = () => moonAt(90, '2026-11-01T00:00:00Z').v;
+
 describe('그리기: 달', () => {
   const full = moonAt(180, '2026-11-01T00:00:00Z');
   const quarter = moonAt(90, '2026-11-01T00:00:00Z');
@@ -146,16 +148,26 @@ describe('그리기: 달', () => {
     }
   });
 
-  it.runIf(CAPABILITIES.moonMap)('쌍안경: 원판 안에 밝기가 다른 영역이 있다(차이 30 이상). 맨눈: 한 가지 밝기', () => {
+  it.runIf(CAPABILITIES.moonMap)('쌍안경: 원판 안에 밝기가 다른 영역이 있다(차이 30 이상)', () => {
     expect(MOON_MAP).not.toBeNull();
     const fb = frameOf(BINO, 1, full.q);
     const b = run((ctx) => drawMoonView(ctx, fb, full.v), fb);
     const greys = rects(b.draws).map((r) => greyOf(r.style));
     expect(Math.max(...greys) - Math.min(...greys)).toBeGreaterThanOrEqual(30);
-    const fe = frameOf(EYE, 1, full.q);
-    const e = run((ctx) => drawMoonView(ctx, fe, full.v), fe);
-    const styles = new Set(e.draws.map((c) => c.style.fillStyle));
-    expect(styles.size).toBe(1);
+  });
+
+  // 맨눈의 d = 120″ 로 평균해도 바다(수백 ″ 크기)는 남는다: 확대 16(원판 약 27px)에서 퍼짐이 0 에 가깝지 않다. 맨눈으로도 바다가 보이는 것과 맞다.
+  it.runIf(CAPABILITIES.moonMap)('맨눈 확대 16: 무늬를 d = 120″ 로 평균해서 쌍안경 확대 16 보다 밝기의 퍼짐이 작지만, 바다는 남는다', () => {
+    const spread = (e: Equipment) => {
+      const f = frameOf(e, 16, full.q);
+      const greys = rects(run((ctx) => drawMoonView(ctx, f, full.v), f).draws).map((r) => greyOf(r.style));
+      return Math.max(...greys) - Math.min(...greys);
+    };
+    const eye = spread(EYE);
+    const bino = spread(BINO);
+    console.info(`밝기의 퍼짐: 맨눈 확대 16 = ${eye}, 쌍안경 확대 16 = ${bino}`);
+    expect(eye).toBeLessThan(bino);
+    expect(eye).toBeGreaterThanOrEqual(30);
   });
 
   it('달 표면의 방향: 북극은 northPolePaDeg 쪽, 달의 동쪽(+경도, 위난의 바다 쪽)은 그보다 90° 작은 방향각. 상현달에서는 그 쪽이 밝다', () => {
@@ -174,7 +186,10 @@ describe('그리기: 달', () => {
 
   it.runIf(CAPABILITIES.moonMap)('망원경 안내: 달 지도의 한계. 8"·X-Cel: 달이 시야보다 커서 일부만 보여', () => {
     const f70 = frameOf(S70, 1, full.q);
-    expect(run((ctx) => drawMoonView(ctx, f70, full.v), f70).texts).toContain(MOON_TELESCOPE_NOTE);
+    const t70 = run((ctx) => drawMoonView(ctx, f70, full.v), f70).texts;
+    expect(t70).toContain(MOON_TELESCOPE_NOTE);
+    // 같은 말을 두 번 하지 않는다: 지도가 거칠다는 단계의 문장은 1/57 문장으로 대신한다
+    expect(t70.some((t) => t.startsWith('이 장비는 더 작은 무늬도 보지만'))).toBe(false);
     expect(MOON_TELESCOPE_NOTE).toBe('이 화면의 달 무늬는 달 지름의 1/57보다 작은 것은 담지 못해.');
     const fb = frameOf(BINO, 1, full.q);
     expect(run((ctx) => drawMoonView(ctx, fb, full.v), fb).texts).not.toContain(MOON_TELESCOPE_NOTE);
@@ -184,9 +199,14 @@ describe('그리기: 달', () => {
     expect(MOON_LARGER_NOTE).toBe('달이 시야보다 커서 일부만 보여.');
   });
 
-  it.skipIf(CAPABILITIES.moonMap)('달 지도가 없으면 안내에 "달의 무늬는 이 화면에 그리지 않았어."', () => {
-    const f = frameOf(S70, 1, full.q);
-    expect(run((ctx) => drawMoonView(ctx, f, full.v), f).texts).toContain('달의 무늬는 이 화면에 그리지 않았어.');
+  it('달 지도가 없으면(지도를 null 로 넣는다) 한 가지 밝기의 원판에 위상만, 안내에 "달의 무늬는 이 화면에 그리지 않았어."', () => {
+    const f = frameOf(S70, 1, quarter.q);
+    const r = run((ctx) => drawMoonView(ctx, f, quarter.v, { map: null }), f);
+    expect(r.texts).toContain('달의 무늬는 이 화면에 그리지 않았어.');
+    expect(r.texts).not.toContain(MOON_TELESCOPE_NOTE);
+    const greys = new Set(rects(r.draws).map((x) => x.style));
+    expect(rects(r.draws).length).toBeGreaterThan(0);
+    expect(greys.size).toBe(1);
   });
 
   it('모든 그리기가 관측창으로 잘려 있고, 자르기가 없어도 관측창 밖으로 나가지 않는다 (달이 시야보다 큰 8"·X-Cel)', () => {
@@ -231,6 +251,164 @@ describe('그리기: 달', () => {
       const ms = (performance.now() - t0) / n;
       console.info(`달 한 번 그리기: 관측창 ${side}px, ${ms.toFixed(1)} ms`);
       expect(ms).toBeLessThan(2000);
+    }
+  });
+});
+
+
+describe('그리기: 달 (작은 달의 위상, 칭동, 화면의 방향, 그려 둔 원판)', () => {
+  const NEAR_NEW = '지금은 달이 거의 보이지 않는 때야.';
+  const base = { angularDiameterDeg: 0.52, brightLimbPaDeg: 90, northPolePaDeg: 0, librationDeg: { lon: 0, lat: 0 } };
+  const rgbOf = (style: string) => /rgb\((\d+), (\d+), (\d+)\)/.exec(style)!.slice(1).map(Number);
+
+  it('지름 2px 아래의 달: 밝기는 바탕 + (보름의 밝기 − 바탕) × 조명 비율^0.5, 0.02 아래에서는 그리지 않고 안내한다', () => {
+    const f = frameOf(EYE, 1, 0);
+    expect(f.px(base.angularDiameterDeg)).toBeLessThan(2 * 2);
+    const at = (k: number) => run((ctx) => drawMoonView(ctx, f, { ...base, illuminatedFraction: k }), f);
+    const r0 = at(0.005);
+    expect(r0.draws).toEqual([]);
+    expect(r0.result.notes).toContainEqual({ text: NEAR_NEW, basis: 'assumed' });
+    const g = [0.1, 0.5, 1].map((k) => {
+      const r = at(k);
+      expect(r.draws).toHaveLength(1);
+      expect(r.texts).not.toContain(NEAR_NEW);
+      return rgbOf(r.draws[0].style.fillStyle);
+    });
+    for (let c = 0; c < 3; c++) {
+      expect(g[0][c]).toBeLessThan(g[1][c]);
+      expect(g[1][c]).toBeLessThan(g[2][c]);
+    }
+    const bg = skyRgb(f.skyBrightness);
+    for (let c = 0; c < 3; c++) expect(g[0][c]).toBe(Math.round(bg[c] + (g[2][c] - bg[c]) * Math.sqrt(0.1)));
+  });
+
+  it('큰 달에서도 조명 비율 0.02 아래면 안내하고, 가는 초승달은 그린다', () => {
+    const f = frameOf(S70, 1, 0);
+    const r = run((ctx) => drawMoonView(ctx, f, { ...base, illuminatedFraction: 0.015 }), f);
+    expect(r.result.notes).toContainEqual({ text: NEAR_NEW, basis: 'assumed' });
+    expect(rects(r.draws).length).toBeGreaterThan(0);
+    expect(run((ctx) => drawMoonView(ctx, f, { ...base, illuminatedFraction: 0.03 }), f).texts).not.toContain(NEAR_NEW);
+  });
+
+  it('칭동: 위난의 바다의 원판 위 자리가 칭동을 따라 옮겨 가고, 따로 계산한 자리와 1px 안에서 맞는다(지름 200px)', () => {
+    const days = Array.from({ length: 31 }, (_, d) => new Date(Date.UTC(2026, 10, 1 + d)));
+    const libs = days.map((d) => Libration(d));
+    const plus = libs.find((l) => l.elon > 4)!;
+    const minus = libs.find((l) => l.elon < -4)!;
+    expect(plus).toBeDefined();
+    expect(minus).toBeDefined();
+    // 따로 계산: 달 표면의 점을 z 축으로 −L, y 축으로 +B 돌려 지구를 향한 점을 (1, 0, 0) 에 둔다. 원판의 오른쪽(동) = y, 위(북) = z
+    const forward = (L: number, B: number, lon: number, lat: number) => {
+      const p = [Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.cos(lat * DEG) * Math.sin(lon * DEG), Math.sin(lat * DEG)];
+      const cl = Math.cos(-L * DEG), sl = Math.sin(-L * DEG);
+      const q1 = [cl * p[0] - sl * p[1], sl * p[0] + cl * p[1], p[2]];
+      const cb = Math.cos(B * DEG), sb = Math.sin(B * DEG);
+      const q2 = [cb * q1[0] + sb * q1[2], q1[1], -sb * q1[0] + cb * q1[2]];
+      return { e: q2[1], n: q2[2] };
+    };
+    const R = 100;
+    const ePlus = forward(plus.elon, plus.elat, 59, 17);
+    const eMinus = forward(minus.elon, minus.elat, 59, 17);
+    // 경도 칭동이 +면 동쪽 가장자리가 더 보여서 위난의 바다가 가운데 쪽으로 온다
+    expect(ePlus.e).toBeLessThan(eMinus.e);
+    expect((eMinus.e - ePlus.e) * R).toBeGreaterThan(5);
+    for (const [l, p] of [[plus, ePlus], [minus, eMinus]] as const) {
+      const s = diskToSurface(p.e, p.n, { lon: l.elon, lat: l.elat })!;
+      // 그리는 함수가 이 원판 자리에서 읽는 달 표면의 점이 위난의 바다다: 차이를 원판 위 거리로 1px 안
+      const back = forward(l.elon, l.elat, s.lonDeg, s.latDeg);
+      expect(Math.hypot(back.e - p.e, back.n - p.n) * R).toBeLessThan(1);
+      expect(Math.abs(s.lonDeg - 59)).toBeLessThan(1e-6);
+      expect(Math.abs(s.latDeg - 17)).toBeLessThan(1e-6);
+    }
+  });
+
+  it.runIf(CAPABILITIES.moonMap)('그리기 고리에서: 바로 선 상(북쪽 위)이면 고요의 바다와 위난의 바다(어두움)는 오른쪽, 티코(밝음)는 왼쪽. 좌우가 뒤집힌 상은 반대', () => {
+    const v = { ...base, illuminatedFraction: 1, brightLimbPaDeg: 0 };
+    for (const [e, sign] of [[S70, 1], [SE5, -1]] as const) {
+      const f = frameOf(e, 1, 0);
+      const rs = rects(run((ctx) => drawMoonView(ctx, f, v), f).draws);
+      const R = f.px(v.angularDiameterDeg / 2);
+      const greyAt = (x: number, y: number) => {
+        const r = rs.find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+        if (!r) throw new Error(`no pixel at ${x}, ${y}`);
+        return greyOf(r.style);
+      };
+      const at = (lon: number, lat: number, mirror = false) => {
+        const ee = Math.cos(lat * DEG) * Math.sin(lon * DEG) * (mirror ? -1 : 1);
+        return greyAt(f.cx + sign * R * ee, f.cy - R * Math.sin(lat * DEG));
+      };
+      expect(at(31, 9) + 15).toBeLessThan(at(31, 9, true)); // 고요의 바다(동쪽)가 거울 자리보다 어둡다
+      expect(at(-11, -43)).toBeGreaterThan(at(-11, -43, true) + 15); // 티코(서쪽)가 거울 자리보다 밝다
+      expect(at(59, 17)).toBeLessThan(115); // 위난의 바다는 어둡다(둘레의 고지는 140 넘음)
+    }
+  });
+
+  it('그려 둔 원판: 1분 뒤에는 다시 만들지 않고 drawImage 한 번(자르기 안). 확대나 장비가 바뀌면 다시 만든다', () => {
+    let builds = 0;
+    const layers: ReturnType<typeof createFakeContext>[] = [];
+    const createLayer = (w: number, h: number) => {
+      builds++;
+      const fc = createFakeContext();
+      layers.push(fc);
+      return { ctx: fc.ctx, source: { width: w, height: h } as unknown as CanvasImageSource };
+    };
+    const moonT = targetById('moon')!;
+    const t0 = new Date('2026-11-18T10:00:00Z');
+    const t1 = new Date(t0.getTime() + 60000);
+    const draw = (f: ObserveFrame, when: Date) => run((ctx) => DRAWERS.moon!(ctx, f, { ...input(moonT, when), createLayer }), f);
+    const f = frameOf(S70, 1, 30);
+    const a = draw(f, t0);
+    expect(builds).toBe(1);
+    expect(a.draws.filter((c) => c.op === 'drawImage')).toHaveLength(1);
+    expect(a.draws.filter((c) => c.op === 'fillRect')).toHaveLength(0);
+    const b = draw(f, t1);
+    expect(builds).toBe(1);
+    expect(b.draws).toHaveLength(1);
+    expect(b.draws[0].op).toBe('drawImage');
+    expect(b.draws[0].clipActive).toBe(true);
+    draw(frameOf(S70, 4, 30), t1);
+    expect(builds).toBe(2);
+    draw(frameOf(XCEL8, 1, 30), t1);
+    expect(builds).toBe(3);
+    draw(frameOf(XCEL8, 1, 30), t1);
+    expect(builds).toBe(3);
+  });
+
+  it('그려 둔 원판을 돌려 놓은 그림이 관측창에 직접 칠한 그림과 같다(바로 선 상, 좌우 뒤집힌 상, 180° 돌린 상)', () => {
+    const v = { ...quarterV(), librationDeg: { lon: 5, lat: -3 } };
+    for (const e of [S70, SE5, { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-25mm' } as Equipment]) {
+      const f = frameOf(e, 4, 37); // 무늬가 픽셀보다 커서 반 칸 어긋남의 영향이 작은 크기
+      const direct = rects(run((ctx) => drawMoonView(ctx, f, v), f).draws);
+      let layer: ReturnType<typeof createFakeContext> | null = null;
+      const createLayer = (w: number, h: number) => {
+        layer = createFakeContext();
+        return { ctx: layer.ctx, source: { width: w, height: h } as unknown as CanvasImageSource };
+      };
+      const viaLayer = run((ctx) => drawMoonView(ctx, f, v, { createLayer }), f);
+      const di = viaLayer.draws.find((c) => c.op === 'drawImage')!;
+      const put = (layer as unknown as ReturnType<typeof createFakeContext>).log.calls.find((c) => c.op === 'putImageData')!;
+      const img = put.args[0] as { width: number; height: number; data: Uint8ClampedArray };
+      const [dx, dy, dw, dh] = di.args.slice(1) as number[];
+      const [a, b, c, d, tx, ty] = di.transform;
+      const det = a * d - b * c;
+      const diffs: number[] = [];
+      for (const r of direct) {
+        const sx = r.x + 0.5;
+        const sy = r.y + 0.5;
+        // 화면 → 그림의 지역 좌표(변환의 역) → 그림의 픽셀
+        const lx = (d * (sx - tx) - c * (sy - ty)) / det;
+        const ly = (-b * (sx - tx) + a * (sy - ty)) / det;
+        const px = Math.floor(((lx - dx) / dw) * img.width);
+        const py = Math.floor(((ly - dy) / dh) * img.height);
+        const k = (py * img.width + px) * 4;
+        if (img.data[k + 3] === 0) continue;
+        diffs.push(Math.abs(img.data[k] - greyOf(r.style)));
+      }
+      // 돌려 놓은 그림의 픽셀은 화면 픽셀과 반 칸쯤 어긋나서 무늬의 가장자리에서는 조금 다르다. 방향이 틀리면 거의 모든 곳이 크게 다르다.
+      diffs.sort((x, y) => x - y);
+      expect(diffs.length).toBeGreaterThan(20);
+      expect(diffs[Math.floor(diffs.length / 2)]).toBeLessThanOrEqual(2);
+      expect(diffs[Math.floor(diffs.length * 0.95)]).toBeLessThanOrEqual(10);
     }
   });
 });
@@ -351,6 +529,45 @@ describe('그리기: 토성', () => {
     expect(r.draws).toHaveLength(1);
   });
 
+  it('고리가 옆으로 선 때 짧은 지름이 1px 이상이면 긴 지름만큼의 가는 선(1px)을 더 그린다', () => {
+    const f = frameOf(S70, 16);
+    const tilt = 3;
+    const v = { ...OPEN, ringTiltDeg: tilt, ringMinorArcsec: OPEN.ringMajorArcsec! * Math.sin(tilt * DEG) };
+    const det = saturnDetail(v, f.optics);
+    expect(det.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(true);
+    expect(f.px(v.ringMinorArcsec / 3600)).toBeGreaterThanOrEqual(1);
+    const r = run((ctx) => drawSaturnView(ctx, f, v), f);
+    const lines = r.draws.filter((c) => c.op === 'stroke');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].lineWidthPx).toBe(1);
+    const line = lines[0].shapes[0];
+    if (line.type !== 'poly') throw new Error('poly');
+    const [p0, p1] = line.points;
+    expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeCloseTo(f.px(v.ringMajorArcsec! / 3600), 9);
+    const ringAngle = screenAngleDeg(v.northPolePaDeg + 90, f.zenithAngleDeg, f.optics.orientation);
+    expect(near180(Math.atan2(p1.x - p0.x, -(p1.y - p0.y)) / DEG, ringAngle)).toBeLessThan(1e-6);
+    expect(filledCircles(r.draws)).toHaveLength(1);
+    expect(r.texts).toContain('고리가 옆으로 서 있어서 거의 안 보여.');
+  });
+
+  it('점이나 귀 모양을 실제보다 크게 그릴 때는 그 단계의 문장이나 ZOOM_HINT 가 함께 있다', () => {
+    const cases: [Equipment, Zoom, string][] = [
+      [EYE, 1, '토성은 작은 점으로 보여.'],
+      [BINO, 1, '고리가 토성 양옆으로 튀어나온 귀처럼 보여.'],
+      [BINO, 16, '고리가 토성 양옆으로 튀어나온 귀처럼 보여.'],
+      [S70, 1, ZOOM_HINT],
+      [XCEL8, 1, ZOOM_HINT],
+    ];
+    for (const [e, zoom, note] of cases) {
+      const f = frameOf(e, zoom);
+      const r = run((ctx) => drawSaturnView(ctx, f, OPEN), f);
+      const sh = r.draws[0].shapes[0];
+      const size = sh.type === 'arc' ? sh.r : sh.type === 'ellipse' ? sh.ry : 0;
+      expect(size).toBeGreaterThan(f.px(OPEN.diskArcsec / 3600) / 2); // 실제 원판보다 크게 그렸다
+      expect(r.texts).toContain(note);
+    }
+  });
+
   it('RING 이 없으면 원판만 그리고 "고리는 이 화면에 그리지 않았어."', () => {
     const f = frameOf(S70, 16);
     const r = run((ctx) => drawSaturnView(ctx, f, { ...OPEN, ringMajorArcsec: null, ringMinorArcsec: null }), f);
@@ -429,6 +646,55 @@ describe('그리기: 알비레오', () => {
     expect(a8.y).toBeCloseTo(-a5.y, 9);
   });
 
+  it('갈라진(split) 쌍은 가장자리 사이에 1px 이상의 틈이 있다. 아니면 확대 16 이 아닐 때 ZOOM_HINT, 확대 16 에서는 점을 줄이고 안내한다', () => {
+    const SMALLER = '별의 점은 실제 보이는 것보다 작게 그렸어.';
+    const S8 = { kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'starsense-8-25mm' } as Equipment;
+    const cases: [string, string, Equipment, Zoom][] = [
+      ['acrux', 'B', S70, 16],
+      ['acrux', 'B', SE5, 16],
+      ['epsilon-lyrae', 'ε¹ B', XCEL8, 16],
+      ['albireo', 'B', XCEL8, 1],
+      ['albireo', 'B', S8, 1],
+    ];
+    let shrunk = 0;
+    let hinted = 0;
+    for (const size of [SIZE, { width: 580, height: 580 }]) {
+      for (const [id, label, e, zoom] of cases) {
+        const t = targetById(id)!;
+        const f = frameOf(e, zoom, 30, size);
+        const r = run((ctx) => drawDouble(ctx, f, input(t)), f);
+        const sepArcsec = t.double!.components.find((c) => c.label === label)!.sepArcsec;
+        const dots = dotsNearCentre(r.draws, f, f.px(sepArcsec / 3600) + 1);
+        const tag = `${id} ${label} zoom ${zoom} size ${size.width}`;
+        expect(dots, tag).toHaveLength(2);
+        const [a, b] = dots;
+        const gap = Math.hypot(a.cx - b.cx, a.cy - b.cy) - a.r - b.r;
+        if (zoom === 16) {
+          expect(gap, tag).toBeGreaterThanOrEqual(1 - 1e-9);
+          expect(Math.min(a.r, b.r), tag).toBeGreaterThanOrEqual(0.5);
+          if (r.texts.includes(SMALLER)) {
+            shrunk++;
+            expect(r.result.notes, tag).toContainEqual({ text: SMALLER, basis: 'assumed' });
+          }
+        } else if (gap < 1 - 1e-9) {
+          expect(r.texts, tag).toContain(ZOOM_HINT);
+          hinted++;
+        }
+      }
+    }
+    // 리뷰의 예(200px): Acrux 70AZ, 5SE 확대 16 은 줄여야 하고, 알비레오 8" 확대 1 은 1px 에 못 미치면 ZOOM_HINT
+    expect(shrunk).toBeGreaterThanOrEqual(2);
+    expect(hinted + shrunk).toBeGreaterThanOrEqual(2);
+  });
+
+  it('줄이지 않아도 되면 점의 크기는 등급대로이고 안내가 없다(알비레오 쌍안경 확대 16)', () => {
+    const f = frameOf(BINO, 16);
+    const r = run((ctx) => drawDouble(ctx, f, input(albireo)), f);
+    expect(r.texts).not.toContain('별의 점은 실제 보이는 것보다 작게 그렸어.');
+    const dots = dotsNearCentre(r.draws, f, f.px(60 / 3600));
+    for (const d of dots) expect([starRadiusPx(albireo.double!.primaryMag, f.limitingMag, f.radiusPx), starRadiusPx(albireo.double!.components[0].mag, f.limitingMag, f.radiusPx)].some((x) => Math.abs(x - d.r) < 1e-9)).toBe(true);
+  });
+
   it('하늘의 별 목록의 알비레오 B 를 두 번 그리지 않는다', () => {
     const f = frameOf(S70, 16);
     const r = run((ctx) => drawDouble(ctx, f, input(albireo)), f);
@@ -471,6 +737,7 @@ describe('그리기: 알비레오', () => {
     const f = frameOf(XCEL8, 4);
     const r = run((ctx) => drawDouble(ctx, f, input(mizar)), f);
     expect(r.texts).toContain('짝별 Alcor는 시야 밖에 있어.');
+    expect(r.result.notes).toContainEqual({ text: '짝별 Alcor는 시야 밖에 있어.', basis: 'calculated' });
     expect(r.texts).not.toContain('짝별 B는 시야 밖에 있어.');
     for (const c of filledCircles(r.draws)) expect(Math.hypot(c.cx - f.cx, c.cy - f.cy)).toBeLessThanOrEqual(f.radiusPx);
   });
@@ -560,10 +827,17 @@ describe('꾸밈 없음', () => {
 
 describe('확대와 단계', () => {
   it('확대하면 크기만 커지고 단계는 그대로다', () => {
-    // 토성: 70AZ 확대 4 와 16 은 같은 단계(ring)이고 원판의 크기만 네 배
-    const f4 = frameOf(S70, 4);
-    const f16 = frameOf(S70, 16);
-    expect(saturnDetail(OPEN, f4.optics).ring).toBe(saturnDetail(OPEN, f16.optics).ring);
+    // 토성: 8"·X-Cel 확대 4 와 16 은 같은 단계의 문장이고, 원판과 고리의 크기만 네 배
+    const sat = (zoom: Zoom) => {
+      const f = frameOf(XCEL8, zoom);
+      const r = run((ctx) => drawSaturnView(ctx, f, OPEN), f);
+      return { steps: r.texts.filter((t) => t !== ZOOM_HINT && t !== CASSINI_THINNER_NOTE), disk: filledCircles(r.draws)[0].r, ring: Math.max(...filledEllipses(r.draws).map((e) => e.rx)) };
+    };
+    const s4 = sat(4);
+    const s16 = sat(16);
+    expect(s16.steps).toEqual(s4.steps);
+    expect(s16.disk / s4.disk).toBeCloseTo(4, 9);
+    expect(s16.ring / s4.ring).toBeCloseTo(4, 9);
     // 알비레오: 맨눈에서 확대 16 으로도 점 하나 (위 시험), 쌍안경 확대 4→16 은 간격만 네 배
     const at = (zoom: Zoom) => {
       const f = frameOf(BINO, zoom);
