@@ -242,3 +242,100 @@ describe('explorer', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 });
+
+describe('explorer hooks (setView, lockLook, setModeLocked, onMove)', () => {
+  test('setView: 걷기 시점 고도 60 은 40, onView 한 번, 모드가 바뀌지 않으면 subscribe 0, 어둠 적응 그대로', () => {
+    const t = setup();
+    const seen = vi.fn();
+    const sub = vi.fn();
+    t.explorer.onView(seen);
+    t.explorer.subscribe(sub);
+    t.explorer.setView({ azDeg: 10, altDeg: 60, fovDeg: 50 }, 'walk');
+    expect(t.explorer.state().view).toEqual({ azDeg: 10, altDeg: 40, fovDeg: 50 });
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(sub).not.toHaveBeenCalled();
+    expect(t.scene.setAdaptation).not.toHaveBeenCalled();
+    expect(t.onEnterSky).not.toHaveBeenCalled();
+  });
+  test('setView: 하늘로 바로, blend 1, subscribe 한 번, 하늘 범위로 자름, 어둠 적응 그대로', () => {
+    const t = setup();
+    const sub = vi.fn();
+    t.explorer.subscribe(sub);
+    t.explorer.setView({ azDeg: 90, altDeg: 80, fovDeg: 70 }, 'sky');
+    expect(t.explorer.state()).toMatchObject({ mode: 'sky', blend: 1, view: { azDeg: 90, altDeg: 80, fovDeg: 70 } });
+    expect(sub).toHaveBeenCalledTimes(1);
+    expect(t.scene.setAdaptation).not.toHaveBeenCalled();
+    expect(t.poses.at(-1)!.view.altDeg).toBe(80);
+  });
+  test('setView: 전환 애니메이션 중이어도 바로 정하고 애니메이션을 취소한다', () => {
+    const t = setup({ alt: 25 });
+    t.explorer.toggleMode();
+    t.frame(100);
+    const mid = t.explorer.state().blend;
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(1);
+    t.explorer.setView({ azDeg: 0, altDeg: 10, fovDeg: 70 }, 'walk');
+    expect(t.explorer.state()).toMatchObject({ mode: 'walk', blend: 0 });
+    t.frame(100);
+    expect(t.explorer.state().blend).toBe(0);
+  });
+  test('lockLook: look 과 방향키 돌기가 시선을 바꾸지 않고, setView 는 된다, 풀면 다시 된다', () => {
+    const t = setup({ turn: 1 });
+    const seen = vi.fn();
+    t.explorer.onView(seen);
+    t.explorer.lockLook(true);
+    t.explorer.look(70, 35);
+    t.frame(250, 4);
+    expect(t.explorer.state().view).toEqual({ azDeg: 180, altDeg: 0, fovDeg: 70 });
+    expect(seen).not.toHaveBeenCalled();
+    t.explorer.setView({ azDeg: 45, altDeg: 5, fovDeg: 70 }, 'walk');
+    expect(t.explorer.state().view.azDeg).toBe(45);
+    t.explorer.lockLook(false);
+    t.frame(250, 1);
+    expect(t.explorer.state().view.azDeg).toBeCloseTo(45 + TURN_DEG_PER_SEC / 4);
+    t.input.turn = 0;
+    const az = t.explorer.state().view.azDeg;
+    t.explorer.look(70, 0);
+    expect(t.explorer.state().view.azDeg).toBeCloseTo(az - 7);
+  });
+  test('setModeLocked: toggleMode, 자동 전환이 일어나지 않는다', () => {
+    const t = setup({ alt: 25 });
+    t.explorer.setModeLocked(true);
+    t.explorer.toggleMode();
+    expect(t.explorer.state().mode).toBe('walk');
+    t.explorer.look(0, 70);
+    expect(t.explorer.state().mode).toBe('walk');
+    t.explorer.setModeLocked(false);
+    t.explorer.toggleMode();
+    expect(t.explorer.state().mode).toBe('sky');
+  });
+  test('setModeLocked: 하늘 보기에서 걷기 키가 걷기로 바꾸지 않고 캐릭터도 움직이지 않는다, setView 는 된다, 풀면 복원', () => {
+    const t = setup({ mode: 'sky', alt: 60, move: { forward: 1, strafe: 0 } });
+    t.explorer.setModeLocked(true);
+    t.frame(250, 4);
+    expect(t.explorer.state().mode).toBe('sky');
+    expect(t.explorer.state().walker).toEqual({ x: SITE.x, z: SITE.z });
+    t.explorer.setView({ azDeg: 0, altDeg: 10, fovDeg: 70 }, 'walk');
+    expect(t.explorer.state().mode).toBe('walk');
+    t.frame(250, 4);
+    expect(t.explorer.state().walker.z).toBeCloseTo(SITE.z);
+    t.explorer.setModeLocked(false);
+    t.frame(250, 4);
+    expect(t.explorer.state().walker.z).not.toBeCloseTo(SITE.z);
+  });
+  test('onMove: 자리가 바뀐 프레임마다, 서 있으면 부르지 않고, 해제하면 더는 부르지 않는다', () => {
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    const moved = vi.fn();
+    const off = t.explorer.onMove(moved);
+    t.frame(250, 3);
+    expect(moved).toHaveBeenCalledTimes(3);
+    expect(moved.mock.calls[2][0].z).toBeCloseTo(SITE.z + 2.25, 5);
+    t.input.move = { forward: 0, strafe: 0 };
+    t.frame(250, 2);
+    expect(moved).toHaveBeenCalledTimes(3);
+    off();
+    t.input.move = { forward: 1, strafe: 0 };
+    t.frame(250, 2);
+    expect(moved).toHaveBeenCalledTimes(3);
+  });
+});

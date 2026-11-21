@@ -26,6 +26,8 @@ export interface ConditionStore {
   setEquipment(equipment: Equipment): void;
   /** 모르는 id 와 'sun' 은 무시한다(해는 관측 대상이 될 수 없다). */
   setTarget(targetId: string | null): void;
+  /** 검사와 자르기를 모두 한 뒤 구독자를 한 번만 부른다. 순간은 새 장소의 시간대로 자른다. 모르는 대상 id 나 잘못된 장비는 그 필드만 그대로 둔다. */
+  setAll(next: Partial<Pick<Conditions, 'place' | 'instant' | 'equipment' | 'targetId'>>): void;
   subscribe(listener: (c: Conditions, changed: Changed) => void): () => void;
 }
 
@@ -72,6 +74,13 @@ export function createConditionStore(initial: {
     },
     setTarget(targetId) {
       if (validTarget(targetId)) set({ ...current, targetId });
+    },
+    setAll(next) {
+      const place = next.place ?? current.place;
+      const instant = clampInstant(place.timeZone, next.instant ?? current.instant);
+      const equipment = next.equipment !== undefined && isValidEquipment(next.equipment) ? normalizeEquipment(next.equipment) : current.equipment;
+      const targetId = next.targetId !== undefined && validTarget(next.targetId) ? next.targetId : current.targetId;
+      set({ place, instant, equipment, targetId });
     },
     subscribe(listener) {
       listeners.add(listener);

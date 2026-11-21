@@ -521,3 +521,73 @@ describe('controls: compact bottom panel', () => {
     expect(document.querySelector<HTMLElement>('.ctl-steps')!.hidden).toBe(false);
   });
 });
+
+describe('controls hooks (options, playback lock)', () => {
+  beforeEach(() => setup());
+
+  test('options() returns the current options as a copy', () => {
+    expect(controls.options()).toEqual({ lines: true, names: false });
+    click(byText('별자리 이름'));
+    expect(controls.options()).toEqual({ lines: true, names: true });
+    controls.options().lines = false;
+    expect(controls.options().lines).toBe(true);
+  });
+  test('setOptions updates the scene and every aria-pressed, and the next click toggles from the new value', () => {
+    const lines = byText('별자리 선');
+    const names = byText('별자리 이름');
+    controls.setOptions({ lines: false, names: true });
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
+    expect(lines.getAttribute('aria-pressed')).toBe('false');
+    expect(names.getAttribute('aria-pressed')).toBe('true');
+    expect(controls.options()).toEqual({ lines: false, names: true });
+    click(names);
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: false });
+    expect(names.getAttribute('aria-pressed')).toBe('false');
+    click(lines);
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false });
+  });
+  test('setPlaybackLocked stops running playback and disables both buttons; clicks do nothing', () => {
+    const night = byText('하룻밤 흘려보내기');
+    const year = byText('한 해 넘겨 보기');
+    click(night);
+    expect(night.getAttribute('aria-pressed')).toBe('true');
+    controls.setPlaybackLocked(true);
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+    expect(night.getAttribute('aria-disabled')).toBe('true');
+    expect(year.getAttribute('aria-disabled')).toBe('true');
+    click(night);
+    click(year);
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+    expect(year.getAttribute('aria-pressed')).toBe('false');
+  });
+  test('Space and Enter on a locked playback button do nothing', () => {
+    const night = byText('하룻밤 흘려보내기');
+    controls.setPlaybackLocked(true);
+    for (const key of [' ', 'Enter']) {
+      night.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      night.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+      click(night); // 브라우저는 키보드 활성화를 click 으로 바꿔 보낸다
+    }
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+  });
+  test('unlock removes aria-disabled and does not resume playback; locking again works; other controls keep working', () => {
+    const night = byText('하룻밤 흘려보내기');
+    click(night);
+    controls.setPlaybackLocked(true);
+    controls.setPlaybackLocked(false);
+    expect(night.hasAttribute('aria-disabled')).toBe(false);
+    expect(byText('한 해 넘겨 보기').hasAttribute('aria-disabled')).toBe(false);
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+    click(night);
+    expect(night.getAttribute('aria-pressed')).toBe('true');
+    controls.setPlaybackLocked(true);
+    expect(night.getAttribute('aria-pressed')).toBe('false');
+    expect(night.getAttribute('aria-disabled')).toBe('true');
+    const before = store.get().instant.getTime();
+    click(byText('하루 ▶'));
+    expect(store.get().instant.getTime()).toBeGreaterThan(before);
+    store.setInstant(new Date('2026-01-01T00:00:00Z'));
+    click(byText('지금'));
+    expect(store.get().instant.getTime()).not.toBe(new Date('2026-01-01T00:00:00Z').getTime());
+  });
+});

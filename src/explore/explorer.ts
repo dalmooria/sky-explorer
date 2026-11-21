@@ -28,6 +28,14 @@ export interface Explorer {
   toggleMode(): void;
   setAutoSkyView(on: boolean): void;
   resetWalker(): void;
+  /** 모드와 시선을 전환 애니메이션 없이 바로 정한다. 고도는 그 모드의 범위로 자른다. 어둠 적응은 건드리지 않는다. 잠금과 상관없이 동작한다. */
+  setView(view: View, mode: ViewMode): void;
+  /** 켜면 look() 과 방향키 돌기가 시선을 바꾸지 않는다. setView 는 그대로 동작한다. */
+  lockLook(on: boolean): void;
+  /** 켜면 toggleMode, 걷기 키에 의한 전환, 자동 전환이 일어나지 않고 걷기 입력은 무시된다. setView 는 그대로 동작한다. */
+  setModeLocked(on: boolean): void;
+  /** 캐릭터의 자리가 바뀐 프레임마다 부른다. */
+  onMove(listener: (walker: { x: number; z: number }) => void): () => void;
   subscribe(listener: (state: ExplorerState) => void): () => void;
   onView(listener: (view: View) => void): () => void;
   destroy(): void;
@@ -59,6 +67,9 @@ export function createExplorer(deps: Deps): Explorer {
   let holdUntilRelease = false;
   const stateListeners = new Set<(s: ExplorerState) => void>();
   const viewListeners = new Set<(v: View) => void>();
+  const moveListeners = new Set<(w: { x: number; z: number }) => void>();
+  let lookLocked = false;
+  let modeLocked = false;
 
   const snapshot = (): ExplorerState => ({
     walker: { ...walker },
@@ -133,12 +144,13 @@ export function createExplorer(deps: Deps): Explorer {
     const prevNear = near;
     let viewChanged = false;
 
-    const turn = totalTurn();
+    const turn = lookLocked ? 0 : totalTurn();
     if (turn !== 0) {
       view = { ...view, azDeg: wrap360(view.azDeg + (turn * TURN_DEG_PER_SEC * dt) / 1000) };
       viewChanged = true;
     }
-    const move = totalMove();
+    const prevWalker = walker;
+    const move = modeLocked ? { forward: 0, strafe: 0 } : totalMove();
     const pressed = move.forward !== 0 || move.strafe !== 0;
     if (!pressed) holdUntilRelease = false;
     const moving = pressed && !(holdUntilRelease && vm.mode === 'sky');
@@ -159,6 +171,10 @@ export function createExplorer(deps: Deps): Explorer {
     apply();
     if (viewChanged) emitView();
     if (vm.mode !== prevMode || near !== prevNear) emitState();
+    if (walker.x !== prevWalker.x || walker.z !== prevWalker.z) {
+      const w = { x: walker.x, z: walker.z };
+      for (const l of [...moveListeners]) l(w);
+    }
   };
 
   const unsubscribeFrame = scene.onBeforeRender(frame);
@@ -167,6 +183,7 @@ export function createExplorer(deps: Deps): Explorer {
   return {
     state: snapshot,
     look(dxPx, dyPx) {
+      if (lookLocked) return;
       const degPerPx = view.fovDeg / Math.max(1, deps.viewportHeight());
       const from = view.altDeg;
       const to = clampAlt(vm.mode, from + dyPx * degPerPx);
@@ -180,7 +197,7 @@ export function createExplorer(deps: Deps): Explorer {
           type: 'look',
           fromAltDeg: from,
           toAltDeg: to,
-          autoSwitch: autoSkyView,
+          autoSwitch: autoSkyView && !modeLocked,
           moving: m.forward !== 0 || m.strafe !== 0,
         }),
       );
@@ -189,6 +206,7 @@ export function createExplorer(deps: Deps): Explorer {
       if (vm.mode !== prevMode) emitState();
     },
     toggleMode() {
+      if (modeLocked) return;
       const prevMode = vm.mode;
       const changed = enter(viewModeReducer(vm, { type: 'toggle' }));
       if (vm.mode === 'sky') {
@@ -211,6 +229,25 @@ export function createExplorer(deps: Deps): Explorer {
       apply();
       if (near !== prevNear) emitState();
     },
+    setView(next, mode) {
+      const prevMode = vm.mode;
+      vm = { mode, blend: mode === 'sky' ? 1 : 0 };
+      view = { ...next, altDeg: clampAlt(mode, next.altDeg) };
+      holdUntilRelease = false;
+      apply();
+      emitView();
+      if (mode !== prevMode) emitState();
+    },
+    lockLook(on) {
+      lookLocked = on;
+    },
+    setModeLocked(on) {
+      modeLocked = on;
+    },
+    onMove(l) {
+      moveListeners.add(l);
+      return () => void moveListeners.delete(l);
+    },
     subscribe(l) {
       stateListeners.add(l);
       return () => void stateListeners.delete(l);
@@ -223,6 +260,7 @@ export function createExplorer(deps: Deps): Explorer {
       unsubscribeFrame();
       stateListeners.clear();
       viewListeners.clear();
+      moveListeners.clear();
     },
   };
 }

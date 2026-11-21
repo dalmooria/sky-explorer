@@ -3,7 +3,7 @@ import { darkestInstant, nextDarkInstant, starVisibility } from '../astro/sky-li
 import type { Place } from '../astro/types';
 import type { ConditionStore } from '../state/conditions';
 import type { SkyScene, View } from '../sky/sky-scene';
-import { DEFAULT_SKY_OPTIONS } from '../sky/sky-options';
+import { DEFAULT_SKY_OPTIONS, type SkyOptions } from '../sky/sky-options';
 import { instantToLocal, localToInstant, MAX_LOCAL, shiftDate, type WallTime } from '../time/zoned';
 import { createDatePicker } from './controls-date';
 import { equipmentLabel, equipmentShortLabel } from '../optics/equipment';
@@ -48,6 +48,12 @@ export interface ControlsDeps {
 export interface Controls {
   setView(view: View): void;
   stopPlayback(): void;
+  /** 지금 켜고 끄는 표시 설정. */
+  options(): SkyOptions;
+  /** 장면과 모든 켜고 끄는 버튼의 눌림을 함께 바꾼다. */
+  setOptions(options: SkyOptions): void;
+  /** 켜면 흘려보내기를 멈추고 두 재생 버튼을 끈다(aria-disabled). 끄면 다시 쓸 수 있지만 재생을 되살리지는 않는다. */
+  setPlaybackLocked(on: boolean): void;
   /** 화면이 열리거나 닫힌 뒤에 부른다: 도시 버튼의 열림 표시와 낮 안내를 다시 맞춘다. */
   syncMap(): void;
   /** 아래 판의 "◀ 하루 … 계절 ▶" 줄을 접거나 편다. 시각 막대, "지금", 흘려보내기 단추는 그대로다. */
@@ -163,11 +169,13 @@ export function createControls(deps: ControlsDeps): Controls {
   // ---- 위 오른쪽: 나침반과 켜고 끄기
   const topRight = div('ctl-panel ctl-top-right idle-fade');
   const compass = div('ctl-compass');
-  const options = { ...DEFAULT_SKY_OPTIONS };
+  const options: SkyOptions = { ...DEFAULT_SKY_OPTIONS };
+  const toggleSyncs: Array<() => void> = [];
   const toggle = (text: string, key: 'lines' | 'names') => {
     const b = button('ctl-btn ctl-toggle', text);
     const sync = () => b.setAttribute('aria-pressed', String(options[key]));
     sync();
+    toggleSyncs.push(sync);
     b.addEventListener('click', () => {
       options[key] = !options[key];
       sync();
@@ -225,6 +233,7 @@ export function createControls(deps: ControlsDeps): Controls {
     stopPlayback();
     store.setInstant(now());
   });
+  let playbackLocked = false;
   const playBtns = new Map<Exclude<PlaybackMode, 'off'>, HTMLButtonElement>();
   const playLabels: Array<[Exclude<PlaybackMode, 'off'>, string]> = [
     ['night', '하룻밤 흘려보내기'],
@@ -239,7 +248,11 @@ export function createControls(deps: ControlsDeps): Controls {
     mark.hidden = true;
     b.append(mark, document.createTextNode(text));
     b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => (mode === playMode ? stopPlayback() : startPlayback(mode)));
+    b.addEventListener('click', () => {
+      if (playbackLocked) return;
+      if (mode === playMode) stopPlayback();
+      else startPlayback(mode);
+    });
     playBtns.set(mode, b);
     actions.appendChild(b);
   }
@@ -409,6 +422,21 @@ export function createControls(deps: ControlsDeps): Controls {
   return {
     setView: renderCompass,
     stopPlayback,
+    options: () => ({ ...options }),
+    setOptions(next) {
+      options.lines = next.lines;
+      options.names = next.names;
+      for (const sync of toggleSyncs) sync();
+      scene.setOptions({ ...options });
+    },
+    setPlaybackLocked(on) {
+      playbackLocked = on;
+      if (on) stopPlayback();
+      for (const b of playBtns.values()) {
+        if (on) b.setAttribute('aria-disabled', 'true');
+        else b.removeAttribute('aria-disabled');
+      }
+    },
     syncMap,
     setCompact,
     dockRow,

@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { PLACES } from '../data/places';
-import type { Equipment } from '../optics/equipment';
+import { NAKED_EYE, type Equipment } from '../optics/equipment';
 import { instantToLocal } from '../time/zoned';
 import { createConditionStore, initialConditions } from './conditions';
 
@@ -189,5 +189,67 @@ describe('equipment and target', () => {
     store.subscribe((c) => seen.push(c.place.id));
     store.setPlace(sydney);
     expect(seen).toEqual(['sydney']);
+  });
+});
+
+describe('setAll', () => {
+  const scope: Equipment = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-10mm' };
+  const make = () => createConditionStore(initialConditions(new Date('2026-11-20T03:00:00Z')));
+  test('applies all four fields, notifies once, changed names all four', () => {
+    const store = make();
+    const fn = vi.fn();
+    store.subscribe(fn);
+    const instant = new Date('2026-12-01T00:00:00Z');
+    store.setAll({ place: sydney, instant, equipment: scope, targetId: 'moon' });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn.mock.calls[0][1]).toEqual({ place: true, instant: true, equipment: true, target: true });
+    expect(store.get()).toMatchObject({ place: sydney, equipment: scope, targetId: 'moon' });
+    expect(store.get().instant.getTime()).toBe(instant.getTime());
+  });
+  test('the instant is clamped against the new place', () => {
+    const store = make();
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setAll({ place: sydney, instant: new Date('2200-01-01T00:00:00Z') });
+    expect(instantToLocal(sydney.timeZone, store.get().instant)).toEqual({ year: 2100, month: 12, day: 31, hour: 23, minute: 59 });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn.mock.calls[0][1]).toEqual({ place: true, instant: true, equipment: false, target: false });
+  });
+  test('a place change alone still clamps the current instant, like setPlace', () => {
+    const a = make();
+    const b = make();
+    a.setInstant(new Date('2200-01-01T00:00:00Z'));
+    b.setInstant(new Date('2200-01-01T00:00:00Z'));
+    const fn = vi.fn();
+    a.subscribe(fn);
+    a.setAll({ place: sydney });
+    b.setPlace(sydney);
+    expect(a.get().instant.getTime()).toBe(b.get().instant.getTime());
+    expect(fn.mock.calls[0][1]).toEqual({ place: true, instant: true, equipment: false, target: false });
+  });
+  test('an unknown target id or invalid equipment leaves just that field unchanged', () => {
+    const store = make();
+    store.setTarget('moon');
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setAll({ place: sydney, targetId: 'no-such-target', equipment: { kind: 'nope' } as unknown as Equipment });
+    expect(store.get().place.id).toBe('sydney');
+    expect(store.get().targetId).toBe('moon');
+    expect(store.get().equipment).toEqual(NAKED_EYE);
+    expect(fn.mock.calls[0][1]).toEqual({ place: true, instant: false, equipment: false, target: false });
+    store.setAll({ targetId: 'sun' });
+    expect(store.get().targetId).toBe('moon');
+  });
+  test('nothing changed (or an empty object) means no notification; equal-by-value equipment is not listed', () => {
+    const store = make();
+    store.setEquipment(scope);
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setAll({});
+    store.setAll({ place: store.get().place, instant: new Date(store.get().instant.getTime()), equipment: { ...scope }, targetId: null });
+    expect(fn).not.toHaveBeenCalled();
+    store.setAll({ equipment: { ...scope }, targetId: 'moon' });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn.mock.calls[0][1]).toEqual({ place: false, instant: false, equipment: false, target: true });
   });
 });
