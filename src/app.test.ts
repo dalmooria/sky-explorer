@@ -2087,6 +2087,20 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     for (const b of q('.ctl-bottom').querySelectorAll('[aria-pressed]')) expect(b.hasAttribute('aria-disabled')).toBe(false);
   });
 
+  test('narrow (360x640): one compact panel — sky-compare-alt on the body, "처음"/"지금" in the bar\'s button row before 도감에 기록/그만두기; gone after stop', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    openMenu();
+    click(menuItem('하늘 비교'));
+    expect(document.body.classList.contains('sky-compare-alt')).toBe(true);
+    const row = q('.sky-compare-bar .sc-buttons');
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['처음', '지금', '도감에 기록', '장소 되돌리기', '시간 되돌리기', '그만두기']);
+    expect(q('.ctl-dock-upper').querySelector(':scope > .sky-compare-toggle')).toBeNull();
+    sc().stop();
+    expect(document.body.classList.contains('sky-compare-alt')).toBe(false);
+    expect(document.querySelector('.sky-compare-toggle')).toBeNull();
+  });
+
   test('narrow (360x640): no class, "처음"/"지금" switch the overlay', () => {
     Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });

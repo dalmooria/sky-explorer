@@ -39,6 +39,9 @@
 .sky-compare-caption[hidden] { display: none; }
 .sky-compare-caption p { margin: 0; overflow-wrap: anywhere; }
 .scc-head { font-weight: 700; color: #ffd479; }
+/* 나란히: 머리말("처음"·"지금")은 제 줄에(번갈아에서는 "처음 · 서울 · …" 한 줄) */
+.sky-compare-side .scc-head { display: block; }
+.sky-compare-side .scc-sep { display: none; }
 .sky-compare-side .scc-a { max-width: calc(50% - 16px - env(safe-area-inset-left)); }
 .sky-compare-side .scc-b {
   left: calc(50% + 8px);
@@ -61,15 +64,10 @@
 .sky-compare-fail p { margin: 0; }
 .sky-compare-side .ctl-panel.sky-compare-fail { left: 25%; }
 
-/* "처음"·"지금"(번갈아): 받침에서 막대 바로 위 */
-.ctl-panel.sky-compare-toggle {
-  align-self: center;
-  display: flex;
-  gap: 6px;
-  padding: 4px;
-}
-.ctl-panel.sky-compare-toggle[hidden] { display: none; }
-.sky-compare-toggle .ctl-btn { flex: 1 1 0; min-width: 88px; }
+/* "처음"·"지금"(번갈아): 막대의 단추 줄 맨 앞(따로 한 줄을 차지하지 않는다) */
+.sky-compare-toggle { display: flex; gap: 6px; }
+.sky-compare-toggle[hidden] { display: none; }
+.sky-compare-toggle .ctl-btn { min-width: 44px; }
 
 /* 다른 점 문장(세 줄까지): 막대 밖, 받침의 막대 위. 넓은 화면에서는 왼쪽(정지 화면 쪽). 넘치면 이 안에서만 스크롤한다. */
 .sky-compare-lines {
@@ -106,28 +104,70 @@
 .sc-result:empty { display: none; }
 
 /*
- * 낮은 화면(높이 480 이하): 받침의 위 칸이 가로로 놓인다. 위 판과 겹치지 않게 비교의 줄을 납작하게 한다:
- * 다른 점 문장은 한 줄 높이(넘치면 그 안에서 스크롤), "처음"·"지금"은 막대 왼쪽에 나란히, 막대의 단추는 조금 작게(높이 44 는 그대로).
+ * 번갈아(.sky-compare-alt, 좁거나 낮은 화면): 비교의 글과 단추가 관측하는 하늘을 덮지 않게 납작하게 한다(설계 11절).
+ * - 막대 하나: (미션 안내) · 알림 줄 · 단추 한 줄("처음"·"지금"·"도감에 기록"·"그만두기", 넘칠 때만 접힌다). "가운데에 …" 줄은 쪽 이름표로 옮긴다.
+ * - 다른 점 문장은 막대 바로 위(틈 4px 이하), 두 줄까지 보이고 셋째 줄은 그 안에서 스크롤.
+ * - 쪽 이름표는 한 줄("처음 · 서울 · 2026-01-15 21:00"), 위 왼쪽 판 바로 아래에서 위 오른쪽 판의 왼쪽(이미 그 높이를 차지한 곳).
+ * - 아래 판의 재생 줄(지금·흘려보내기, 재생은 잠겨 있다)은 숨긴다. 날짜 단추와 시각 막대는 남는다.
+ * 나란히(.sky-compare-side)는 바꾸지 않는다.
  */
+.sky-compare-alt .ctl-bottom .ctl-actions { display: none; }
+.sky-compare-alt .sky-compare-bar .sc-aim { display: none; }
+.sky-compare-alt .sky-compare-bar { gap: 2px; }
+.sky-compare-alt .sc-buttons .ctl-btn { padding: 4px 8px; font-size: 14px; }
+.sky-compare-alt .sky-compare-lines {
+  width: min(640px, 100%);
+  font-size: 13px;
+  line-height: 1.25;
+  gap: 0;
+  padding: 3px 8px 3px 22px;
+  max-height: calc(2 * 1.25em + 6px);
+  margin-bottom: -2px; /* 받침의 틈 6px → 4px */
+}
+.sky-compare-alt .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { width: min(640px, 100%); }
+.sky-compare-alt .sky-compare-caption {
+  top: calc(var(--top-panel-height, 124px) + 14px + env(safe-area-inset-top));
+  max-width: calc(100% - 16px - var(--top-right-width, 132px) - 8px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  padding: 2px 8px;
+}
+.sky-compare-alt .scc-aim { font-size: 12px; opacity: 0.85; }
+/* 넓은 번갈아(가로 600 이상): 글은 왼쪽, 단추는 오른쪽에 한 줄로 */
+@media (min-width: 600px) {
+  .sky-compare-alt .sky-compare-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: center;
+  }
+  .sky-compare-alt .sky-compare-bar > p { grid-column: 1; }
+  .sky-compare-alt .sky-compare-bar > .sc-buttons { grid-column: 2; grid-row: 1 / span 2; justify-content: flex-end; }
+  .sky-compare-alt .sky-compare-bar > .sc-status { grid-column: 1 / -1; }
+}
+/* 낮은 화면(높이 480 이하): 받침의 위 칸이 가로로 놓인다. 문장 상자와 막대는 저마다 한 줄을 차지하고 그 사이 틈은 4px. */
 @media (max-height: 480px) {
-  .ctl-dock-upper > .sky-compare-lines { flex: 0 0 100%; max-height: 2.3em; }
-  .ctl-dock-upper > .sky-compare-toggle { flex: 0 0 auto; align-self: stretch; align-items: center; }
-  .ctl-dock-upper > .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { flex: 1 1 0; min-width: 0; }
-  .sky-compare-toggle .ctl-btn { min-width: 52px; padding: 4px 8px; }
-  .sc-buttons .ctl-btn { padding: 4px 8px; font-size: 14px; }
+  .sky-compare-alt .ctl-dock-upper > .sky-compare-lines { flex: 0 0 100%; margin-bottom: -4px; }
   /* 위 오른쪽 판이 두 칸(약 216px)으로 넓어진다: 잰 너비만큼 비운다 */
-  .sky-compare-caption { max-width: calc(100% - 16px - var(--top-right-width, 224px) - 8px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+  .sky-compare-alt .sky-compare-caption { max-width: calc(100% - 16px - var(--top-right-width, 224px) - 8px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+}
+/*
+ * 낮고 넓은 번갈아(예: 640×360): 재생 줄을 숨긴 아래 판이 한 줄(날짜 단추 + 시각 막대)에 들도록 날짜 단추를 조금 줄인다(높이 44 는 그대로).
+ */
+@media (max-height: 480px) and (min-width: 600px) {
+  .sky-compare-alt .ctl-steps .ctl-btn { padding: 4px 6px; font-size: 13px; }
+  .sky-compare-alt .ctl-timerow { flex-basis: 200px; }
 }
 /*
  * 아주 낮은 화면(높이 340 이하, 예: 568×320): 위 칸은 위 오른쪽 판의 열을 비워 두므로(controls.css), 쪽 이름표는
  * 그 열의 위 오른쪽 판 아래로 옮긴다(판의 높이는 layout-vars 가 잰 --top-right-height). 막대는 화면 높이의 38% 까지만 자라고 넘치면 스크롤한다.
  */
 @media (max-height: 340px) {
-  .sky-compare-caption {
+  .sky-compare-alt .sky-compare-caption {
     top: calc(8px + var(--top-right-height, 108px) + 8px + env(safe-area-inset-top));
     left: auto;
     right: calc(8px + env(safe-area-inset-right));
     max-width: var(--top-right-width, 216px);
   }
   .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { max-height: 38vh; }
+  /* 여기서는 문장 한 줄만 보이고 나머지는 그 안에서 스크롤 */
+  .sky-compare-alt .ctl-dock-upper > .sky-compare-lines { max-height: calc(1.25em + 6px); }
 }

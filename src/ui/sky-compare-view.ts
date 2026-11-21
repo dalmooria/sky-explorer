@@ -21,6 +21,8 @@ export const SKY_COMPARE_VIEW_TEXT = {
 } as const;
 
 export const SKY_COMPARE_SIDE_CLASS = 'sky-compare-side';
+/** 번갈아(좁거나 낮은 화면) 비교 중: 하늘을 덜 가리는 납작한 배치(sky-compare.css 의 .sky-compare-alt 규칙). */
+export const SKY_COMPARE_ALT_CLASS = 'sky-compare-alt';
 
 export interface SkyCompareViewDeps {
   /** 캔버스·이름표 층·정지 화면이 함께 든 상자(앱의 container, 보통 body). 여기에 클래스와 이름표 줄이 붙는다. */
@@ -64,6 +66,8 @@ interface Parts {
   /** 상태가 만든 다른 점 문장 목록(옮겨 온 것). */
   lines: HTMLElement | null;
   capSig: string;
+  /** "처음"·"지금"을 넣은 막대의 단추 줄(다시 시작하면 상태가 새 막대를 만든다). */
+  row: HTMLElement | null;
 }
 
 const setHidden = (el: HTMLElement, hidden: boolean): void => {
@@ -128,7 +132,8 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
     });
     fail.append(failText, retry);
 
-    const toggle = div('ctl-panel sky-compare-toggle');
+    // 번갈아 볼 때 막대의 단추 줄 맨 앞에 들어간다(따로 한 줄을 차지하지 않는다). 나란히에서는 숨는다.
+    const toggle = div('sky-compare-toggle');
     toggle.hidden = true;
     toggle.setAttribute('role', 'group');
     toggle.setAttribute('aria-label', SKY_COMPARE_VIEW_TEXT.toggleLabel);
@@ -139,10 +144,9 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
     toggle.append(first, now);
 
     root.append(capA, capB, fail);
-    deps.linesHost.insertBefore(toggle, deps.linesBefore && deps.linesBefore.parentElement === deps.linesHost ? deps.linesBefore : null);
     win.addEventListener('resize', onWindowResize);
     win.addEventListener('orientationchange', onWindowResize);
-    return { capA, capB, fail, toggle, first, now, lines: null, capSig: '' };
+    return { capA, capB, fail, toggle, first, now, lines: null, capSig: '', row: null };
   }
 
   function unmount(p: Parts): void {
@@ -167,23 +171,40 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
     p.lines?.remove();
     ul.classList.add('ctl-panel', 'sky-compare-lines');
     if (!ul.hasAttribute('role')) ul.setAttribute('role', 'list');
-    deps.linesHost.insertBefore(ul, p.toggle);
+    const before = deps.linesBefore && deps.linesBefore.parentElement === deps.linesHost ? deps.linesBefore : null;
+    deps.linesHost.insertBefore(ul, before);
     p.lines = ul;
   }
+  /** "처음"·"지금"을 막대의 단추 줄 맨 앞으로(한 번). */
+  function adoptToggle(p: Parts): void {
+    const row = deps.slot.querySelector<HTMLElement>('.sc-buttons');
+    if (!row || (row === p.row && row.firstElementChild === p.toggle)) return;
+    row.prepend(p.toggle);
+    p.row = row;
+  }
 
-  function renderCaption(el: HTMLElement, head: string, lines: string[]): void {
-    const h = document.createElement('p');
-    h.className = 'scc-head';
-    h.textContent = head;
-    el.replaceChildren(
-      h,
-      ...lines.map((t) => {
-        const p = document.createElement('p');
-        p.className = 'scc-line';
-        p.textContent = t;
-        return p;
-      }),
-    );
+  /**
+   * 쪽 이름표: 첫 줄은 "처음 · 장소 · 일시"(머리말과 글이 한 줄. 나란히에서는 CSS 가 머리말을 따로 한 줄로 세운다),
+   * 다음 줄은 땅 아래 알림. aim 을 주면(번갈아, 땅 아래 알림이 없을 때) 막대 대신 여기에 작은 글로 붙인다.
+   */
+  function renderCaption(el: HTMLElement, head: string, lines: string[], aim: string): void {
+    const span = (cls: string, text: string) => {
+      const e = document.createElement('span');
+      e.className = cls;
+      e.textContent = text;
+      return e;
+    };
+    const para = (cls: string, ...kids: Node[]) => {
+      const e = document.createElement('p');
+      e.className = cls;
+      e.append(...kids);
+      return e;
+    };
+    const [firstLine, ...rest] = lines;
+    const out: HTMLElement[] = [para('scc-first', span('scc-head', head), span('scc-sep', ' · '), span('scc-line', firstLine ?? ''))];
+    for (const t of rest) out.push(para('scc-more', span('scc-line', t)));
+    if (aim !== '' && rest.length === 0) out.push(para('scc-aim', document.createTextNode(aim)));
+    el.replaceChildren(...out);
   }
 
   /** 지금의 상태대로 보이기. 클래스가 바뀌었으면 true. */
@@ -195,23 +216,31 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
       parts = null;
     }
     // 화면이 열려 있어도 클래스는 그대로 둔다: 화면 밑에서 렌더러 크기를 두 번 바꾸지 않는다(화면이 3D 를 모두 덮는다).
-    const side = active && compare.layout() === 'side';
+    const layout = active ? compare.layout() : null;
+    const side = layout === 'side';
     const changed = root.classList.contains(SKY_COMPARE_SIDE_CLASS) !== side;
     if (changed) root.classList.toggle(SKY_COMPARE_SIDE_CLASS, side);
+    // 번갈아의 납작한 배치는 캔버스 크기를 바꾸지 않는다(판의 크기만 바뀐다: 가림 정보는 panel-rects 가 다시 잰다)
+    const alt = layout === 'alternate';
+    if (root.classList.contains(SKY_COMPARE_ALT_CLASS) !== alt) root.classList.toggle(SKY_COMPARE_ALT_CLASS, alt);
     const p = parts;
     if (!p) return changed;
 
     adoptLines(p);
+    adoptToggle(p);
     const frozen = compare.showing() === 'frozen';
     const showStill = !paused && (side || frozen);
     setHidden(compare.still(), !showStill);
 
     const caps = compare.captions();
-    const sig = JSON.stringify(caps);
+    // 번갈아에서는 "가운데에 …를 두고 보고 있어."를 막대에서 빼고(CSS) 이름표에 붙인다
+    const aimEl = deps.slot.querySelector<HTMLElement>('.sc-aim');
+    const aim = alt && aimEl && !aimEl.hidden ? (aimEl.textContent ?? '') : '';
+    const sig = JSON.stringify([caps, aim]);
     if (sig !== p.capSig) {
       p.capSig = sig;
-      renderCaption(p.capA, SKY_COMPARE_VIEW_TEXT.frozen, caps.a);
-      renderCaption(p.capB, SKY_COMPARE_VIEW_TEXT.live, caps.b);
+      renderCaption(p.capA, SKY_COMPARE_VIEW_TEXT.frozen, caps.a, aim);
+      renderCaption(p.capB, SKY_COMPARE_VIEW_TEXT.live, caps.b, aim);
     }
     setHidden(p.capA, paused || !(side || frozen));
     setHidden(p.capB, paused || !(side || !frozen));
@@ -267,6 +296,7 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
       offOverlays();
       if (parts) unmount(parts);
       parts = null;
+      root.classList.remove(SKY_COMPARE_ALT_CLASS);
       if (root.classList.contains(SKY_COMPARE_SIDE_CLASS)) {
         root.classList.remove(SKY_COMPARE_SIDE_CLASS);
         relayoutNow();

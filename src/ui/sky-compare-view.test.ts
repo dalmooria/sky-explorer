@@ -162,7 +162,16 @@ function startCompare(lines = ['한 줄']) {
   ul.hidden = lines.length === 0;
   const state = document.createElement('p');
   state.className = 'sc-state';
-  bar.append(state, ul);
+  const aim = document.createElement('p');
+  aim.className = 'sc-aim';
+  aim.textContent = '가운데에 오리온자리를 두고 보고 있어.';
+  const buttons = document.createElement('div');
+  buttons.className = 'sc-buttons';
+  const stop = document.createElement('button');
+  stop.className = 'ctl-btn sc-stop';
+  stop.textContent = '그만두기';
+  buttons.append(stop);
+  bar.append(aim, state, ul, buttons);
   slot.replaceChildren(bar);
   compare.state.active = true;
   compare.state.showing = 'live';
@@ -258,6 +267,20 @@ describe('CSS rules (D4, labels, input)', () => {
     expect(tiny).toMatch(/max-width\s*:\s*var\(--top-right-width/);
     expect(css).not.toMatch(/\+ 108px \+/);
   });
+  test('alternate layout: compact rules scoped under .sky-compare-alt (the wide layout is untouched)', () => {
+    expect(rule('.sky-compare-alt .ctl-bottom .ctl-actions')).toMatch(/display\s*:\s*none/);
+    expect(rule('.sky-compare-alt .sky-compare-bar .sc-aim')).toMatch(/display\s*:\s*none/);
+    const lines = rule('.sky-compare-alt .sky-compare-lines');
+    expect(lines).toMatch(/max-height\s*:\s*calc\(2 \* /);
+    expect(lines).toMatch(/line-height\s*:/);
+    expect(lines).toMatch(/margin-bottom\s*:\s*-2px/);
+    const cap = rule('.sky-compare-alt .sky-compare-caption');
+    expect(cap).toMatch(/top\s*:\s*calc\(var\(--top-panel-height, 124px\) \+ 14px/);
+    expect(cap).toMatch(/var\(--top-right-width/);
+    expect(css).toMatch(/@media \(max-height: 480px\) and \(min-width: 600px\) \{\s*\.sky-compare-alt \.ctl-steps \.ctl-btn \{[^}]*padding/);
+    expect(css).not.toMatch(/\.ctl-dock-upper\s*>\s*\.sky-compare-toggle/);
+    expect(css).not.toMatch(/\.ctl-panel\.sky-compare-toggle/);
+  });
   test('the activity bar grows only for the compare slot', () => {
     expect(css).toMatch(/\.ctl-panel\.activity-bar:has\(>\s*\.activity-compare:not\(\[hidden\]\)\)\s*\{[^}]*max-height/);
     expect(rule('.activity-slot.activity-compare')).toMatch(/max-height\s*:\s*none/);
@@ -311,14 +334,53 @@ describe('side by side and alternating', () => {
     expect(compare.still().hidden).toBe(true);
   });
 
-  test('the toggle sits just above the activity bar; the lines box above it, both in the dock', () => {
+  test('narrow: one compact panel — "처음"/"지금" are the first buttons of the bar\'s own button row; the lines box sits in the dock just before the bar', () => {
     compare.state.layout = 'alternate';
     startCompare();
+    const row = slot.querySelector('.sc-buttons')!;
+    const toggle = q('.sky-compare-toggle')!;
+    expect(toggle.parentElement).toBe(row);
+    expect(row.firstElementChild).toBe(toggle);
+    expect(toggle.getAttribute('role')).toBe('group');
+    expect(toggle.classList.contains('ctl-panel')).toBe(false);
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['처음', '지금', '그만두기']);
     const kids = [...dockUpper.children];
-    const lines = q('.sky-compare-lines')!;
-    expect(kids.indexOf(lines)).toBeGreaterThanOrEqual(0);
-    expect(kids.indexOf(lines)).toBeLessThan(kids.indexOf(q('.sky-compare-toggle')!));
-    expect(kids.indexOf(q('.sky-compare-toggle')!)).toBeLessThan(kids.indexOf(barRow));
+    expect(kids.indexOf(q('.sky-compare-lines')!)).toBe(kids.indexOf(barRow) - 1);
+  });
+
+  test('narrow: the root gets sky-compare-alt (compact rules); wide does not; stop removes it', () => {
+    compare.state.layout = 'alternate';
+    startCompare();
+    expect(document.body.classList.contains('sky-compare-alt')).toBe(true);
+    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    stopCompare();
+    expect(document.body.classList.contains('sky-compare-alt')).toBe(false);
+    compare.state.layout = 'side';
+    startCompare();
+    expect(document.body.classList.contains('sky-compare-alt')).toBe(false);
+    expect(shown(q('.sky-compare-toggle'))).toBe(false);
+  });
+
+  test('narrow caption: heading and place · time on ONE line; the aim line moves into the caption (small) unless a below-horizon line takes that place', () => {
+    compare.state.layout = 'alternate';
+    startCompare();
+    compare.state.captions = { a: ['서울 · 2026-01-15 21:00'], b: ['시드니 · 2026-01-15 23:00'] };
+    compare.notify();
+    const b = q('.scc-b')!;
+    const first = b.querySelector('.scc-first')!;
+    expect(first.textContent).toBe('지금 · 시드니 · 2026-01-15 23:00');
+    expect(first.querySelector('.scc-head')!.textContent).toBe('지금');
+    expect(b.querySelector('.scc-aim')!.textContent).toBe('가운데에 오리온자리를 두고 보고 있어.');
+    compare.state.captions = { a: ['서울 · 2026-01-15 21:00'], b: ['시드니 · 2026-01-15 23:00', '이때는 땅 아래에 있어.'] };
+    compare.notify();
+    expect([...b.querySelectorAll('.scc-line')].map((e) => e.textContent)).toEqual(['시드니 · 2026-01-15 23:00', '이때는 땅 아래에 있어.']);
+    expect(b.querySelector('.scc-aim')).toBeNull();
+  });
+
+  test('wide caption: no aim line in the caption (the bar keeps it)', () => {
+    startCompare();
+    expect(q('.scc-a .scc-aim')).toBeNull();
+    expect(q('.scc-b .scc-aim')).toBeNull();
   });
 
   test('captions update when the state notifies', () => {
