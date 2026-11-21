@@ -144,4 +144,10 @@ body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1
   .ctl-guidance-text { flex: 1 1 auto; font-size: 15px; }
   .ctl-guidance .ctl-btn { flex: 0 0 auto; }
 }
+/* 낮은 화면: 위 오른쪽 판의 버튼을 두 줄로 놓아 아래 판 위에서 끝나게 한다(나침반은 두 칸). */
+@media (max-height: 480px) {
+  .ctl-top-right { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 216px; }
+  .ctl-top-right .ctl-compass { grid-column: 1 / -1; }
+  .ctl-top-right .ctl-btn { padding: 4px 6px; font-size: 14px; }
+}
 @media (prefers-reduced-motion: reduce) { .ctl-btn { transition: none; } }

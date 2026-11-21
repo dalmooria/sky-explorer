@@ -10,15 +10,14 @@
 .explore-stick-base { border: 2px solid rgba(255, 255, 255, 0.45); background: rgba(8, 12, 24, 0.25); }
 .explore-stick-knob { width: 44px; height: 44px; background: rgba(255, 255, 255, 0.6); border: 1px solid rgba(255, 255, 255, 0.85); }
 
-/* 안내: 화면 아래쪽 가운데, 아래 받침 위. 위 오른쪽 버튼과 겹치지 않는다. */
+/* 안내: 위 왼쪽 판 바로 아래. 캐릭터가 있는 가운데를 비우고, 위 오른쪽 판(왼쪽 끝 = 너비 124~132px + 여백)과 겹치지 않는다. */
 .explore-hint {
-  left: 50%;
-  bottom: 36%;
-  transform: translateX(-50%);
+  top: calc(var(--top-panel-height, 124px) + 16px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
   width: max-content;
-  max-width: calc(100vw - 32px);
-  padding: 8px 14px;
-  text-align: center;
+  max-width: min(320px, calc(100vw - 172px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 8px 12px;
+  text-align: left;
   pointer-events: none;
 }
 .explore-hint[hidden] { display: none; }

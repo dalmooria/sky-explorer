@@ -30,7 +30,7 @@ describe('cameraPose', () => {
     expect(p.view).toEqual(v);
   });
 
-  test('걷기 자세: 방위 반대쪽 6.5m 뒤, 발에서 2m 위', () => {
+  test('걷기 자세: 방위 반대쪽 7m 뒤, 발에서 1.6m 위', () => {
     const v = view(90, 10);
     const p = cameraPose(site, v, 0);
     // 방위 90°(동)을 보니 뒤는 서쪽(−X)
@@ -98,7 +98,7 @@ describe('시작 화면 (P6)', () => {
     '망원경 바닥': [TELESCOPE_POS.x, heightAt(TELESCOPE_POS.x, TELESCOPE_POS.z), TELESCOPE_POS.z],
     '망원경 꼭대기': [TELESCOPE_POS.x, heightAt(TELESCOPE_POS.x, TELESCOPE_POS.z) + 1.6, TELESCOPE_POS.z],
   };
-  for (const aspect of [360 / 640, 1280 / 720]) {
+  for (const aspect of [360 / 640, 1280 / 720, 640 / 360]) {
     test(`화면비 ${aspect.toFixed(3)}`, () => {
       const measured = Object.entries(points).map(([name, p]) => [name, projectPoint(pose, aspect, p)] as const);
       for (const [name, n] of measured) {
@@ -110,6 +110,13 @@ describe('시작 화면 (P6)', () => {
       }
     });
   }
+  // 낮은 가로 화면(640x360): 아래 판의 윗선이 NDC y ≈ −0.356 이라, 캐릭터와 망원경이 그 위에 있어야 한다.
+  test('화면비 1.778 아래 판 위(y ≥ −0.34): 640x360', () => {
+    for (const [name, p] of Object.entries(points)) {
+      const n = projectPoint(pose, 640 / 360, p)!;
+      expect(n.y, name).toBeGreaterThanOrEqual(-0.34);
+    }
+  });
 });
 
 describe('projectPoint', () => {

@@ -6,8 +6,8 @@ import { heightAt, levelAt } from './terrain';
 export type ViewMode = 'walk' | 'sky';
 export const WALK_ALT_RANGE = { min: -20, max: 40 } as const;
 export const SKY_ALT_RANGE = { min: -10, max: 90 } as const;
-export const BOOM_BACK_M = 6.5;
-export const BOOM_UP_M = 2;
+export const BOOM_BACK_M = 7;
+export const BOOM_UP_M = 1.6;
 export const CAMERA_CLEARANCE_M = 0.4;
 /** 붐을 줄여 가는 간격. */
 const BOOM_SHRINK_M = 0.5;
