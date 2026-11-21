@@ -1503,3 +1503,21 @@ describe('배치를 다시 재는 때 (전체 검토 고침 8)', () => {
     expect(root().style.getPropertyValue('--os-side')).not.toBe('');
   });
 });
+
+describe('아주 낮은 가로 화면 (전체 검토 고침 9)', () => {
+  test('본문 높이 < 200 의 전체 스크롤에서는 .os-short 를 달고(이름 줄은 붙지 않는다), 근사 표시의 높이를 변수로 준다', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    let m = { availW: 552, availH: 138, fixedRowsH: 110, warnH: 41, guidanceH: 44, wide: true };
+    build({ extra: { measure: () => m } });
+    mocks.obs = () => info('ok', { sunAltDeg: 30, sunSeparationDeg: 3 });
+    mocks.clear = () => null;
+    screen.open();
+    expect(root().classList.contains('os-tight')).toBe(true);
+    expect(root().classList.contains('os-short')).toBe(true);
+    expect(root().style.getPropertyValue('--os-approx-h')).toMatch(/px$/);
+    m = { ...m, availW: 624, availH: 228 };
+    window.dispatchEvent(new Event('resize'));
+    runFrame();
+    expect(root().classList.contains('os-short')).toBe(false);
+  });
+});

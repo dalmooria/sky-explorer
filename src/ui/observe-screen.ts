@@ -15,7 +15,7 @@ import { instantToLocal } from '../time/zoned';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
-import { isWideViewport, observeLayout, type LayoutInput } from './observe-layout';
+import { isWideViewport, observeLayout, shortFallback, type LayoutInput } from './observe-layout';
 import type { CloseReason, Overlays } from './overlays';
 import { sunFieldDeg, tooCloseToSunFor } from './sun-rule';
 import { createSuggestionCache, defaultNow, defaultSchedule, liveClearOfSun, liveSuggestion, type SuggestionCacheDeps } from './suggestion-memo';
@@ -354,15 +354,18 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   function layout(): boolean {
     const m = (deps.measure ?? measureBox)();
     if (!m) return false;
-    const { side, tight, sideBySide } = (deps.layout ?? observeLayout)({ ...m, numbersOpen: !numbersEl.hidden });
+    const result = (deps.layout ?? observeLayout)({ ...m, numbersOpen: !numbersEl.hidden });
+    const { side, tight, sideBySide } = result;
     root.classList.toggle('os-landscape', sideBySide);
     root.classList.toggle('os-tight', tight);
+    root.classList.toggle('os-short', shortFallback(m, result));
     const merge = sideBySide && tight;
     if (merge && guidanceEl.parentElement !== scroll) scroll.prepend(guidanceEl);
     else if (!merge && guidanceEl.parentElement !== body) body.insertBefore(guidanceEl, buttons);
     root.style.setProperty('--os-head-h', `${head.offsetHeight}px`);
     root.style.setProperty('--os-sticky-h', `${head.offsetHeight + approxEl.offsetHeight}px`);
     root.style.setProperty('--os-warn-h', `${warnEl.hidden ? 0 : warnEl.offsetHeight}px`);
+    root.style.setProperty('--os-approx-h', `${approxEl.offsetHeight}px`);
     layoutSide = side;
     root.style.setProperty('--os-side', `${side}px`);
     return true;
@@ -654,7 +657,9 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   /** 수치 첫 줄이 스크롤하는 칸의 맨 위에 오게 한다(칸 안에서만 움직인다). */
   function scrollToNumbers(): void {
     const container = root.classList.contains('os-tight') && !root.classList.contains('os-landscape') ? body : scroll;
-    const stickyTop = container === body ? head.offsetHeight + approxEl.offsetHeight + (warnEl.hidden ? 0 : warnEl.offsetHeight) : 0;
+    // 위에 붙은 줄의 높이(아주 낮은 화면에서는 이름 줄이 붙지 않는다)
+    const headSticky = root.classList.contains('os-short') ? 0 : head.offsetHeight;
+    const stickyTop = container === body ? headSticky + approxEl.offsetHeight + (warnEl.hidden ? 0 : warnEl.offsetHeight) : 0;
     const delta = rows['배율'].el.getBoundingClientRect().top - container.getBoundingClientRect().top - stickyTop;
     if (delta !== 0) container.scrollTop += delta;
   }

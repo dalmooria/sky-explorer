@@ -70,3 +70,12 @@ export function observeLayout(i: LayoutInput): LayoutResult {
   if (side < MIN_CIRCLE_PX) return { side: MIN_CIRCLE_PX, tight: true, sideBySide: false };
   return { side, tight: false, sideBySide: false };
 }
+
+/**
+ * 전체 스크롤(나란히가 아니고 tight)인데 본문 높이가 200 에도 못 미치는가(568×320 같은 낮은 가로 화면).
+ * 이때는 위에 붙는 줄(이름 줄 44 + 근사 표시 22 + 해 경고 약 41)이 화면을 거의 다 가린다:
+ * 이름 줄은 붙이지 않고 함께 스크롤하게 하고, 근사 표시와 해 경고만 위에 붙인다.
+ */
+export function shortFallback(i: Pick<LayoutInput, 'availH'>, r: LayoutResult): boolean {
+  return r.tight && !r.sideBySide && i.availH < MIN_CIRCLE_PX;
+}

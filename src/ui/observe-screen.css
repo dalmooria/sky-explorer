@@ -70,6 +70,14 @@
 .observe-screen:not(.os-landscape).os-tight .os-body > .os-approx { order: 1; }
 .observe-screen:not(.os-landscape).os-tight .os-body > .os-warn { order: 2; }
 .observe-screen:not(.os-landscape).os-tight .os-scroll { overflow: visible; flex: 0 0 auto; }
+/*
+ * 아주 낮은 화면(.os-short, 본문 높이 200px 미만, 예: 568×320): 위에 붙는 줄이 화면을 거의 다 가리므로 이름 줄은 붙이지 않는다.
+ * 이름 줄은 함께 스크롤해 올라가고("닫기"는 위로 스크롤하면 닿고, Escape 로도 닫힌다), 근사 표시와 해 경고만 위에 붙는다.
+ */
+.observe-screen:not(.os-landscape).os-tight.os-short .os-head { position: static; }
+.observe-screen:not(.os-landscape).os-tight.os-short .os-approx { top: 0; }
+.observe-screen:not(.os-landscape).os-tight.os-short .os-warn { top: var(--os-approx-h, 22px); }
+.observe-screen:not(.os-landscape).os-tight.os-short .os-body { scroll-padding-top: calc(var(--os-approx-h, 22px) + var(--os-warn-h, 0px) + 4px); }
 
 .os-head { position: sticky; top: 0; z-index: 1; background: #0b1020; }
 

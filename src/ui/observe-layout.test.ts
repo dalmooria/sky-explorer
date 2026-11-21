@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { COLUMN_GAP_PX, GAP_PX, isWideViewport, RIGHT_COLUMN_MIN_PX, observeLayout, SCROLL_MIN_NUMBERS_PX, SCROLL_MIN_PX, type LayoutInput, type LayoutResult } from './observe-layout';
+import { COLUMN_GAP_PX, GAP_PX, isWideViewport, RIGHT_COLUMN_MIN_PX, shortFallback, observeLayout, SCROLL_MIN_NUMBERS_PX, SCROLL_MIN_PX, type LayoutInput, type LayoutResult } from './observe-layout';
 import { MIN_CIRCLE_PX } from '../observe/frame';
 
 const HEAD = 44;
@@ -153,5 +153,18 @@ describe('observeLayout: 규칙(세로)', () => {
     expect(observeLayout(col({ availH: 500, warnH: 45, guidanceH: 44 })).tight).toBe(true);
     // free = 600 − 110 − 45 − 44 − 24 = 377, side = 289
     expect(observeLayout(col({ availH: 600, warnH: 45, guidanceH: 44 }))).toEqual({ side: 289, tight: false, sideBySide: false });
+  });
+});
+
+describe('shortFallback (전체 검토 고침 9): 본문 높이가 200 에 못 미치는 전체 스크롤', () => {
+  const base = { fixedRowsH: fixedRows(true), warnH: 41, guidanceH: 44, wide: true, numbersOpen: false };
+  test.each([
+    [552, 138, true], // 568×320
+    [552, 199, true],
+    [624, 228, false], // 640×360: 나란히
+    [344, 408, false], // 세로 tight 이지만 높이는 충분
+  ])('%i×%i → %s', (availW, availH, want) => {
+    const i = { ...base, availW, availH, wide: availW > availH };
+    expect(shortFallback(i, observeLayout(i))).toBe(want);
   });
 });
