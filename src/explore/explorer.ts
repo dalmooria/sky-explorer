@@ -55,6 +55,8 @@ export function createExplorer(deps: Deps): Explorer {
   let near = nearTelescope(walker);
   let bobPhase = 0;
   let bobM = 0;
+  /** 이동 키를 누른 채 하늘 보기로 바꿨을 때: 모두 뗀 프레임이 올 때까지 이동 입력으로 걷기에 돌아가지 않는다. */
+  let holdUntilRelease = false;
   const stateListeners = new Set<(s: ExplorerState) => void>();
   const viewListeners = new Set<(v: View) => void>();
 
@@ -110,6 +112,11 @@ export function createExplorer(deps: Deps): Explorer {
     if (next.mode === 'sky') {
       scene.setAdaptation(0);
       deps.onEnterSky?.();
+      const alt = clampAlt('sky', view.altDeg);
+      if (alt !== view.altDeg) {
+        view = { ...view, altDeg: alt };
+        viewChanged = true;
+      }
     } else {
       const alt = clampAlt('walk', returnAlt(view.altDeg));
       if (alt !== view.altDeg) {
@@ -132,7 +139,9 @@ export function createExplorer(deps: Deps): Explorer {
       viewChanged = true;
     }
     const move = totalMove();
-    const moving = move.forward !== 0 || move.strafe !== 0;
+    const pressed = move.forward !== 0 || move.strafe !== 0;
+    if (!pressed) holdUntilRelease = false;
+    const moving = pressed && !(holdUntilRelease && vm.mode === 'sky');
     if (moving) {
       if (enter(viewModeReducer(vm, { type: 'move' }))) viewChanged = true;
       walker = stepWalker(walker, move, view.azDeg, dt);
@@ -166,7 +175,7 @@ export function createExplorer(deps: Deps): Explorer {
       const m = totalMove();
       const changedView = az !== view.azDeg || to !== view.altDeg;
       view = { ...view, azDeg: az, altDeg: to };
-      enter(
+      const clamped = enter(
         viewModeReducer(vm, {
           type: 'look',
           fromAltDeg: from,
@@ -176,12 +185,18 @@ export function createExplorer(deps: Deps): Explorer {
         }),
       );
       apply();
-      if (changedView) emitView();
+      if (changedView || clamped) emitView();
       if (vm.mode !== prevMode) emitState();
     },
     toggleMode() {
       const prevMode = vm.mode;
       const changed = enter(viewModeReducer(vm, { type: 'toggle' }));
+      if (vm.mode === 'sky') {
+        const m = totalMove();
+        holdUntilRelease = m.forward !== 0 || m.strafe !== 0;
+      } else {
+        holdUntilRelease = false;
+      }
       apply();
       if (changed) emitView();
       if (vm.mode !== prevMode) emitState();

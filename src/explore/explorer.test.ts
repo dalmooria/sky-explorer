@@ -197,4 +197,48 @@ describe('explorer', () => {
     explorer.destroy();
     expect(unsub).toHaveBeenCalled();
   });
+  test('이동 키를 누른 채 하늘 보기 버튼: 30프레임 동안 하늘 보기를 지키고 캐릭터는 안 움직인다', () => {
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    t.explorer.toggleMode();
+    expect(t.explorer.state().mode).toBe('sky');
+    const before = t.explorer.state().walker;
+    t.frame(16, 30);
+    expect(t.explorer.state().mode).toBe('sky');
+    expect(t.explorer.state().walker).toEqual(before);
+    // 모두 뗀 프레임이 한 번 지나가고, 다시 누르면 걷기로 돌아온다.
+    t.input.move = { forward: 0, strafe: 0 };
+    t.frame(16, 1);
+    expect(t.explorer.state().mode).toBe('sky');
+    t.input.move = { forward: 1, strafe: 0 };
+    t.frame(16, 1);
+    expect(t.explorer.state().mode).toBe('walk');
+    expect(t.explorer.state().walker).not.toEqual(before);
+  });
+  test('키를 안 누르고 하늘 보기로 갔다면 다음 새 입력에 바로 걷기로 돌아온다', () => {
+    const t = setup();
+    t.explorer.toggleMode();
+    t.input.move = { forward: 1, strafe: 0 };
+    t.frame(16, 1);
+    expect(t.explorer.state().mode).toBe('walk');
+  });
+  test('걷기에서 −20 까지 내려다보고 하늘 보기로: 고도 −10, onView 한 번', () => {
+    const t = setup();
+    t.explorer.look(0, -100000);
+    expect(t.explorer.state().view.altDeg).toBe(-20);
+    const seen = vi.fn();
+    t.explorer.onView(seen);
+    t.explorer.toggleMode();
+    expect(t.explorer.state().mode).toBe('sky');
+    expect(t.explorer.state().view.altDeg).toBe(-10);
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(seen.mock.calls[0][0].altDeg).toBe(-10);
+    expect(t.poses.at(-1)!.view.altDeg).toBe(-10);
+  });
+  test('고도가 범위 안이면 하늘 보기로 가도 onView 는 없다', () => {
+    const t = setup({ alt: 10 });
+    const seen = vi.fn();
+    t.explorer.onView(seen);
+    t.explorer.toggleMode();
+    expect(seen).not.toHaveBeenCalled();
+  });
 });
