@@ -13,6 +13,7 @@ import type { ConditionStore } from '../state/conditions';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
+import { observeLayout, type LayoutInput } from './observe-layout';
 import type { CloseReason, Overlays } from './overlays';
 import { STATE_TEXT, suggestionText } from './target-sheet';
 
@@ -45,11 +46,6 @@ const ORIENTATION_NOTE: Partial<Record<ImageOrientation, string>> = {
 };
 const ZOOM_BUTTON: Record<Zoom, string> = { 1: '가까이 보기', 4: '더 가까이', 16: '실제 크기로' };
 
-/** 세로 화면에서 관측창 아래 글 칸에 남겨 두는 최소 높이(px). 관측창이 200px 보다 작아져야 할 때만 이보다 줄어든다. */
-const TEXT_MIN_PX = 88;
-/** 가로 화면에서 오른쪽 열의 최소 너비(px). */
-const RIGHT_COLUMN_MIN_PX = 240;
-const GAP_PX = 4;
 const LANDSCAPE_MAX_HEIGHT_PX = 480;
 
 export interface ObserveScreen {
@@ -74,6 +70,10 @@ export interface ObserveScreenDeps {
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
   drawers?: typeof DRAWERS;
+  /** 배치에 쓸 크기를 잰다(없으면 DOM 에서 잰다). 재지 못하면 null. 시험이 바꿔 끼운다. */
+  measure?: () => Omit<LayoutInput, 'numbersOpen'> | null;
+  /** 배치 결정(없으면 `observeLayout`). 시험이 바꿔 끼운다. */
+  layout?: typeof observeLayout;
   /** 사용자가 닫았을 때 초점을 돌려줄 곳(보통 3D 캔버스). 다른 화면에 밀려 닫힌 때는 옮기지 않는다. */
   returnFocus?: () => HTMLElement | null;
 }
@@ -251,34 +251,32 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
 
   const canvasSize = deps.canvasSize ?? (() => ({ width: layoutSide, height: layoutSide }));
 
-  // ---- 배치: 관측창은 한 변이 같은 정사각형. 나머지는 CSS 가 맡는다.
-  // 세로 화면: 이름 줄, 관측창, 근사 표시, (안내), 단추 줄을 먼저 두고 남는 자리를 관측창(200px 이상)과 글 칸이 나눈다.
-  //   안내가 있으면 글 칸은 0 까지 줄어든다. 200px 관측창과 고정 줄이 다 들어가지 않으면(키 작은 폰)
-  //   마지막 수단으로 이름 줄 아래 전체가 스크롤한다(.os-tight): 아래 판 밑으로 넘치지 않는다.
-  // 가로 화면: 왼쪽에 관측창(높이에 맞춤), 오른쪽 열의 고정 줄이 높이를 넘으면 마찬가지로 스크롤한다.
-  function layout(): void {
+  // ---- 배치: 관측창은 한 변이 같은 정사각형. 결정은 순수 함수(`observeLayout`)가 하고, 여기서는 재고 적용한다.
+  // 재는 높이(이름 줄, 근사 표시, 단추 줄, 안내 칸)는 스크롤 방식과 상관없어서 모드를 풀지 않고 그대로 잰다.
+  //   세로 tight: 이름 줄 아래 전체가 스크롤한다(이름 줄과 근사 표시는 맨 위에 붙어 늘 보인다).
+  //   가로 tight: 안내 칸이 글 칸 맨 위로 들어가 함께 스크롤한다(단추 노드는 그대로).
+  function measureBox(): Omit<LayoutInput, 'numbersOpen'> | null {
     const W = body.clientWidth;
     const H = body.clientHeight;
-    if (!W || !H) return;
-    const landscape = root.clientWidth > root.clientHeight && root.clientHeight <= LANDSCAPE_MAX_HEIGHT_PX;
-    root.classList.toggle('os-landscape', landscape);
-    root.classList.remove('os-tight'); // 줄 높이는 스크롤 방식과 상관없이 잰다
-    const guide = guidanceEl.hidden ? 0 : guidanceEl.offsetHeight;
-    let side: number;
-    let tight: boolean;
-    if (landscape) {
-      side = Math.max(MIN_CIRCLE_PX, Math.floor(Math.min(H, W - RIGHT_COLUMN_MIN_PX)));
-      const fixed = head.offsetHeight + buttons.offsetHeight + approxEl.offsetHeight + guide;
-      tight = fixed + (guide ? 3 : 2) * GAP_PX > H;
-    } else {
-      const fixed = head.offsetHeight + approxEl.offsetHeight + guide + buttons.offsetHeight;
-      const gaps = (guide ? 5 : 4) * GAP_PX;
-      const free = H - fixed - gaps; // 관측창과 글 칸이 나눌 높이
-      tight = free < MIN_CIRCLE_PX;
-      side = tight ? MIN_CIRCLE_PX : Math.max(MIN_CIRCLE_PX, Math.floor(Math.min(W, free - (guide ? 0 : TEXT_MIN_PX))));
-      side = Math.min(side, Math.max(MIN_CIRCLE_PX, W));
-    }
+    if (!W || !H) return null;
+    return {
+      availW: W,
+      availH: H,
+      fixedRowsH: head.offsetHeight + approxEl.offsetHeight + buttons.offsetHeight,
+      guidanceH: guidanceEl.hidden ? 0 : guidanceEl.offsetHeight,
+      landscape: root.clientWidth > root.clientHeight && root.clientHeight <= LANDSCAPE_MAX_HEIGHT_PX,
+    };
+  }
+  function layout(): void {
+    const m = (deps.measure ?? measureBox)();
+    if (!m) return;
+    const { side, tight } = (deps.layout ?? observeLayout)({ ...m, numbersOpen: !numbersEl.hidden });
+    root.classList.toggle('os-landscape', m.landscape);
     root.classList.toggle('os-tight', tight);
+    const merge = m.landscape && tight;
+    if (merge && guidanceEl.parentElement !== scroll) scroll.prepend(guidanceEl);
+    else if (!merge && guidanceEl.parentElement !== body) body.insertBefore(guidanceEl, buttons);
+    root.style.setProperty('--os-head-h', `${head.offsetHeight}px`);
     layoutSide = side;
     root.style.setProperty('--os-side', `${side}px`);
   }
@@ -505,8 +503,19 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     numbersEl.hidden = !show;
     numbersBtn.setAttribute('aria-expanded', String(show));
     setText(numbersBtn, show ? '수치 접기' : '수치 보기');
-    if (show) numbersEl.scrollIntoView?.({ block: 'nearest' });
+    // 수치가 열리면 글 칸이 더 필요하다: 배치를 다시 풀고, 관측창 크기가 바뀌었으면 그림을 한 번 예약한다.
+    const before = layoutSide;
+    layout();
+    if (layoutSide !== before) markDirty();
+    if (show) scrollToNumbers();
   });
+  /** 수치 첫 줄이 스크롤하는 칸의 맨 위에 오게 한다(칸 안에서만 움직인다). */
+  function scrollToNumbers(): void {
+    const container = root.classList.contains('os-tight') && !root.classList.contains('os-landscape') ? body : scroll;
+    const stickyTop = container === body ? head.offsetHeight + approxEl.offsetHeight : 0;
+    const delta = rows['배율'].el.getBoundingClientRect().top - container.getBoundingClientRect().top - stickyTop;
+    if (delta !== 0) container.scrollTop += delta;
+  }
   otherBtn.addEventListener('click', () => deps.onOpenList());
   closeBtn.addEventListener('click', () => close('user'));
   goBtn.addEventListener('click', () => {

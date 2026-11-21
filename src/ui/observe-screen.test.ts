@@ -89,7 +89,7 @@ const drawers = (): typeof DRAWERS =>
     ]),
   );
 
-function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?: typeof DRAWERS } = {}): void {
+function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?: typeof DRAWERS; extra?: Partial<Parameters<typeof createObserveScreen>[0]> } = {}): void {
   mocks.obs = null; mocks.suggest = null; mocks.clear = null; mocks.suggestCalls = 0; mocks.clearCalls = []; mocks.tables = 0;
   container = document.createElement('div');
   document.body.append(container);
@@ -110,6 +110,7 @@ function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?
     requestFrame: (cb) => rafQueue.push(cb),
     cancelFrame: (id) => void (rafQueue[id - 1] = null),
     drawers: opts.drawers ?? drawers(),
+    ...opts.extra,
   });
 }
 /** 예약된 프레임을 한 번 돌린다. */
@@ -852,5 +853,92 @@ describe('그리는 함수가 던질 때', () => {
     runFrame();
     expect(q('.os-pending').hidden).toBe(true);
     err.mockRestore();
+  });
+});
+
+describe('수치 단추와 배치 (N1)', () => {
+  const MEASURE = { availW: 344, availH: 408, fixedRowsH: 106, guidanceH: 0, landscape: false };
+  function buildLayout(result: (i: { numbersOpen: boolean }) => { side: number; tight: boolean }, measure = MEASURE) {
+    const calls: Array<{ numbersOpen: boolean; landscape: boolean }> = [];
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({
+      extra: {
+        measure: () => measure,
+        layout: (i) => {
+          calls.push({ numbersOpen: i.numbersOpen, landscape: i.landscape });
+          return result(i);
+        },
+      },
+    });
+    mocks.obs = () => info('good');
+    return calls;
+  }
+
+  test('수치를 열면 배치를 numbersOpen 으로 다시 풀고, 접으면 다시 푼다', () => {
+    const calls = buildLayout(() => ({ side: 220, tight: false }));
+    screen.open();
+    expect(calls.at(-1)!.numbersOpen).toBe(false);
+    const n = calls.length;
+    click(btn('수치 보기'));
+    expect(q('.os-numbers').hidden).toBe(false);
+    expect(calls.length).toBe(n + 1);
+    expect(calls.at(-1)!.numbersOpen).toBe(true);
+    click(btn('수치 접기'));
+    expect(q('.os-numbers').hidden).toBe(true);
+    expect(calls.length).toBe(n + 2);
+    expect(calls.at(-1)!.numbersOpen).toBe(false);
+  });
+  test('관측창 한 변이 바뀌면 그림을 한 번 예약한다. 같으면 예약하지 않는다', () => {
+    buildLayout((i) => ({ side: i.numbersOpen ? 200 : 260, tight: false }));
+    screen.open();
+    expect(pendingFrames()).toBe(0);
+    click(btn('수치 보기'));
+    expect(pendingFrames()).toBe(1);
+    runFrame();
+    expect(root().style.getPropertyValue('--os-side')).toBe('200px');
+    buildLayout(() => ({ side: 240, tight: false }));
+    screen.open();
+    click(btn('수치 보기'));
+    expect(pendingFrames()).toBe(0);
+  });
+  test('tight 이면 .os-tight 를 달고 풀리면 뗀다', () => {
+    buildLayout((i) => ({ side: 200, tight: i.numbersOpen }));
+    screen.open();
+    expect(root().classList.contains('os-tight')).toBe(false);
+    click(btn('수치 보기'));
+    expect(root().classList.contains('os-tight')).toBe(true);
+    click(btn('수치 접기'));
+    expect(root().classList.contains('os-tight')).toBe(false);
+  });
+  test('가로 화면에서 tight 이면 안내가 글 칸 안으로 들어가고(단추 노드는 그대로), 풀리면 제자리로 돌아간다', () => {
+    let tight = true;
+    buildLayout(() => ({ side: 228, tight }), { ...MEASURE, landscape: true });
+    mocks.obs = () => info('below', { altDeg: -5 });
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
+    screen.open();
+    const go = q('.os-goto');
+    expect(q('.os-scroll').contains(q('.os-guidance'))).toBe(true);
+    expect(q('.os-scroll').firstElementChild).toBe(q('.os-guidance'));
+    tight = false;
+    click(btn('수치 보기'));
+    expect(q('.os-scroll').contains(q('.os-guidance'))).toBe(false);
+    expect(q('.os-body').contains(q('.os-guidance'))).toBe(true);
+    expect(q('.os-goto')).toBe(go);
+    expect([...q('.os-body').children].map((c) => c.className.split(' ')[0])).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-guidance', 'os-buttons', 'os-scroll']);
+  });
+  test('세로 화면에서 tight 여도 안내는 그 자리에 있고, 근사 표시는 이름 줄 바로 아래에 붙는 높이 변수를 쓴다', () => {
+    buildLayout(() => ({ side: 200, tight: true }));
+    screen.open();
+    expect(q('.os-body').contains(q('.os-guidance'))).toBe(true);
+    expect(root().style.getPropertyValue('--os-head-h')).toMatch(/px$/);
+  });
+  test('배치를 재지 못하면(크기 0) 아무것도 바꾸지 않는다', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    const calls: unknown[] = [];
+    build({ extra: { measure: () => null, layout: (i) => (calls.push(i), { side: 1, tight: true }) } });
+    screen.open();
+    click(btn('수치 보기'));
+    expect(calls).toHaveLength(0);
+    expect(root().classList.contains('os-tight')).toBe(false);
   });
 });
