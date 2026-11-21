@@ -35,7 +35,7 @@ const RECORD_BUTTON = '도감에 기록';
 const RECORD_HINT = '보일 때 기록할 수 있어.';
 const RECORD_DONE = '도감에 기록했어!';
 const RECORD_AGAIN = '방금 기록했어.';
-const RECORD_FAIL: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
+export const RECORD_FAIL: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
   full: '도감이 가득 찼어. 내보낸 뒤 오래된 기록을 지워 줘.',
   storage: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.',
   newer: '더 새로운 앱의 도감이라 여기서는 기록할 수 없어.',
@@ -45,7 +45,7 @@ const NO_SIZE_TEXT = '이 대상은 크기 자료가 없어';
 /** 한 줄에 쓰는 달의 지름(도). 쉬운 설명에서 시야의 폭을 "달 몇 개"로 말한다. */
 const MOON_WIDTH_DEG = 0.5;
 
-const BASIS_TEXT: Record<Basis, string> = { calculated: '계산', cited: '출처 있음', derived: '근사', assumed: '가정' };
+export const BASIS_TEXT: Record<Basis, string> = { calculated: '계산', cited: '출처 있음', derived: '근사', assumed: '가정' };
 const ORIENTATION_TEXT: Record<ImageOrientation, string> = {
   upright: '바로 선 상',
   mirrored: '좌우가 뒤집힌 상',

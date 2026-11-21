@@ -1,0 +1,106 @@
+/*
+ * 비교 화면. 관측 화면처럼 3D 화면과 위 오른쪽 판을 덮고(z-index 8),
+ * 위 왼쪽 판과 아래 판(z-index 10)은 그 위에 남아 쓰인다: 안쪽 여백으로 그 자리를 비운다.
+ * 관측창은 정사각형이고 한 변(--cs-side)은 compare-screen.ts 가 정한다(200px 이상).
+ * 나란히(.cs-side): 두 칸이 같은 크기로 옆에. 넘기기(.cs-flip): 탭 두 개와 한 칸.
+ * 다 들어가지 않으면 본문이 스크롤한다(이름 줄은 위에 붙는다).
+ */
+.compare-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  padding:
+    calc(16px + env(safe-area-inset-top) + var(--top-panel-height, 0px))
+    calc(8px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px))
+    calc(8px + env(safe-area-inset-left));
+  color: #f2f5fb;
+  background: #0b1020;
+  font-size: 15px;
+  line-height: 1.35;
+  --cs-side: 240px;
+}
+.compare-screen[hidden] { display: none; }
+@media (max-height: 700px) {
+  .compare-screen {
+    padding-top: calc(8px + env(safe-area-inset-top) + var(--top-panel-height, 0px));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
+  }
+}
+
+.cs-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cs-body > * { flex: 0 0 auto; }
+.cs-body [hidden] { display: none !important; }
+
+.cs-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #0b1020;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.cs-name { margin: 0; font-size: 17px; line-height: 1.3; min-width: 0; }
+
+.cs-warn { margin: 0; color: #ffb4a8; font-weight: 700; }
+
+.cs-tabs { display: flex; gap: 6px; justify-content: center; }
+.cs-tab { flex: 0 1 160px; }
+.cs-tab[aria-selected='true'] { background: rgba(255, 212, 121, 0.22); border-color: #ffd479; }
+
+.cs-panes {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  column-gap: 16px;
+  /* 가로로 미는 손가락은 넘기기가 받고, 세로는 스크롤로 둔다 */
+  touch-action: pan-y;
+}
+.cs-pane {
+  width: var(--cs-side);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.cs-caption { margin: 0; align-self: stretch; font-size: 13px; line-height: 1.3; opacity: 0.85; text-align: center; overflow-wrap: anywhere; }
+.cs-canvas-wrap { position: relative; width: var(--cs-side); height: var(--cs-side); }
+.cs-canvas { display: block; width: 100%; height: 100%; }
+.cs-zoom {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(11, 16, 32, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+}
+.cs-pane-note { margin: 0; font-size: 14px; font-weight: 600; text-align: center; }
+.cs-approx { margin: 0; font-size: 13px; font-weight: 600; text-align: center; color: #ffd479; }
+
+.cs-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.cs-buttons .ctl-btn { flex: 0 1 auto; }
+.cs-save-btn[aria-disabled='true'] { opacity: 0.6; }
+.cs-status { flex: 1 0 100%; margin: 0; text-align: center; }
+.cs-status-text { margin: 0; }
+/* 알림이 비어 있는 동안은 줄 틈(gap)까지 되돌려 자리를 차지하지 않게 한다. */
+.cs-status:not(.has-text) { height: 0; margin-top: -6px; overflow: hidden; }
+
+.cs-lines { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.cs-note { list-style: none; margin-left: -18px; opacity: 0.9; }

@@ -7,7 +7,8 @@ import type { SkyData, Star } from './data/load';
 import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
-import { createRecordFactory, type RecordFactory } from './journal/capture';
+import { normalizePair } from './compare/compare';
+import { captureState, createRecordFactory, type RecordFactory } from './journal/capture';
 import { createJournalStore, type JournalStore, type SaveResult } from './journal/journal-store';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
@@ -20,8 +21,9 @@ import { createConditionStore, initialConditions, type ConditionStore } from './
 import { loadEquipment, saveEquipment } from './state/equipment-store';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { loadSettings, saveSettings, type Settings } from './state/settings';
-import { TARGETS } from './targets/targets';
+import { TARGETS, targetById } from './targets/targets';
 import { createActivityBar, type ActivityBar } from './ui/activity-bar';
+import { createCompareScreen, type CompareScreen, type CompareScreenDeps } from './ui/compare-screen';
 import { createControls, type Controls } from './ui/controls';
 import { sameEquipment, type Equipment } from './optics/equipment';
 import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
@@ -86,6 +88,8 @@ export interface AppDeps {
   map?: Pick<MapScreenDeps, 'createContext' | 'mapArea' | 'pixelRatio'>;
   /** 관측 화면의 캔버스를 시험에서 바꿔 끼우는 곳(jsdom 에는 배치도 2D 그리기도 없다). */
   observe?: Pick<ObserveScreenDeps, 'createContext' | 'canvasSize' | 'drawers'>;
+  /** 비교 화면의 캔버스를 시험에서 바꿔 끼우는 곳. 없으면 `observe` 의 것을 쓴다. */
+  compare?: Pick<CompareScreenDeps, 'createContext' | 'canvasSize' | 'drawers' | 'render' | 'measure'>;
 }
 
 export interface App {
@@ -108,6 +112,8 @@ export interface App {
   records: RecordFactory;
   /** 도감 화면(메뉴의 "도감"). */
   journalScreen: JournalScreen;
+  /** 비교 화면(두 관측창을 나란히). */
+  compareScreen: CompareScreen;
   destroy(): void;
 }
 
@@ -120,6 +126,7 @@ export const SKY_TAP_MIN_VISIBILITY = 0.3;
 /** 아직 만들지 않은 메뉴 항목이 보이는 알림. */
 export const SAME_EQUIPMENT_TEXT = '다른 장비를 골라야 비교할 수 있어.';
 export const NOT_READY_TEXT = '아직 준비 중이야.';
+export const COMPARE_CLOSED_TEXT = '조건이 바뀌어서 비교를 닫았어.';
 
 /** 저장 실패의 까닭별 문장(관측 화면과 같은 문장). */
 const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
@@ -491,10 +498,58 @@ export function createApp(deps: AppDeps): App {
   };
   // 장비 비교(작업 15): 접안경 화면의 "장비 비교" → 가방을 고르기 방식으로 연다. 조건과 저장된 장비는 바꾸지 않는다.
   const compareButton = () => container.querySelector<HTMLElement>('.os-compare-btn');
-  /** 15B 가 이 함수의 몸을 바꾼다: 같은 대상·장소·순간·확대로 두 장비를 나란히 그리는 비교 화면을 연다. */
-  function startEquipmentComparison(_snapshot: ObserveSnapshot, _chosen: Equipment): void {
-    toast.show(NOT_READY_TEXT);
-    compareButton()?.focus();
+  /** 열려 있는 비교 화면의 방식(닫혀 있으면 null). equipment 방식에서만 조건이 바뀌면 닫는다. */
+  let compareMode: 'equipment' | 'records' | null = null;
+  const compareScreen = createCompareScreen({
+    container,
+    overlays: ov,
+    sky: deps.sky,
+    skyStars: deps.skyStars,
+    requestFrame: deps.requestFrame,
+    cancelFrame: deps.cancelFrame,
+    ...(deps.observe ? { createContext: deps.observe.createContext, canvasSize: deps.observe.canvasSize, drawers: deps.observe.drawers } : {}),
+    ...deps.compare,
+    onSave: (pair, zoom) => {
+      // 비교 기록은 지금 확대로(두 쪽 같은 값). 공장이 만들지 못하면(규칙에 맞지 않는 쌍) 저장하지 않는다.
+      const rec = records.comparison('eyepiece', { type: 'target', id: pair.target.id }, null, { ...pair.a, zoom }, { ...pair.b, zoom });
+      if (!rec) return { ok: false, reason: 'invalid' };
+      return journal.add(rec);
+    },
+    onClosed: (reason, zoom) => {
+      const mode = compareMode;
+      compareMode = null;
+      controls.setPlaybackLocked(false);
+      // 사용자가 닫았으면 그 대상의 접안경 화면으로 돌아간다(초점은 대상 이름). 다른 화면에 밀렸거나 앱이 닫았으면 그대로.
+      if (reason === 'user' && mode === 'equipment') observeScreen.open({ zoom });
+    },
+  });
+  disposers.push(() => {
+    if (compareMode !== null) controls.setPlaybackLocked(false);
+    compareMode = null;
+    compareScreen.destroy();
+  });
+  // 비교 화면이 열린 동안에도 위 왼쪽 판과 아래 판은 쓸 수 있다: 장비 비교의 조건이 바뀌면 비교를 닫는다(접안경 화면으로 돌아가지 않는다).
+  disposers.push(
+    store.subscribe((_c, changed) => {
+      if (compareMode !== 'equipment' || !compareScreen.isOpen()) return;
+      if (!(changed.place || changed.instant || changed.equipment || changed.target)) return;
+      compareScreen.close('parent');
+      toast.show(COMPARE_CLOSED_TEXT);
+      canvas.focus(); // 숨은 비교 화면에 초점이 남지 않게
+    }),
+  );
+  /** 같은 대상·장소·순간·확대로 두 장비를 나란히 그리는 비교 화면을 연다. 조건은 바꾸지 않는다. */
+  function startEquipmentComparison(snapshot: ObserveSnapshot, chosen: Equipment): void {
+    const target = snapshot.conditions.targetId === null ? undefined : targetById(snapshot.conditions.targetId);
+    if (!target) return;
+    const cur = { view: exp.state().view, mode: exp.state().mode, options: controls.options(), zoom: snapshot.zoom };
+    const a = captureState({ conditions: snapshot.conditions, ...cur });
+    const b = captureState({ conditions: { ...snapshot.conditions, equipment: chosen }, ...cur });
+    const pair = normalizePair('eyepiece', null, a, b);
+    controls.setPlaybackLocked(true);
+    compareMode = 'equipment';
+    // 비교 화면이 열리면 조율자가 접안경 화면을 'replaced' 로 닫는다(그 화면의 돌아가기는 일어나지 않는다).
+    compareScreen.open({ mode: 'equipment', target, a: pair.a, b: pair.b, saveable: true });
   }
   compareEquipment = (snapshot) => {
     equipmentBag.pick({
@@ -603,6 +658,7 @@ export function createApp(deps: AppDeps): App {
     journal,
     records,
     journalScreen,
+    compareScreen,
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
     },

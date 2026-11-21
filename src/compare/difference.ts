@@ -48,8 +48,8 @@ const UNKNOWN_TEXT = {
   unknownEquipment: '이 기록의 장비는 지금 자료에 없어.',
 } as const;
 
-/** 기록의 장소를 계산용 Place 로(같은 여섯 필드). */
-function toPlace(p: SavedPlace): Place {
+/** 기록의 장소를 계산용 Place 로(같은 여섯 필드). 비교 화면도 쓴다. */
+export function toPlace(p: SavedPlace): Place {
   return { id: p.id, nameKo: p.nameKo, latDeg: p.latDeg, lonDeg: p.lonDeg, elevationM: p.elevationM, timeZone: p.timeZone };
 }
 

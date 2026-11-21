@@ -13,6 +13,7 @@ import type { Constellation, SkyData } from './data/load';
 import * as pickSkyModule from './sky/pick-sky';
 import { starConversionCount } from './sky/constellation-geometry';
 import { TARGETS, targetById } from './targets/targets';
+import { isValidComparison } from './compare/compare';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
 import { LAST_PLACE_KEY } from './state/last-place';
@@ -1685,17 +1686,18 @@ describe('createApp: 장비 고르기 (task 15A)', () => {
     expect(bag().hidden).toBe(false);
   });
 
-  test('confirming a different instrument closes the bag, leaves the conditions alone and shows the placeholder (startEquipmentComparison)', () => {
+  test('confirming a different instrument closes the bag, leaves the conditions alone and opens the comparison (startEquipmentComparison)', () => {
     click(compareBtn());
     click(item('203mm 반사 망원경'));
     click(confirm());
     expect(bag().hidden).toBe(true);
-    expect(toastText()).toBe('아직 준비 중이야.');
+    expect(toastText()).toBe('');
     expect(app.store.get().equipment).toEqual(S70);
     expect(setEquipmentSpy).not.toHaveBeenCalled();
     expect(equipmentWrites()).toBe(0);
-    expect(app.overlays.isOpen('observe-screen')).toBe(true);
-    expect(document.activeElement).toBe(compareBtn());
+    // 15B: 접안경 화면 대신 비교 화면이 열린다
+    expect(app.overlays.isOpen('observe-screen')).toBe(false);
+    expect(app.overlays.isOpen('compare-screen')).toBe(true);
   });
 
   test('confirming the same instrument says so inside the bag and keeps it open', () => {
@@ -1709,7 +1711,7 @@ describe('createApp: 장비 고르기 (task 15A)', () => {
     click(item('쌍안경'));
     click(confirm());
     expect(bag().hidden).toBe(true);
-    expect(toastText()).toBe('아직 준비 중이야.');
+    expect(app.overlays.isOpen('compare-screen')).toBe(true);
   });
 
   test('the same scope with a different eyepiece counts as different', () => {
@@ -1717,7 +1719,7 @@ describe('createApp: 장비 고르기 (task 15A)', () => {
     click(byText('10mm · 90배', bag()));
     click(confirm());
     expect(bag().hidden).toBe(true);
-    expect(toastText()).toBe('아직 준비 중이야.');
+    expect(app.overlays.isOpen('compare-screen')).toBe(true);
   });
 
   test.each([
@@ -1758,5 +1760,138 @@ describe('createApp: 장비 고르기 (task 15A)', () => {
     expect(compareBtn().getAttribute('aria-disabled')).toBe('true');
     click(compareBtn());
     expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+  });
+});
+
+describe('createApp: 장비 비교 화면 (task 15B)', () => {
+  const S70 = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' } as const;
+  const S203X = { kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' } as const;
+  const bag = () => q('.equipment-bag');
+  const item = (name: string) => [...bag().querySelectorAll<HTMLElement>('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === name)!;
+  const confirm = () => q<HTMLButtonElement>('.equipment-bag .eb-confirm');
+  const cs = () => q('.compare-screen');
+  const toastText = () => q('.toast-box').textContent;
+  let setEquipmentSpy: ReturnType<typeof vi.spyOn>;
+
+  /** 접안경 화면(70mm·20mm, 확대 zoomClicks 번) → 장비 비교 → 203mm·X-Cel → 비교 화면. */
+  function openComparison(zoomClicks = 0) {
+    for (let i = 0; i < zoomClicks; i++) {
+      click(byText(['가까이 보기', '더 가까이', '실제 크기로'][i], q('.observe-screen')));
+      for (const cb of rafQueue.splice(0)) cb(0);
+    }
+    click(byText('장비 비교', q('.observe-screen')));
+    click(item('203mm 반사 망원경'));
+    click(byText('X-Cel LX 9mm · 133배', bag()));
+    click(confirm());
+  }
+
+  beforeEach(() => {
+    start({ [EQUIPMENT_KEY]: JSON.stringify(S70) });
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    setEquipmentSpy = vi.spyOn(app.store, 'setEquipment');
+  });
+
+  test('the comparison opens with the same target, place, instant and zoom and the two instruments; the conditions never change', () => {
+    const before = structuredClone(app.store.get());
+    openComparison(1);
+    expect(app.compareScreen.isOpen()).toBe(true);
+    expect(app.observeScreen.isOpen()).toBe(false);
+    expect(cs().querySelector('.cs-name')!.textContent).toBe('토성 비교');
+    const captions = [...cs().querySelectorAll('.cs-caption')].map((c) => c.textContent);
+    expect(captions).toEqual(['70mm 굴절 망원경 · 20mm', '203mm 반사 망원경 · X-Cel LX 9mm']);
+    expect(cs().querySelector('.cs-zoom-btn')!.textContent).toBe('더 가까이'); // 확대 4 에서 왔다
+    expect(app.store.get()).toEqual(before);
+    expect(setEquipmentSpy).not.toHaveBeenCalled();
+    expect(app.overlays.needsCompactBottom()).toBe(true);
+  });
+
+  test('playback is locked while it is open and released after closing', () => {
+    openComparison();
+    const lockSpy = vi.spyOn(app.controls, 'setPlaybackLocked');
+    click(byText('닫기', cs()));
+    expect(lockSpy).toHaveBeenCalledWith(false);
+  });
+
+  test('opening locks playback', () => {
+    const lockSpy = vi.spyOn(app.controls, 'setPlaybackLocked');
+    openComparison();
+    expect(lockSpy).toHaveBeenCalledWith(true);
+    expect(lockSpy).not.toHaveBeenCalledWith(false);
+  });
+
+  test('saving puts one valid equipment comparison in the journal with the current zoom', () => {
+    openComparison();
+    click(q('.cs-zoom-btn'));
+    click(byText('도감에 기록', cs()));
+    const all = app.journal.all();
+    expect(all).toHaveLength(1);
+    const r = all[0];
+    expect(r.kind).toBe('comparison');
+    if (r.kind !== 'comparison') return;
+    expect(isValidComparison(r)).toBe(true);
+    expect(r.varies).toBe('equipment');
+    expect(r.subject).toEqual({ type: 'target', id: 'saturn' });
+    expect(r.a.equipment).toEqual(S70);
+    expect(r.b.equipment).toEqual(S203X);
+    expect(r.a.zoom).toBe(4);
+    expect(r.b.zoom).toBe(4);
+    expect(r.a.instantIso).toBe(app.store.get().instant.toISOString());
+    expect(cs().querySelector('[role="status"]')!.textContent).toBe('비교를 도감에 기록했어!');
+    expect(app.store.get().equipment).toEqual(S70);
+  });
+
+  test('a user close reopens the eyepiece screen at the comparison zoom with focus on the target name', () => {
+    openComparison(1);
+    click(q('.cs-zoom-btn')); // 4 → 16
+    click(byText('닫기', cs()));
+    expect(app.compareScreen.isOpen()).toBe(false);
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(app.observeScreen.snapshot()!.zoom).toBe(16);
+    expect(document.activeElement).toBe(q('.observe-screen .os-name'));
+    expect(app.store.get().equipment).toEqual(S70);
+  });
+
+  test('Escape also returns to the eyepiece screen', () => {
+    openComparison();
+    escape();
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(document.activeElement).toBe(q('.observe-screen .os-name'));
+  });
+
+  test.each([
+    ['instant', () => app.store.setInstant(new Date(NOW.getTime() + 3600_000))],
+    ['place', () => app.store.setPlace(PLACES.find((p) => p.id === 'sydney')!)],
+    ['equipment', () => app.store.setEquipment({ kind: 'eye' })],
+    ['target', () => app.store.setTarget('moon')],
+  ])('a change of %s closes it with the toast and does not reopen the eyepiece screen', (_n, change) => {
+    openComparison();
+    const lockSpy = vi.spyOn(app.controls, 'setPlaybackLocked');
+    change();
+    expect(app.compareScreen.isOpen()).toBe(false);
+    expect(app.observeScreen.isOpen()).toBe(false);
+    expect(toastText()).toBe('조건이 바뀌어서 비교를 닫았어.');
+    expect(lockSpy).toHaveBeenCalledWith(false);
+  });
+
+  test('after it closed, condition changes do nothing more', () => {
+    openComparison();
+    click(byText('닫기', cs()));
+    app.store.setInstant(new Date(NOW.getTime() + 3600_000));
+    expect(toastText()).toBe('');
+    expect(app.observeScreen.isOpen()).toBe(true);
+  });
+
+  test('another screen (the map) replacing it does not reopen the eyepiece screen', () => {
+    openComparison();
+    app.mapScreen.open();
+    expect(app.compareScreen.isOpen()).toBe(false);
+    expect(app.observeScreen.isOpen()).toBe(false);
+    expect(app.mapScreen.isOpen()).toBe(true);
+  });
+
+  test('the menu cannot open while the comparison is open', () => {
+    openComparison();
+    expect(q('.ctl-top-right').hasAttribute('inert')).toBe(true);
   });
 });
