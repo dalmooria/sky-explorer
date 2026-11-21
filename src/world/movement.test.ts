@@ -151,10 +151,26 @@ describe('stepWalker', () => {
     expect(d.x).toBeLessThan(decor.bx);
     const t = stepWalker({ x: TELESCOPE_POS.x - 3, z: TELESCOPE_POS.z }, { forward: 1, strafe: 0 }, 90, 5000);
     expect(t.x).toBeLessThan(TELESCOPE_POS.x);
-    for (let az = 0; az < 360; az += 45) {
-      const e = stepWalker(start, { forward: 1, strafe: 0 }, az, 5000);
-      expect(Math.abs(e.x)).toBeLessThanOrEqual(HALF_M - 0.3 + 1e-9);
-      expect(Math.abs(e.z)).toBeLessThanOrEqual(HALF_M - 0.3 + 1e-9);
+    // 가장자리에서 1m 안쪽에서 바깥(과 모서리)으로 한 번에 걷는다.
+    const starts: [Walker, number][] = [
+      [{ x: HALF_M - 1, z: 0 }, 90],
+      [{ x: -(HALF_M - 1), z: 0 }, 270],
+      [{ x: 0, z: HALF_M - 1 }, 180],
+      [{ x: 0, z: -(HALF_M - 1) }, 0],
+      [{ x: HALF_M - 2, z: HALF_M - 2 }, 135],
+    ];
+    for (const dtMs of [5000, 60000]) {
+      for (const [from, az] of starts) {
+        const e = stepWalker(from, { forward: 1, strafe: 0 }, az, dtMs);
+        expect(Math.abs(e.x), `${from.x},${from.z} ${dtMs}`).toBeLessThanOrEqual(HALF_M - 0.3 + 1e-9);
+        expect(Math.abs(e.z), `${from.x},${from.z} ${dtMs}`).toBeLessThanOrEqual(HALF_M - 0.3 + 1e-9);
+      }
+    }
+  });
+
+  test('dtMs 가 NaN/Infinity 면 제자리', () => {
+    for (const dtMs of [NaN, Infinity, -Infinity]) {
+      expect(stepWalker(start, { forward: 1, strafe: 0 }, 90, dtMs)).toEqual(start);
     }
   });
 

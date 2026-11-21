@@ -81,8 +81,16 @@ export function stepWalker(walker: Walker, input: MoveInput, azDeg: number, dtMs
         x = px;
         z = pz;
       } else {
+        // 밀어낸 자리로 못 가면 벽처럼 한 축씩 미끄러진다(원 밖에 머무는 축만).
+        const startD = telescopeDist(sx, sz);
+        const outside = (cx: number, cz: number) => {
+          const cd = telescopeDist(cx, cz);
+          return cd >= TELESCOPE_BLOCK_M || cd >= startD;
+        };
         x = sx;
         z = sz;
+        if (canEnter(x, z, sx + dx, z) && outside(sx + dx, z)) x = sx + dx;
+        if (canEnter(x, z, x, sz + dz) && outside(x, sz + dz)) z = sz + dz;
       }
     }
   }

@@ -54,6 +54,19 @@ describe('viewModeReducer', () => {
     expect(s.mode).toBe('walk');
   });
 
+  test('dtMs 가 NaN/Infinity 여도 blend 는 숫자로 남는다', () => {
+    const s0 = viewModeReducer(walk, { type: 'toggle' });
+    for (const dtMs of [NaN, Infinity, -Infinity]) {
+      const s = viewModeReducer(s0, { type: 'tick', dtMs, reducedMotion: false });
+      expect(s.blend).toBe(0);
+    }
+    const next = viewModeReducer(
+      viewModeReducer(s0, { type: 'tick', dtMs: NaN, reducedMotion: false }),
+      { type: 'tick', dtMs: 300, reducedMotion: false },
+    );
+    expect(next.blend).toBeCloseTo(0.5, 9);
+  });
+
   test('섞임', () => {
     let s = viewModeReducer(walk, { type: 'toggle' });
     s = viewModeReducer(s, { type: 'tick', dtMs: 300, reducedMotion: false });

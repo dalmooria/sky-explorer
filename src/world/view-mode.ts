@@ -37,7 +37,8 @@ export function viewModeReducer(state: ViewModeState, event: ViewModeEvent): Vie
     case 'tick': {
       const target = state.mode === 'sky' ? 1 : 0;
       if (event.reducedMotion) return state.blend === target ? state : { ...state, blend: target };
-      const step = Math.max(0, event.dtMs) / VIEW_BLEND_MS;
+      const dt = Number.isFinite(event.dtMs) ? Math.max(0, event.dtMs) : 0; // NaN 이 blend 로 번지지 않게
+      const step = dt / VIEW_BLEND_MS;
       const blend =
         target > state.blend ? Math.min(target, state.blend + step) : Math.max(target, state.blend - step);
       return blend === state.blend ? state : { ...state, blend };

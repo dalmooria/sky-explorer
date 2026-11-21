@@ -55,6 +55,27 @@ describe('cameraPose', () => {
     }
   });
 
+  test('칸 가장자리와 모서리 근처(벽 옆)에서도 0.4m 이상 떨어지고 지형 안', () => {
+    const coords: number[] = [-HALF_M + 0.3, HALF_M - 0.3];
+    for (let i = -HALF_M; i <= HALF_M; i++) {
+      for (const o of [-0.05, 0.05]) {
+        const v = i + o;
+        if (Math.abs(v) <= HALF_M - 0.3) coords.push(v);
+      }
+    }
+    for (const x of coords) {
+      for (const z of coords) {
+        for (let az = 0; az < 360; az += 45) {
+          for (const b of [0, 0.5, 1]) {
+            const [cx, cy, cz] = cameraPose({ x, z }, view(az), b).position;
+            expect(levelAt(cx, cz), `${x},${z} az${az} b${b}`).toBeGreaterThanOrEqual(0);
+            expect(cy).toBeGreaterThanOrEqual(heightAt(cx, cz) + CAMERA_CLEARANCE_M - 1e-9);
+          }
+        }
+      }
+    }
+  });
+
   test('사이: 카메라와 눈 사이 거리는 줄어들기만 한다', () => {
     const eye = cameraPose(site, view(40), 1).position;
     let prev = Infinity;
@@ -80,10 +101,6 @@ describe('시작 화면 (P6)', () => {
   for (const aspect of [360 / 640, 1280 / 720]) {
     test(`화면비 ${aspect.toFixed(3)}`, () => {
       const measured = Object.entries(points).map(([name, p]) => [name, projectPoint(pose, aspect, p)] as const);
-      console.log(
-        `NDC aspect=${aspect.toFixed(4)} cam=${pose.position.map((v) => v.toFixed(2))} ` +
-          measured.map(([n, v]) => `${n}: x=${v!.x.toFixed(4)} y=${v!.y.toFixed(4)}`).join(' | '),
-      );
       for (const [name, n] of measured) {
         expect(n, name).not.toBeNull();
         expect(n!.x, name).toBeGreaterThanOrEqual(-0.9);

@@ -41,6 +41,7 @@ export function cameraPose(walker: Walker, view: View, blend: number): CameraPos
     const x = walker.x + bx * len;
     const z = walker.z + bz * len;
     const y = eyeY + up * s;
+    // len === 0 은 캐릭터의 눈 자리다. 눈은 자기 칸 지형에서 1.6 m 위라 늘 안전하므로 마지막 보루로 무조건 받는다.
     if ((levelAt(x, z) >= 0 && y >= heightAt(x, z) + CAMERA_CLEARANCE_M) || len === 0) {
       return { position: [x, y, z], view };
     }
