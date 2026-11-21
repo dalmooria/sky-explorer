@@ -23,6 +23,7 @@ import { loadSettings, saveSettings, type Settings } from './state/settings';
 import { TARGETS } from './targets/targets';
 import { createActivityBar, type ActivityBar } from './ui/activity-bar';
 import { createControls, type Controls } from './ui/controls';
+import { sameEquipment, type Equipment } from './optics/equipment';
 import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
 import { createExploreHud } from './ui/explore-hud';
 import { createInfoSheet } from './ui/info-sheet';
@@ -32,7 +33,7 @@ import { watchLayoutVars } from './ui/layout-vars';
 import { createJournalScreen, type JournalScreen } from './ui/journal-screen';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
-import { createObserveScreen, type ObserveScreen, type ObserveScreenDeps } from './ui/observe-screen';
+import { createObserveScreen, type ObserveScreen, type ObserveScreenDeps, type ObserveSnapshot } from './ui/observe-screen';
 import { createOverlays, type Overlays } from './ui/overlays';
 import { createTargetList } from './ui/target-list';
 import { createTargetSheet } from './ui/target-sheet';
@@ -117,6 +118,7 @@ export interface App {
 export const SKY_TAP_MIN_VISIBILITY = 0.3;
 
 /** 아직 만들지 않은 메뉴 항목이 보이는 알림. */
+export const SAME_EQUIPMENT_TEXT = '다른 장비를 골라야 비교할 수 있어.';
 export const NOT_READY_TEXT = '아직 준비 중이야.';
 
 /** 저장 실패의 까닭별 문장(관측 화면과 같은 문장). */
@@ -192,6 +194,7 @@ export function createApp(deps: AppDeps): App {
   let promptSync: () => void = () => {};
   /** 대상 시트, 대상 목록, 망원경 보기 단추가 함께 쓰는 "관측" 자리: 대상을 정하고 관측 화면을 연다. */
   let observe: (targetId: string) => void = () => {};
+  let compareEquipment: (snapshot: ObserveSnapshot) => void = () => {};
   const goTo = (instant: Date) => {
     controls.stopPlayback();
     store.setInstant(instant);
@@ -420,6 +423,8 @@ export function createApp(deps: AppDeps): App {
     returnFocus: () => canvas,
     // 도감과 기록 공장은 아래에서 만든다(단추를 누를 때에야 쓴다).
     onRecord: (snapshot) => journal.add(records.observation(snapshot)),
+    // 가방과 알림은 아래에서 만든다(단추를 누를 때에야 쓴다).
+    onCompareEquipment: (snapshot) => compareEquipment(snapshot),
   });
   disposers.push(() => observeScreen.destroy());
   observe = (targetId) => {
@@ -482,6 +487,27 @@ export function createApp(deps: AppDeps): App {
     }
     const name = deps.sky?.constellations.find((c) => c.iau === iau)?.nameKo ?? '';
     toast.show(name === '' ? '도감에 기록했어!' : `${name}${objectParticle(name)} 도감에 기록했어!`);
+  };
+  // 장비 비교(작업 15): 접안경 화면의 "장비 비교" → 가방을 고르기 방식으로 연다. 조건과 저장된 장비는 바꾸지 않는다.
+  const compareButton = () => container.querySelector<HTMLElement>('.os-compare-btn');
+  /** 15B 가 이 함수의 몸을 바꾼다: 같은 대상·장소·순간·확대로 두 장비를 나란히 그리는 비교 화면을 연다. */
+  function startEquipmentComparison(_snapshot: ObserveSnapshot, _chosen: Equipment): void {
+    toast.show(NOT_READY_TEXT);
+    compareButton()?.focus();
+  }
+  compareEquipment = (snapshot) => {
+    equipmentBag.pick({
+      initial: snapshot.conditions.equipment,
+      title: '비교할 장비를 골라 봐.',
+      confirmText: '이 장비와 비교',
+      // 같은 장비면 돌려주는 글이 가방 안의 알림(role=status)에 보이고 가방은 열려 있다(알림 토스트는 가방 아래에 가려질 수 있다).
+      onPick: (chosen) => {
+        if (sameEquipment(chosen, snapshot.conditions.equipment)) return SAME_EQUIPMENT_TEXT;
+        startEquipmentComparison(snapshot, chosen);
+      },
+      onCancel: () => {},
+      returnFocus: compareButton,
+    });
   };
   const compareConstellation = (_subject: { type: 'constellation'; iau: string }) => toast.show(NOT_READY_TEXT);
   const openSkyCompare = () => toast.show(NOT_READY_TEXT);

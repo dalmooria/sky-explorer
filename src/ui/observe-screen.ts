@@ -110,6 +110,11 @@ export interface ObserveScreenDeps {
   onRendered?(s: ObserveSnapshot): void;
   /** 없으면 "도감에 기록" 단추를 만들지 않는다. 마지막으로 그린 장면(snapshot)으로 부르고, 저장 결과를 돌려준다. */
   onRecord?(snapshot: ObserveSnapshot): SaveResult;
+  /**
+   * 없으면 "장비 비교" 단추를 만들지 않는다. 마지막으로 그린 장면(snapshot)으로 한 번 부른다.
+   * 단추는 그린 장면이 있고 대상이 정해져 있을 때만 켜진다(대상이 안 보여도 켜진다: 다른 장비로는 보일 수 있다).
+   */
+  onCompareEquipment?(snapshot: ObserveSnapshot): void;
 }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -322,6 +327,15 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     recordStatusBox.hidden = true;
     recordStatusEl.append(recordStatusBox);
     buttons.append(recordBtn, recordHintEl, recordStatusEl);
+  }
+
+  // 장비 비교: 단추 줄의 마지막 단추. 줄은 감싸고(wrap) 줄 높이는 그대로 재는 줄에 든다.
+  let compareBtn: HTMLButtonElement | null = null;
+  if (deps.onCompareEquipment) {
+    compareBtn = button('ctl-btn os-compare-btn', '장비 비교');
+    compareBtn.setAttribute('aria-disabled', 'true');
+    if (recordBtn) recordBtn.after(compareBtn); // 기록 단추 바로 뒤(안내와 알림 줄 앞)
+    else buttons.append(compareBtn);
   }
 
   const scroll = div('os-scroll');
@@ -736,7 +750,15 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     statusKey = text === '' ? null : key;
   }
   /** 켜짐은 "방금 그린 장면이 있고 대상을 그렸을 때"뿐이다. 조건을 바꾼 직후(다시 그리기 전)에는 꺼진다. */
+  function syncCompare(): void {
+    if (!compareBtn) return;
+    const sn = currentSnapshot();
+    const enabled = sn !== null && sn.conditions.targetId !== null;
+    if (enabled) compareBtn.removeAttribute('aria-disabled');
+    else compareBtn.setAttribute('aria-disabled', 'true');
+  }
   function syncRecord(): void {
+    syncCompare();
     if (!recordBtn || !recordHintEl) return;
     const sn = currentSnapshot();
     const enabled = sn !== null && sn.drew;
@@ -770,6 +792,11 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       }
     }
     layoutIfChanged();
+  });
+  compareBtn?.addEventListener('click', () => {
+    const sn = currentSnapshot();
+    if (!sn || sn.conditions.targetId === null) return; // 꺼져 있다
+    deps.onCompareEquipment?.(sn);
   });
   otherBtn.addEventListener('click', () => deps.onOpenList());
   closeBtn.addEventListener('click', () => close('user'));

@@ -22,4 +22,12 @@
 .eb-desc { font-size: 13px; opacity: 0.85; }
 .eb-item[aria-pressed="true"], .eb-eyepiece[aria-pressed="true"] { border-color: #ffd479; box-shadow: inset 0 0 0 1px #ffd479; }
 .eb-eyepieces { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.18); }
-.eb-close { flex: 0 0 auto; align-self: flex-end; }
+.eb-footer { flex: 0 0 auto; display: flex; gap: 6px; justify-content: flex-end; }
+.eb-close { flex: 0 0 auto; }
+
+/* 고르기 방식: 제목, 알림(role=status), 확인 단추. 보통 방식에서는 모두 숨어 있다. */
+.eb-title { margin: 0; font-size: 15px; line-height: 1.2; font-weight: 600; flex: 0 0 auto; }
+.eb-title[hidden], .eb-confirm[hidden], .eb-notice[hidden] { display: none; }
+.eb-notice-wrap { flex: 0 0 auto; }
+.eb-notice { margin: 0; padding: 6px 8px; font-size: 14px; border: 1px solid #ffd479; border-radius: var(--ui-radius, 2px); }
+.eb-confirm { flex: 1 1 auto; }

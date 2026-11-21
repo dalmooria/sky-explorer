@@ -1622,3 +1622,123 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     expect(info().querySelectorAll('b')).toHaveLength(0);
   });
 });
+
+describe('createApp: 장비 고르기 (task 15A)', () => {
+  const S70 = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' } as const;
+  const bag = () => q('.equipment-bag');
+  const item = (name: string) => [...bag().querySelectorAll<HTMLElement>('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === name)!;
+  const confirm = () => q<HTMLButtonElement>('.equipment-bag .eb-confirm');
+  const compareBtn = () => byText('장비 비교', q('.observe-screen'));
+  const toastText = () => q('.toast-box').textContent;
+  let setEquipmentSpy: ReturnType<typeof vi.spyOn>;
+  let equipmentWrites: () => number;
+
+  beforeEach(() => {
+    start({ [EQUIPMENT_KEY]: JSON.stringify(S70) });
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    setEquipmentSpy = vi.spyOn(app.store, 'setEquipment');
+    const writes = () => storage.setItem.mock.calls.filter((c) => c[0] === EQUIPMENT_KEY).length;
+    const base = writes();
+    equipmentWrites = () => writes() - base;
+  });
+
+  test('the eyepiece screen has the 장비 비교 button, enabled once drawn', () => {
+    expect(compareBtn().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  test('pressing it opens the bag in pick mode over the screen, starting from the current equipment', () => {
+    click(compareBtn());
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    expect(app.overlays.isOpen('observe-screen')).toBe(true);
+    expect(bag().textContent).toContain('비교할 장비를 골라 봐.');
+    expect(confirm().textContent).toBe('이 장비와 비교');
+    expect(item('70mm 굴절 망원경').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('picking does not change the conditions or the saved equipment, and the screen behind keeps showing the old one', () => {
+    click(compareBtn());
+    click(item('203mm 반사 망원경'));
+    click(byText('X-Cel LX 9mm · 133배', bag()));
+    expect(app.store.get().equipment).toEqual(S70);
+    expect(setEquipmentSpy).not.toHaveBeenCalled();
+    expect(equipmentWrites()).toBe(0);
+    expect(q('.observe-screen .os-equip').textContent).toBe('70mm 굴절 망원경 · 20mm');
+    expect(bag().hidden).toBe(false);
+  });
+
+  test('confirming a different instrument closes the bag, leaves the conditions alone and shows the placeholder (startEquipmentComparison)', () => {
+    click(compareBtn());
+    click(item('203mm 반사 망원경'));
+    click(confirm());
+    expect(bag().hidden).toBe(true);
+    expect(toastText()).toBe('아직 준비 중이야.');
+    expect(app.store.get().equipment).toEqual(S70);
+    expect(setEquipmentSpy).not.toHaveBeenCalled();
+    expect(equipmentWrites()).toBe(0);
+    expect(app.overlays.isOpen('observe-screen')).toBe(true);
+    expect(document.activeElement).toBe(compareBtn());
+  });
+
+  test('confirming the same instrument says so inside the bag and keeps it open', () => {
+    click(compareBtn());
+    click(confirm());
+    expect(bag().hidden).toBe(false);
+    expect(q('.equipment-bag .eb-notice').textContent).toBe('다른 장비를 골라야 비교할 수 있어.');
+    expect(q('.equipment-bag .eb-notice').closest('[role="status"]')).not.toBeNull();
+    expect(toastText()).toBe('');
+    // 다른 것을 고르면 이어진다
+    click(item('쌍안경'));
+    click(confirm());
+    expect(bag().hidden).toBe(true);
+    expect(toastText()).toBe('아직 준비 중이야.');
+  });
+
+  test('the same scope with a different eyepiece counts as different', () => {
+    click(compareBtn());
+    click(byText('10mm · 90배', bag()));
+    click(confirm());
+    expect(bag().hidden).toBe(true);
+    expect(toastText()).toBe('아직 준비 중이야.');
+  });
+
+  test.each([
+    ['닫기', () => click(byText('닫기', bag()))],
+    ['Escape', () => escape()],
+  ])('%s cancels: nothing changes and the focus is back on 장비 비교', (_n, act) => {
+    click(compareBtn());
+    click(item('203mm 반사 망원경'));
+    act();
+    expect(bag().hidden).toBe(true);
+    expect(app.overlays.isOpen('observe-screen')).toBe(true);
+    expect(app.store.get().equipment).toEqual(S70);
+    expect(equipmentWrites()).toBe(0);
+    expect(toastText()).toBe('');
+    expect(document.activeElement).toBe(compareBtn());
+  });
+
+  test('another screen replacing the eyepiece screen cancels the pick without taking the focus', () => {
+    click(compareBtn());
+    click(byText('다른 대상', q('.observe-screen')));
+    expect(bag().hidden).toBe(true);
+    expect(toastText()).toBe('');
+    expect(document.activeElement).not.toBe(compareBtn());
+  });
+
+  test('after a pick session the normal bag still changes and saves the equipment', () => {
+    click(compareBtn());
+    escape();
+    click(q('.ctl-equipment'));
+    expect(confirm().hidden).toBe(true);
+    click(item('203mm 반사 망원경'));
+    expect(app.store.get().equipment).toEqual({ kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'starsense-8-25mm' });
+    expect(equipmentWrites()).toBe(1);
+  });
+
+  test('the button is disabled right after a condition change and does nothing', () => {
+    app.store.setInstant(new Date(NOW.getTime() + 3600_000));
+    expect(compareBtn().getAttribute('aria-disabled')).toBe('true');
+    click(compareBtn());
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+  });
+});

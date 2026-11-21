@@ -2084,3 +2084,84 @@ describe('도감에 기록', () => {
     }
   });
 });
+
+describe('장비 비교 단추 (task 15A)', () => {
+  const CMP = '장비 비교';
+  let onCompareEquipment: ReturnType<typeof vi.fn<(s: import('./observe-screen').ObserveSnapshot) => void>>;
+  const withCompare = (extra: Partial<Parameters<typeof createObserveScreen>[0]> = {}, o: { drew?: boolean } = {}): void => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    onCompareEquipment = vi.fn<(s: import('./observe-screen').ObserveSnapshot) => void>();
+    build({ extra: { onCompareEquipment, ...extra } });
+    mocks.obs = () => info('good');
+    drawerResult = { notes: [], drew: o.drew ?? true };
+  };
+  const cmpBtn = () => btn(CMP);
+  const disabled = () => cmpBtn().getAttribute('aria-disabled') === 'true';
+
+  test('onCompareEquipment 가 없으면 단추가 없고 단추 줄은 그대로다', () => {
+    screen.open();
+    expect(btn(CMP)).toBeUndefined();
+    expect(root().querySelector('.os-compare-btn')).toBeNull();
+    expect([...q('.os-buttons').children].map((c) => c.textContent)).toEqual(['가까이 보기', '수치 보기', '다른 대상']);
+  });
+  test('있으면 단추 줄 안의 ctl-btn 이다', () => {
+    withCompare();
+    screen.open();
+    expect(cmpBtn().parentElement).toBe(q('.os-buttons'));
+    expect(cmpBtn().classList.contains('ctl-btn')).toBe(true);
+  });
+  test('그렸으면 켜진다', () => {
+    withCompare();
+    screen.open();
+    expect(disabled()).toBe(false);
+  });
+  test('아무것도 그리지 못했어도(drew false) 켜진다', () => {
+    withCompare({}, { drew: false });
+    screen.open();
+    expect(disabled()).toBe(false);
+  });
+  test('조건을 바꾼 직후(다시 그리기 전)에는 꺼지고 그린 뒤 켜진다', () => {
+    withCompare();
+    screen.open();
+    store.setInstant(new Date(T0.getTime() + 3600_000));
+    expect(disabled()).toBe(true);
+    click(cmpBtn());
+    expect(onCompareEquipment).not.toHaveBeenCalled();
+    runFrame();
+    expect(disabled()).toBe(false);
+  });
+  test('확대를 바꾼 직후에도 꺼졌다가 그린 뒤 켜진다', () => {
+    withCompare();
+    screen.open();
+    click(btn('가까이 보기'));
+    expect(disabled()).toBe(true);
+    runFrame();
+    expect(disabled()).toBe(false);
+  });
+  test('대상을 지우면 화면이 닫히고 단추를 눌러도 부르지 않는다', () => {
+    withCompare();
+    screen.open();
+    store.setTarget(null);
+    expect(screen.isOpen()).toBe(false);
+    expect(screen.snapshot()).toBeNull();
+    click(cmpBtn());
+    expect(onCompareEquipment).not.toHaveBeenCalled();
+  });
+  test('누르면 마지막으로 그린 장면(snapshot)으로 한 번 부른다', () => {
+    withCompare();
+    screen.open({ zoom: 4 });
+    click(cmpBtn());
+    expect(onCompareEquipment).toHaveBeenCalledTimes(1);
+    expect(onCompareEquipment.mock.calls[0][0]).toEqual({ conditions: { place: SEOUL, instant: T0, equipment: NAKED_EYE, targetId: 'saturn' }, zoom: 4, drew: true });
+    expect(onCompareEquipment.mock.calls[0][0]).toEqual(screen.snapshot());
+  });
+  test('도감에 기록과 함께 있어도 서로 방해하지 않는다', () => {
+    const onRecord = vi.fn(() => ({ ok: true }) as const);
+    withCompare({ onRecord });
+    screen.open();
+    expect([...q('.os-buttons').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['가까이 보기', '수치 보기', '다른 대상', '도감에 기록', CMP]);
+    click(cmpBtn());
+    expect(onRecord).not.toHaveBeenCalled();
+    expect(onCompareEquipment).toHaveBeenCalledTimes(1);
+  });
+});
