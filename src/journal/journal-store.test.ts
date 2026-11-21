@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import * as recordModule from './record';
 import {
   createJournalStore, JOURNAL_BROKEN_KEY, JOURNAL_KEY, JOURNAL_LIMIT,
 } from './journal-store';
@@ -68,7 +69,7 @@ describe('journal store', () => {
     expect(none.add(obs('a'))).toEqual({ ok: false, reason: 'storage' });
     const s = createJournalStore({ storage: memory() });
     expect(s.all()).toEqual([]);
-    expect(s.status()).toEqual({ writable: true, recoveredBroken: false });
+    expect(s.status()).toEqual({ writable: true, recoveredBroken: false, unreadable: 0, newerFormat: false });
   });
 
   test('write then read in a new store keeps order and the envelope format', () => {
@@ -95,7 +96,8 @@ describe('journal store', () => {
 
   test.each([
     ['not json', 'not json {'],
-    ['v is not 1', JSON.stringify({ v: 2, records: [] })],
+    ['v is not 1', JSON.stringify({ v: 0, records: [] })],
+    ['v is a string', JSON.stringify({ v: '1', records: [] })],
     ['records is not an array', JSON.stringify({ v: 1, records: {} })],
     ['a bare array', '[]'],
     ['null', 'null'],
@@ -110,15 +112,15 @@ describe('journal store', () => {
     expect(createJournalStore({ storage: f }).all()).toEqual([obs('a')]);
   });
 
-  test('wrong elements and repeated ids are dropped without calling the value broken', () => {
+  test('unreadable object elements are kept aside, non-objects and repeated ids are dropped, nothing is called broken', () => {
     const bad = { ...obs('x'), targetId: 'sun' };
-    const badCmp = { ...cmp('y'), varies: 'place' }; // 장소 비교인데 두 상태는 시각만 다르다
-    const raw = envelope([obs('a'), bad, 5, null, badCmp, found('b'), { ...obs('a'), targetId: 'moon', savedAt: '2026-11-22T12:00:00.000Z' }, cmp('c')]);
+    const dup = { ...obs('a'), savedAt: '2026-11-22T12:00:00.000Z' };
+    const raw = envelope([obs('a'), bad, 5, null, 'str', [1], found('b'), dup, cmp('c')]);
     const f = memory({ [JOURNAL_KEY]: raw });
     const s = createJournalStore({ storage: f });
     expect(s.all()).toEqual([obs('a'), found('b'), cmp('c')]);
+    expect(s.status()).toMatchObject({ unreadable: 1, recoveredBroken: false, newerFormat: false });
     expect(f.m.has(JOURNAL_BROKEN_KEY)).toBe(false);
-    expect(s.status().recoveredBroken).toBe(false);
   });
 
   test('when the broken value cannot be moved, it is not overwritten', () => {
@@ -269,5 +271,155 @@ describe('journal store', () => {
     const s = createJournalStore({});
     expect(s.all()).toEqual([]);
     expect(s.status().writable).toBe(false);
+  });
+});
+
+describe('journal store: no data loss', () => {
+  test('a silently ignored .broken copy leaves the original in place', () => {
+    const f = memory({ [JOURNAL_KEY]: 'garbage' });
+    const set = f.setItem;
+    f.setItem = (k, v) => {
+      if (k.startsWith(JOURNAL_BROKEN_KEY)) return;
+      set(k, v);
+    };
+    const s = createJournalStore({ storage: f });
+    expect(f.m.get(JOURNAL_KEY)).toBe('garbage');
+    expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'storage' });
+    expect(s.status().writable).toBe(false);
+    expect(f.m.get(JOURNAL_KEY)).toBe('garbage');
+  });
+
+  test('a second, different broken value gets its own copy', () => {
+    const f = memory({ [JOURNAL_KEY]: 'bad1' });
+    const s = createJournalStore({ storage: f });
+    expect(s.add(obs('a'))).toEqual({ ok: true });
+    f.m.set(JOURNAL_KEY, 'bad2');
+    s.reload();
+    expect(f.m.get(JOURNAL_BROKEN_KEY)).toBe('bad1');
+    expect(f.m.get(`${JOURNAL_BROKEN_KEY}.2`)).toBe('bad2');
+  });
+
+  test('an identical earlier copy is reused', () => {
+    const f = memory({ [JOURNAL_KEY]: 'bad1', [JOURNAL_BROKEN_KEY]: 'bad1' });
+    createJournalStore({ storage: f });
+    expect(f.m.has(`${JOURNAL_BROKEN_KEY}.2`)).toBe(false);
+    expect(f.m.has(JOURNAL_KEY)).toBe(false);
+  });
+
+  test('three different copies already: stuck, original untouched', () => {
+    const f = memory({
+      [JOURNAL_KEY]: 'bad4', [JOURNAL_BROKEN_KEY]: 'bad1',
+      [`${JOURNAL_BROKEN_KEY}.2`]: 'bad2', [`${JOURNAL_BROKEN_KEY}.3`]: 'bad3',
+    });
+    const s = createJournalStore({ storage: f });
+    expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'storage' });
+    expect(s.status().writable).toBe(false);
+    expect(f.m.get(JOURNAL_KEY)).toBe('bad4');
+    expect(f.m.get(`${JOURNAL_BROKEN_KEY}.3`)).toBe('bad3');
+  });
+
+  test('an unreadable object element survives add, remove, reload and rewrite, and counts toward the limit', () => {
+    const odd = { kind: 'telescope3', id: 'z', extra: [1, 2] };
+    const f = memory({ [JOURNAL_KEY]: envelope([obs('a'), odd]) });
+    const s = createJournalStore({ storage: f });
+    const stored = () => JSON.parse(f.m.get(JOURNAL_KEY)!).records as unknown[];
+    s.add(obs('b'));
+    expect(stored()).toEqual([obs('a'), obs('b'), odd]);
+    s.remove('a');
+    s.reload();
+    expect(stored()).toEqual([obs('b'), odd]);
+    expect(createJournalStore({ storage: f }).status().unreadable).toBe(1);
+    const g = memory({
+      [JOURNAL_KEY]: envelope([...Array.from({ length: JOURNAL_LIMIT - 1 }, (_, i) => obs(`r${i}`)), odd]),
+    });
+    const t = createJournalStore({ storage: g });
+    expect(t.add(obs('over'))).toEqual({ ok: false, reason: 'full' });
+    expect(t.addMany([obs('over')])).toMatchObject({ added: 0, skippedFull: 1 });
+  });
+
+  test('a newer-format envelope is left byte for byte unchanged and read-only', () => {
+    const raw = JSON.stringify({ v: 2, records: [{ kind: 'future' }], extra: true });
+    const f = memory({ [JOURNAL_KEY]: raw });
+    const s = createJournalStore({ storage: f });
+    expect(s.all()).toEqual([]);
+    expect(s.status().newerFormat).toBe(true);
+    expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'storage' });
+    expect(s.addMany([obs('a')]).result).toEqual({ ok: false, reason: 'storage' });
+    expect(s.remove('a')).toEqual({ ok: false, reason: 'storage' });
+    s.reload();
+    expect(f.m.get(JOURNAL_KEY)).toBe(raw);
+    expect([...f.m.keys()].filter((k) => k.includes('broken'))).toEqual([]);
+    expect(s.status().recoveredBroken).toBe(false);
+  });
+
+  test('a stored list of 450 survives remove', () => {
+    const f = memory({ [JOURNAL_KEY]: envelope(Array.from({ length: 450 }, (_, i) => obs(`r${i}`))) });
+    const s = createJournalStore({ storage: f });
+    expect(s.all()).toHaveLength(450);
+    expect(s.remove('r0')).toEqual({ ok: true });
+    expect(JSON.parse(f.m.get(JOURNAL_KEY)!).records).toHaveLength(449);
+  });
+
+  test('a throwing removeItem during the probe does not make the store unwritable', () => {
+    const f = memory();
+    let failRemove = true;
+    f.removeItem = (k) => {
+      if (failRemove) throw new Error('nope');
+      f.m.delete(k);
+    };
+    const s = createJournalStore({ storage: f });
+    expect(s.status().writable).toBe(true);
+    expect(f.m.has(PROBE_KEY)).toBe(true);
+    failRemove = false;
+    s.add(obs('a'));
+    expect(f.m.has(PROBE_KEY)).toBe(false);
+  });
+
+  test('re-parsing is skipped for strings this store wrote: parseRecord calls grow linearly', () => {
+    const f = memory();
+    const s = createJournalStore({ storage: f });
+    const spy = vi.spyOn(recordModule, 'parseRecord');
+    for (let i = 0; i < 40; i++) s.add(obs(`r${i}`));
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(40);
+    spy.mockRestore();
+  });
+
+  test('a throwing listener does not stop the others and is logged', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const s = createJournalStore({ storage: memory() });
+    let seen = 0;
+    s.subscribe(() => {
+      throw new Error('boom');
+    });
+    s.subscribe(() => seen++);
+    expect(s.add(obs('a'))).toEqual({ ok: true });
+    expect(seen).toBe(1);
+    expect(err).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
+
+  test('listener re-entrancy: add, remove and unsubscribing itself', () => {
+    const f = memory();
+    const s = createJournalStore({ storage: f });
+    let calls = 0;
+    const off = s.subscribe(() => {
+      calls++;
+      if (calls === 1) {
+        s.add(obs('b'));
+        s.remove('a');
+      }
+      if (calls === 3) off();
+    });
+    let last: string[] = [];
+    s.subscribe(() => {
+      last = s.all().map((r) => r.id);
+    });
+    s.add(obs('a'));
+    expect(s.all().map((r) => r.id)).toEqual(['b']);
+    expect(last).toEqual(['b']);
+    expect(JSON.parse(f.m.get(JOURNAL_KEY)!).records.map((r: JournalRecord) => r.id)).toEqual(['b']);
+    expect(calls).toBe(3);
+    s.add(obs('c'));
+    expect(calls).toBe(3); // 구독을 끊은 뒤에는 불리지 않는다
   });
 });
