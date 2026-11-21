@@ -144,7 +144,8 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
 
   const style = (kind: LabelSpot['kind']): Partial<CSSStyleDeclaration> => {
     const s = LABEL_STYLE[kind];
-    return { fontSize: `${s.fontPx}px`, fontWeight: s.fontWeight, color: s.color };
+    // 별자리 이름의 굵기는 예전처럼 정하지 않고 물려받는다(400 은 캔버스 글자에만 쓴다).
+    return kind === 'cardinal' ? { fontSize: `${s.fontPx}px`, fontWeight: s.fontWeight, color: s.color } : { fontSize: `${s.fontPx}px`, color: s.color };
   };
   const cardinals: Item[] = CARDINAL_LABELS.map((c) => {
     const el = makeLabel(c.text, style('cardinal'));

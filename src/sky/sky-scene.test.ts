@@ -1326,6 +1326,20 @@ describe('captureStill', () => {
     expect(texts(off.log).map((t) => t.text)).toEqual(['동']);
   });
 
+  test('does not call the before-render listeners', () => {
+    const listener = vi.fn();
+    scene.onBeforeRender(listener);
+    scene.captureStill(req(), stillCanvas().into);
+    scene.setRendering(false);
+    scene.captureStill(req(), stillCanvas().into);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  test('the live constellation name labels keep an inherited font weight', () => {
+    const el = [...document.querySelectorAll<HTMLElement>('.sky-labels > div')].find((e) => e.textContent === '오리온자리')!;
+    expect(el.style.fontWeight).toBe('');
+  });
+
   test('a request mutated after the call does not affect the scene', () => {
     const r = req({ when: new Date('2026-01-15T12:00:00Z'), place: { ...sydney } });
     scene.captureStill(r, stillCanvas().into);
