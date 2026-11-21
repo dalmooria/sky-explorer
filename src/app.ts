@@ -14,6 +14,7 @@ import { checkReferences, type JournalRecord, type ObservationRecord, type Saved
 import { differingConditions, isStale, placeOf, planReplay, recordsNote, REPLAY_FAIL_TEXT, STALE_TEXT } from './journal/replay';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
+import { samePlace } from './location/same-place';
 import { allConstellationSkies, constellationOfHip } from './sky/constellation-geometry';
 import { pickSky } from './sky/pick-sky';
 import { pickTargets, type Pickable } from './sky/pick-target';
@@ -541,12 +542,14 @@ export function createApp(deps: AppDeps): App {
     taken: (id) => journal.all().some((r) => r.id === id),
     current: () => ({ conditions: store.get(), view: exp.state().view, mode: exp.state().mode, options: controls.options() }),
   });
-  /** 같은 별자리를 같은 곳, 같은 순간에 바로 이어서 또 기록하지 않는다(가장 새 기록이 그것이면 "방금 기록했어."). */
+  /** 같은 별자리를 같은 곳(여섯 필드의 값), 같은 순간에 바로 이어서 또 기록하지 않는다(가장 새 기록이 그것이면 "방금 기록했어."). */
   const recordFound = (iau: string) => {
     const rec = records.found(iau);
     const all = journal.all();
     const newest = all.reduce<(typeof all)[number] | null>((n, r) => (n === null || r.savedAt >= n.savedAt ? r : n), null);
-    if (newest && newest.kind === 'found' && newest.iau === iau && newest.state.place.id === rec.state.place.id && newest.state.instantIso === rec.state.instantIso) {
+    // 장소는 값으로 견준다(samePlace): 내 위치는 id 가 같아도 좌표가 다를 수 있다. 순간은 밀리초로.
+    if (newest && newest.kind === 'found' && newest.iau === iau && samePlace(newest.state.place, rec.state.place)
+      && new Date(newest.state.instantIso).getTime() === new Date(rec.state.instantIso).getTime()) {
       toast.show(JUST_RECORDED_TEXT);
       return;
     }

@@ -1510,6 +1510,24 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     expect(app.journal.all()).toHaveLength(1);
   });
 
+  test('"내 위치"를 옮긴 뒤 같은 순간에 같은 별자리를 기록하면 새 기록이 남는다(장소는 id 가 아니라 값으로 견준다)', () => {
+    app.store.setPlace(myPlace(37.5, 127, 'Asia/Seoul'));
+    layout();
+    tap(300, 108);
+    click(byText('도감에 기록', info()));
+    expect(app.journal.all()).toHaveLength(1);
+    const instant = app.store.get().instant.toISOString();
+    app.store.setPlace(myPlace(38.5, 127, 'Asia/Seoul'));
+    expect(app.store.get().instant.toISOString()).toBe(instant);
+    layout();
+    tap(300, 108);
+    click(byText('도감에 기록', info()));
+    expect(document.querySelector('.toast')!.textContent).not.toBe('방금 기록했어.');
+    const all = app.journal.all();
+    expect(all).toHaveLength(2);
+    expect(all.map((r) => (r.kind === 'found' ? r.state.place.latDeg : null))).toEqual([37.5, 38.5]);
+  });
+
   test('a failed save of a found record uses the failure sentence in the toast', () => {
     layout();
     vi.spyOn(app.journal, 'add').mockReturnValue({ ok: false, reason: 'full' });
