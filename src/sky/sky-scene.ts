@@ -28,8 +28,8 @@ import { createStarField, starVectors, type StarField } from './star-field';
 import { createTargetMarkers, type TargetMarkers } from './target-markers';
 import type { CameraPose } from '../world/camera-rig';
 import { EYE_HEIGHT_M } from '../world/character-model';
-import { groundLight } from '../world/palette';
-import { heightAt } from '../world/terrain';
+import { groundLight, litBackdropColor } from '../world/palette';
+import { BACKDROP_RADIUS_M, heightAt } from '../world/terrain';
 import { createWorldLayer, type CharacterPose, type WorldLayer } from '../world/world-layer';
 
 export type { View } from './orientation';
@@ -318,6 +318,8 @@ export class SkyScene {
   setSteadyView(on: boolean): void {
     if (this.steady === on) return;
     this.steady = on;
+    // 끌 때 하늘이 어두워지지 않게 적응 1 에서 이어 간다. 그 뒤의 setAdaptation 만 값을 바꾼다.
+    if (!on) this.adaptation = 1;
     this.applyLook();
     this.layers?.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
   }
@@ -365,10 +367,14 @@ export class SkyScene {
       layers.lines.object.visible = options.lines;
       orientCamera(this.camera, view);
       this.renderer.render(this.scene, this.camera);
+      if (this.glLost()) return false;
       into.width = this.canvas.width;
       into.height = this.canvas.height;
       this.copyTo(this.canvas, into);
-      this.drawStillLabels(into, sky, options);
+      const ctx = into.getContext('2d');
+      if (!ctx) throw new Error('정지 화면의 2D 컨텍스트를 얻지 못했어요.');
+      this.drawStillGround(ctx, into, view, climateOf(place), sky.sunAltDeg);
+      this.drawStillLabels(ctx, sky, options);
       ok = true;
     } catch (err) {
       console.warn('하늘의 정지 화면을 만들지 못했어요.', err);
@@ -628,8 +634,9 @@ export class SkyScene {
     layers.meteors.object.visible = visible.meteors;
     layers.lines.object.visible = visible.lines;
     orientCamera(this.camera, this.view);
+    this.skyGroup.updateMatrixWorld(true); // 그리지 않을 때도 정지 화면의 세계 행렬이 남지 않게
     // 이름표는 그대로 둔다(정지 화면은 이름표를 건드리지 않았다). 다음 프레임의 그리기와 같은 상태로 한 번 그린다.
-    if (!this.rendering || this.disposed || this.contextLost) return;
+    if (!this.rendering || this.disposed || this.contextLost || this.glLost()) return;
     try {
       this.renderer.render(this.scene, this.camera);
     } catch (err) {
@@ -637,10 +644,46 @@ export class SkyScene {
     }
   }
 
+  /** 렌더러의 컨텍스트가 잃었다고 말하는가(잃음 이벤트는 비동기로 오므로 그리기 직후 확인한다). */
+  private glLost(): boolean {
+    try {
+      return this.renderer.getContext().isContextLost?.() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 정지 화면의 지평선 아래를 살아 있는 장면의 둘레 바닥과 같은 색으로 채운다. 기울기가 없으므로 땅의 윗선은
+   * y = H/2·(1 + tan(고도 − e)/tan(세로 시야/2)) (CSS px) 의 가로줄이다. e 는 살아 있는 화면에서 땅이 끝나는 고도:
+   * 카메라는 높이 0 의 둘레 바닥(반지름 600 m)보다 눈높이만큼 위에 있어 바닥의 바깥 테두리가 지평선보다 조금 아래(e < 0)에 보인다.
+   * 위로 넘으면 모두, 아래로 넘으면 채우지 않는다.
+   */
+  private drawStillGround(ctx: CanvasRenderingContext2D, into: HTMLCanvasElement, view: View, climate: Climate, sunAltDeg: number): void {
+    const DEG = Math.PI / 180;
+    const edgeDeg = this.groundEdgeAltDeg(view.azDeg);
+    const yCss = (this.height / 2) * (1 + Math.tan((view.altDeg - edgeDeg) * DEG) / Math.tan((view.fovDeg * DEG) / 2));
+    const y = yCss * this.pixelRatio;
+    if (!(y < into.height)) return;
+    const top = Math.max(0, y);
+    ctx.save();
+    ctx.fillStyle = `#${litBackdropColor(climate, sunAltDeg).getHexString()}`;
+    ctx.fillRect(0, top, into.width, into.height - top);
+    ctx.restore();
+  }
+
+  /** 방위 azDeg 쪽에서 둘레 바닥의 바깥 테두리가 보이는 고도(도, 0 이하). 카메라의 자리(cameraPosition)에서 잰다. */
+  private groundEdgeAltDeg(azDeg: number): number {
+    const [cx, cy, cz] = this.cameraPosition;
+    const ux = Math.sin(azDeg * (Math.PI / 180)); // 장면 좌표: 동 +X, 북 −Z
+    const uz = -Math.cos(azDeg * (Math.PI / 180));
+    const b = cx * ux + cz * uz;
+    const dist = -b + Math.sqrt(Math.max(0, b * b - (cx * cx + cz * cz) + BACKDROP_RADIUS_M * BACKDROP_RADIUS_M));
+    return dist > 0 ? -Math.atan2(cy, dist) / (Math.PI / 180) : 0;
+  }
+
   /** 정지 화면의 2D 위에 방위 글자와 별자리 이름을 살아 있는 이름표와 같은 규칙·자리·글꼴 크기로 쓴다(CSS px × 픽셀 비율). */
-  private drawStillLabels(into: HTMLCanvasElement, sky: SkyApplied, options: SkyOptions): void {
-    const ctx = into.getContext('2d');
-    if (!ctx) return;
+  private drawStillLabels(ctx: CanvasRenderingContext2D, sky: SkyApplied, options: SkyOptions): void {
     const items: { text: string; h: Horizontal; kind: LabelSpot['kind'] }[] = CARDINAL_LABELS.map((c) => ({
       text: c.text,
       h: c.h,

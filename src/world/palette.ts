@@ -1,3 +1,4 @@
+import { Color } from 'three';
 import type { Climate } from '../astro/types';
 
 /**
@@ -63,4 +64,12 @@ export function groundLight(sunAltDeg: number): number {
   if (sunAltDeg >= BRIGHT_ALT_DEG) return 1;
   const t = (sunAltDeg - DARK_ALT_DEG) / (BRIGHT_ALT_DEG - DARK_ALT_DEG);
   return NIGHT_LIGHT + (1 - NIGHT_LIGHT) * t;
+}
+
+/**
+ * 둘레 바닥(backdrop)이 해 고도 sunAltDeg 에서 화면에 나오는 색(선형 Color). 세계 층은 같은 값을
+ * 정점 색(backdrop, 선형) × 재질 색(groundLight)으로 만든다. 하늘의 정지 화면이 지평선 아래를 이 색으로 채운다.
+ */
+export function litBackdropColor(climate: Climate, sunAltDeg: number): Color {
+  return new Color(PALETTES[climate].backdrop).multiplyScalar(groundLight(sunAltDeg));
 }

@@ -8,6 +8,8 @@ import { EYE_HEIGHT_M } from '../world/character-model';
 import { heightAt } from '../world/terrain';
 import { SkyScene, type StillRequest } from './sky-scene';
 import { skyLook } from './atmosphere';
+import { Color } from 'three';
+import { PALETTES } from '../world/palette';
 import { createFakeContext } from '../observe/fake-context';
 import type { CharacterPose, WorldLayer } from '../world/world-layer';
 import type { Climate } from '../astro/types';
@@ -1272,6 +1274,132 @@ describe('captureStill', () => {
     expect(look.starGain).toBeGreaterThan(0);
   });
 
+  test('the still star gain is exactly skyLook(sun altitude, moon wash, 1) of the request', () => {
+    scene.setAdaptation(0.2);
+    renders.length = 0;
+    scene.captureStill(req({ place: PLACES[0], when: live.when }), stillCanvas().into);
+    const i = internals() as unknown as { sunAltDeg: number; moonWashLevel: number };
+    expect(renders[0].starGain).toBe(skyLook(i.sunAltDeg, i.moonWashLevel, 1).starGain);
+    expect(renders[1].starGain).toBe(skyLook(i.sunAltDeg, i.moonWashLevel, 0.2).starGain);
+  });
+
+  test('a context lost during the still render gives false and no live redraw', () => {
+    let lost = false;
+    renderer.render.mockImplementation(() => {
+      order.push('render');
+      lost = true;
+    });
+    (renderer as unknown as { getContext: () => unknown }).getContext = () => ({ isContextLost: () => lost });
+    expect(scene.captureStill(req(), stillCanvas().into)).toBe(false);
+    expect(order).toEqual(['render']);
+  });
+
+  test('an into without a 2D context gives false even with an injected copy', () => {
+    const into = document.createElement('canvas');
+    into.getContext = (() => null) as unknown as HTMLCanvasElement['getContext'];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(scene.captureStill(req(), into)).toBe(false);
+    warn.mockRestore();
+  });
+
+  test('with rendering off the sky group world matrix is the live one again', () => {
+    // three 의 render 처럼 그리기 전에 장면의 세계 행렬을 계산한다.
+    renderer.render.mockImplementation(() => internals().scene.updateMatrixWorld());
+    scene.setRendering(false);
+    const g = internals().skyGroup;
+    g.updateMatrixWorld(true);
+    const before = g.matrixWorld.toArray();
+    scene.captureStill(req(), stillCanvas().into);
+    expect(g.matrixWorld.toArray()).toEqual(before);
+  });
+
+  describe('ground below the horizon', () => {
+    /** 2D 호출에서 땅을 채운 사각형(캔버스 픽셀)과 그 색. */
+    const groundFill = (log: ReturnType<typeof stillCanvas>['log']) => {
+      const fills = log.calls.filter((c) => c.op === 'fillRect');
+      return fills.map((c) => ({ y: c.args[1] as number, h: c.args[3] as number, x: c.args[0] as number, w: c.args[2] as number, color: c.style.fillStyle }));
+    };
+    const at = (view: { azDeg: number; altDeg: number; fovDeg: number }) => {
+      const s = stillCanvas();
+      scene.captureStill(req({ place: live.place, when: live.when, view }), s.into);
+      return { fills: groundFill(s.log), log: s.log };
+    };
+    // 살아 있는 땅(높이 0, 반지름 600 m 의 둘레 바닥)은 눈높이의 카메라에서 지평선보다 atan(높이/600) 만큼 아래에서 끝난다.
+    const eyeY = heightAt(0, 0) + EYE_HEIGHT_M;
+    const dipDeg = (Math.atan2(eyeY, 600) * 180) / Math.PI;
+    const horizonY = (alt: number, fov: number, dip = dipDeg) => 200 * (1 + Math.tan(((alt + dip) * Math.PI) / 180) / Math.tan((fov * Math.PI) / 360)) * 2;
+
+    test('alt 0 fills the lower half, from the ground edge just below the horizon', () => {
+      const { fills } = at({ azDeg: 180, altDeg: 0, fovDeg: 70 });
+      expect(fills).toHaveLength(1);
+      expect(fills[0].x).toBe(0);
+      expect(fills[0].w).toBe(1600);
+      expect(fills[0].y).toBeCloseTo(horizonY(0, 70), 6);
+      expect(fills[0].y).toBeGreaterThan(400);
+      expect(fills[0].y).toBeLessThan(410); // 0.3° 남짓 아래
+      expect(fills[0].y + fills[0].h).toBeCloseTo(800, 6);
+    });
+
+    test('a higher camera sees the ground edge lower', () => {
+      scene.setCameraPose({ position: [0, 60, 0], view: liveView });
+      const { fills } = at({ azDeg: 180, altDeg: 0, fovDeg: 70 });
+      expect(fills[0].y).toBeCloseTo(horizonY(0, 70, (Math.atan2(60, 600) * 180) / Math.PI), 6);
+    });
+
+    test('alt 30 fills below the lowered horizon, alt -10 below the raised one', () => {
+      const up = at({ azDeg: 180, altDeg: 30, fovDeg: 70 }).fills[0];
+      expect(up.y).toBeCloseTo(horizonY(30, 70), 6);
+      expect(up.y).toBeGreaterThan(400);
+      expect(up.y + up.h).toBeCloseTo(800, 6);
+      const down = at({ azDeg: 180, altDeg: -10, fovDeg: 70 }).fills[0];
+      expect(down.y).toBeCloseTo(horizonY(-10, 70), 6);
+      expect(down.y).toBeLessThan(400);
+      expect(down.y + down.h).toBeCloseTo(800, 6);
+    });
+
+    test('looking far down fills everything; looking at 60 degrees with a narrow field fills nothing', () => {
+      const all = at({ azDeg: 180, altDeg: -60, fovDeg: 70 }).fills;
+      expect(all).toHaveLength(1);
+      expect(all[0].y).toBe(0);
+      expect(all[0].h).toBe(800);
+      expect(at({ azDeg: 180, altDeg: 60, fovDeg: 20 }).fills).toHaveLength(0);
+    });
+
+    test('the ground is drawn after the copy and before the letters', () => {
+      const s = stillCanvas();
+      const ops: string[] = [];
+      copyTo.mockImplementation(() => void ops.push('copy'));
+      scene.captureStill(req({ place: live.place, when: live.when, view: { azDeg: 180, altDeg: 10, fovDeg: 70 } }), s.into);
+      const first = (op: string) => s.log.calls.findIndex((c) => c.op === op);
+      expect(ops).toEqual(['copy']);
+      expect(first('fillRect')).toBeGreaterThanOrEqual(0);
+      expect(first('fillText')).toBeGreaterThan(first('fillRect'));
+    });
+
+    test('the colour is the live ground colour (backdrop x ground light) for a night and a day request', () => {
+      /** 살아 있는 장면이 같은 조건에서 땅(둘레 바닥)에 쓰는 색: 기후대의 backdrop(선형) × 세계 층의 밝기, sRGB 로. */
+      const liveGround = (place: typeof live.place, when: Date) => {
+        scene.update(place, when);
+        const w = lastWorld();
+        const c = new Color(PALETTES[w.climate].backdrop).multiplyScalar(w.light!);
+        return `#${c.getHexString()}`;
+      };
+      const cairo = PLACES.find((p) => p.id === 'cairo')!;
+      const cases = [
+        { place: live.place, when: live.when }, // 서울 밤
+        { place: cairo, when: new Date('2026-06-20T10:00:00Z') }, // 카이로 낮
+      ];
+      const got = cases.map((c) => {
+        const s = stillCanvas();
+        scene.captureStill(req({ ...c, view: { azDeg: 180, altDeg: 0, fovDeg: 70 } }), s.into);
+        return groundFill(s.log)[0].color;
+      });
+      const want = cases.map((c) => liveGround(c.place, c.when));
+      expect(want[0]).not.toBe(want[1]);
+      expect(got).toEqual(want);
+    });
+  });
+
   test('the live label DOM is untouched', () => {
     scene.setOptions({ lines: true, names: true });
     scene.setView({ azDeg: 100, altDeg: 10, fovDeg: 70 });
@@ -1358,8 +1486,23 @@ describe('captureStill', () => {
 });
 
 describe('setSteadyView', () => {
+  test('turning it off keeps the adaptation at 1, even after a setAdaptation while steady; only a later call changes it', () => {
+    scene.setAdaptation(0.4);
+    scene.setSteadyView(true);
+    scene.setAdaptation(0);
+    runFrames(0, 500);
+    scene.setSteadyView(false);
+    expect(scene.ambience().adaptation).toBe(1);
+    const gain = scene.ambience().look.starGain;
+    runFrames(600, 1500);
+    expect(scene.ambience().adaptation).toBe(1);
+    expect(scene.ambience().look.starGain).toBe(gain);
+    scene.setAdaptation(0);
+    expect(scene.ambience().adaptation).toBe(0);
+  });
+
   const always = () => 0.5;
-  test('keeps the adaptation at 1 whatever setAdaptation is given, and turning off returns to the last requested value', () => {
+  test('keeps the adaptation at 1 whatever setAdaptation is given; after turning off only a new call changes it', () => {
     scene.setSteadyView(true);
     expect(scene.ambience().adaptation).toBe(1);
     scene.setAdaptation(0);
@@ -1369,7 +1512,9 @@ describe('setSteadyView', () => {
     expect(scene.ambience().adaptation).toBe(1);
     expect(scene.ambience().look.starGain).toBe(gain);
     scene.setAdaptation(0.3);
-    scene.setSteadyView(false);
+    scene.setSteadyView(false); // 판정(작업 10B 고침 1): 끌 때는 1 에서 이어 간다
+    expect(scene.ambience().adaptation).toBe(1);
+    scene.setAdaptation(0.3);
     expect(scene.ambience().adaptation).toBeCloseTo(0.3, 10);
     runFrames(1100, 2200); // 12 프레임 × 100 ms
     expect(scene.ambience().adaptation).toBeCloseTo(0.5, 2); // 다시 6초 비율로 오른다
