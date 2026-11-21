@@ -37,14 +37,14 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function build(opts: { touch?: boolean; mode?: 'walk' | 'sky' } = {}) {
+function build(opts: { touch?: boolean; mode?: 'walk' | 'sky'; inputEnabled?: () => boolean } = {}) {
   const panel = document.createElement('div');
   panel.className = 'ctl-top-right';
   document.body.append(panel);
   const f = fake(opts.mode);
   const z = zonesFake();
   const onSettings = vi.fn();
-  hud = createExploreHud({ container: document.body, explorer: f.explorer, zones: z, settings: { autoSkyView: true }, onSettings, touch: opts.touch ?? false });
+  hud = createExploreHud({ container: document.body, explorer: f.explorer, zones: z, settings: { autoSkyView: true }, onSettings, touch: opts.touch ?? false, inputEnabled: opts.inputEnabled });
   return { f, z, onSettings, panel };
 }
 const btn = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text)!;
@@ -123,5 +123,30 @@ describe('explore hud', () => {
     expect(hintVisible()).toBe(true);
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', ctrlKey: true }));
     expect(hintVisible()).toBe(true);
+  });
+  test('안내가 사라진 뒤에는 시선이 바뀌어도 안내 요소를 다시 건드리지 않는다', async () => {
+    const t = build();
+    t.f.look(); // 사라짐
+    expect(hintVisible()).toBe(false);
+    const writes: MutationRecord[] = [];
+    const mo = new MutationObserver((r) => writes.push(...r));
+    mo.observe(hint()!, { attributes: true });
+    for (let i = 0; i < 10; i++) t.f.look();
+    t.f.setMode('sky');
+    t.f.setMode('walk');
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    await Promise.resolve();
+    writes.push(...mo.takeRecords());
+    mo.disconnect();
+    expect(writes).toHaveLength(0);
+  });
+  test('입력이 꺼져 있는 동안(지도가 열림) 이동 키로는 안내가 사라지지 않는다', () => {
+    let enabled = false;
+    build({ inputEnabled: () => enabled });
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    expect(hintVisible()).toBe(true);
+    enabled = true;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    expect(hintVisible()).toBe(false);
   });
 });

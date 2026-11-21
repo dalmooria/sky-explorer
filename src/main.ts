@@ -125,6 +125,7 @@ async function start(): Promise<void> {
     settings,
     onSettings: (s) => saveSettings(s),
     touch: touchQuery?.matches ?? false,
+    inputEnabled: () => !(mapScreen?.isOpen() ?? false),
   });
 
   // 세계 지도(P12): 열려 있는 동안 3D 그리기와 걷기·시점 입력을 멈춘다.
