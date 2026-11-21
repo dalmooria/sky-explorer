@@ -18,6 +18,7 @@ import './ui/journal-screen.css';
 import './ui/compare-screen.css';
 import './ui/sky-compare.css';
 import './ui/mission-panel.css';
+import './ui/first-guide.css';
 import { createDebugOverlay, installDebugHook, type DebugHooks } from './ui/debug-overlay';
 import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 

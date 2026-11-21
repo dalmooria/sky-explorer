@@ -17,6 +17,7 @@ import { TARGETS, targetById } from './targets/targets';
 import { isValidComparison } from './compare/compare';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
+import { GUIDE_KEY } from './state/guide-store';
 import { LAST_PLACE_KEY } from './state/last-place';
 import { SETTINGS_KEY } from './state/settings';
 import type { CameraPose } from './world/camera-rig';
@@ -26,6 +27,7 @@ import shippedStars from '../public/data/stars.v1.json';
 import { loadSkyData } from './data/load';
 import { placeById } from './data/places';
 import { aimAtSubject } from './compare/subject';
+import { firstTarget } from './ui/first-guide';
 import type { ComparisonRecord, FoundRecord, JournalRecord, ObservationRecord, SavedState } from './journal/record';
 import { renderEyepiece } from './observe/render-eyepiece';
 import { SUN_WARNING } from './targets/descriptions.ko';
@@ -71,8 +73,11 @@ function fakeScene() {
   return { scene: scene as unknown as AppScene & typeof scene, frame: (dtMs = 16, n = 1) => { for (let i = 0; i < n; i++) for (const l of [...listeners]) l(dtMs); } };
 }
 
+/** 첫 안내를 이미 끝낸 앱이 기본이다(작업 19 이전의 시험은 안내 없이 앱을 쓴다). 안내 시험은 `{ [GUIDE_KEY]: '' }` 로 지운다. */
+const GUIDE_DONE = '{"v":1,"done":true}';
 function memoryStorage(initial: Record<string, string> = {}) {
-  const data = new Map(Object.entries(initial));
+  const data = new Map(Object.entries({ [GUIDE_KEY]: GUIDE_DONE, ...initial }));
+  if (data.get(GUIDE_KEY) === '') data.delete(GUIDE_KEY);
   return { getItem: (k: string) => data.get(k) ?? null, setItem: vi.fn((k: string, v: string) => void data.set(k, v)), data };
 }
 
@@ -330,10 +335,11 @@ describe('createApp: overlay coordinator', () => {
 
   test('the HUD hint follows the real input state', () => {
     const hint = () => q('.explore-hint');
+    // 작업 19: 첫 사용 안내는 첫 안내(활동 막대)가 대신하므로 앱은 늘 숨겨 둔다(showHint: false). 입력 상태에 따른 사라짐은 explore-hud 시험이 본다.
     const sheet = app.overlays.register('sheet', 'sheet', () => {});
     sheet.opened();
     key('keydown', 'KeyW');
-    expect(hint().hidden).toBe(false); // 입력이 멈춘 동안의 키는 안내를 없애지 않는다
+    expect(hint().hidden).toBe(true);
     key('keyup', 'KeyW');
     sheet.closed();
     key('keydown', 'KeyW');
@@ -3082,5 +3088,192 @@ describe('createApp: 미션 (task 18)', () => {
     expect(app.skyCompare!.active()).toBe(true);
     app.skyCompare!.stop();
     expect(barShown()).toBe(false);
+  });
+});
+
+describe('createApp: 첫 안내 (task 19)', () => {
+  let realSky: SkyData;
+  const DONE_JOINED = "잘했어! 이제 마음대로 탐험해 봐. 내 위치의 하늘도 볼 수 있어. 지도에서 '내 위치'를 눌러 봐.";
+  const LOCATION_ONLY = "내 위치의 하늘도 볼 수 있어. 지도에서 '내 위치'를 눌러 봐.";
+  const guideSlot = () => q('.activity-guide');
+  const guideText = () => guideSlot().textContent!;
+  const guideShown = () => !q('.activity-bar').hidden && !guideSlot().hidden;
+  const toastText = () => (q('.toast-box').hidden ? '' : q('.toast-box').textContent);
+  const guideBtn = (label: string) => byText(label, guideSlot());
+  const walkAway = () => {
+    key('keydown', 'KeyW');
+    fake.frame(100, 30);
+    key('keyup', 'KeyW');
+  };
+
+  function startGuide(opts: { storage?: Parameters<typeof createApp>[0]['storage']; coarse?: boolean; sky?: boolean; initial?: Record<string, string> } = {}): void {
+    fake = fakeScene();
+    storage = memoryStorage({ [GUIDE_KEY]: '', ...(opts.initial ?? {}) });
+    rafQueue = [];
+    app = createApp({
+      scene: fake.scene,
+      canvas: canvas as HTMLCanvasElement,
+      skyStars: STARS,
+      ...(opts.sky ? { sky: realSky } : {}),
+      storage: opts.storage === undefined ? storage : opts.storage,
+      matchMedia: opts.coarse ? ((q: string) => ({ matches: q.includes('coarse'), addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList) : null,
+      now: () => NOW,
+      requestFrame: (cb) => rafQueue.push(cb),
+      cancelFrame: () => void (rafQueue = []),
+      observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
+      map: { createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D, mapArea: () => ({ width: 360, height: 180 }) },
+    });
+  }
+  const runFrames = () => {
+    const q2 = rafQueue.splice(0);
+    for (const cb of q2) cb(0);
+  };
+
+  beforeEach(async () => {
+    realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+  });
+
+  test('first run: step 1 is shown, no Phase 2 first-use hint, and the guide exists', () => {
+    startGuide();
+    expect(app.firstGuide).not.toBeNull();
+    expect(guideShown()).toBe(true);
+    expect(guideText()).toContain('걸어 보자. W, A, S, D 키로 움직여.');
+    expect(q('.explore-hint').hidden).toBe(true);
+  });
+
+  test('touch devices get the touch wording', () => {
+    startGuide({ coarse: true });
+    expect(guideText()).toContain('걸어 보자. 화면 왼쪽을 누르고 밀어 봐.');
+  });
+
+  test('already done: no guide, no bar, no hint', () => {
+    startGuide({ initial: { [GUIDE_KEY]: '{"v":1,"done":true}' } });
+    expect(app.firstGuide).toBeNull();
+    expect(guideShown()).toBe(false);
+    expect(q('.activity-bar').hidden).toBe(true);
+    expect(q('.explore-hint').hidden).toBe(true);
+  });
+
+  test('full flow: walk → step 2 → sky view → step 3 names the target → 관측하러 가기 opens its eyepiece → drew finishes it with ONE joined toast', () => {
+    startGuide();
+    walkAway();
+    expect(guideText()).toContain('하늘을 올려다보자');
+    click(byText('하늘 보기', q('.ctl-top-right')));
+    expect(app.explorer.state().mode).toBe('sky');
+    const { target } = firstTarget(app.store.get().place, app.store.get().instant)!;
+    expect(guideText()).toContain(`지금은 ${target.nameKo}`);
+    expect(storage.data.has(GUIDE_KEY)).toBe(false);
+    click(guideBtn('관측하러 가기'));
+    expect(app.store.get().targetId).toBe(target.id);
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(app.observeScreen.snapshot()?.drew).toBe(true);
+    expect(toastText()).toBe(DONE_JOINED);
+    expect(storage.data.get(GUIDE_KEY)).toBe('{"v":1,"done":true}');
+    expect(guideShown()).toBe(false);
+    expect(guideText()).toBe('');
+    // 이후 다시 그려도 둘째 알림이 없다
+    app.toast.show('');
+    app.observeScreen.close();
+    app.observeScreen.open();
+    expect(toastText()).toBe('');
+  });
+
+  test('observing right away (without walking) also finishes it', () => {
+    startGuide();
+    app.store.setTarget('moon');
+    app.observeScreen.open();
+    expect(toastText()).toBe(DONE_JOINED);
+    expect(storage.data.get(GUIDE_KEY)).toBe('{"v":1,"done":true}');
+  });
+
+  test('skipping at step 1: only the location sentence, stored, and a new app shows nothing', () => {
+    startGuide();
+    click(guideBtn('건너뛰기'));
+    expect(toastText()).toBe(LOCATION_ONLY);
+    expect(storage.data.get(GUIDE_KEY)).toBe('{"v":1,"done":true}');
+    expect(guideShown()).toBe(false);
+    const saved = new Map(storage.data);
+    app.destroy();
+    startGuide({ initial: Object.fromEntries(saved) });
+    expect(app.firstGuide).toBeNull();
+    expect(q('.explore-hint').hidden).toBe(true);
+  });
+
+  test('a storage that throws: the guide still runs and ends for this session without errors', () => {
+    const bad = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    startGuide({ storage: bad });
+    expect(guideShown()).toBe(true);
+    expect(() => click(guideBtn('건너뛰기'))).not.toThrow();
+    expect(guideShown()).toBe(false);
+    expect(toastText()).toBe(LOCATION_ONLY);
+  });
+
+  test('the controls stay usable during the guide: nothing is disabled or inert, menu, map and equipment bag open', () => {
+    startGuide();
+    const offOf = () => [...document.querySelectorAll('[inert], [aria-disabled="true"], button[disabled]')].map((e) => `${e.className}|${e.textContent}`);
+    const withGuide = offOf();
+    app.destroy();
+    startGuide({ initial: { [GUIDE_KEY]: '{"v":1,"done":true}' } });
+    expect(withGuide).toEqual(offOf()); // 안내가 꺼 둔 것은 하나도 없다(그 밖에 꺼진 것은 안내와 상관없는 것)
+    app.destroy();
+    startGuide();
+    expect(guideShown()).toBe(true);
+    expect(guideSlot().querySelectorAll('[inert], [aria-disabled], [disabled]').length).toBe(0);
+    click(byText('메뉴', q('.ctl-top-right')));
+    expect(app.menu.isOpen()).toBe(true);
+    app.menu.close();
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(true);
+    app.mapScreen.close();
+    click(q('.ctl-equipment'));
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    expect(guideText()).toContain('걸어 보자'); // 그동안 단계는 그대로
+  });
+
+  test('daytime: step 3 gives the suggestion sentence/button, and the jump button moves the instant', () => {
+    startGuide();
+    app.store.setPlace(placeById('seoul')!);
+    app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 정오
+    walkAway();
+    click(byText('하늘 보기', q('.ctl-top-right')));
+    expect(guideText()).not.toContain('보기 좋아');
+    const before = app.store.get().instant.getTime();
+    const go = byText('보이는 때로 이동', guideSlot());
+    expect(go).toBeDefined();
+    click(go);
+    expect(app.store.get().instant.getTime()).toBeGreaterThan(before);
+    runFrames();
+    expect(guideText()).toContain('첫 관측을 해 보자. 지금은');
+  });
+
+  test('a mission in "doing" hides the guide in the bar; it comes back at the same step', () => {
+    startGuide({ sky: true });
+    app.store.setPlace(placeById('seoul')!);
+    app.store.setInstant(new Date('2026-01-15T12:00:00Z'));
+    walkAway();
+    expect(guideText()).toContain('하늘을 올려다보자');
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('미션', q('.menu-sheet')));
+    click(byText('시작', q('.mission-panel')));
+    click(byText('옆으로 누워서', q('.mission-panel')));
+    expect(q('.activity-mission').hidden).toBe(false);
+    expect(guideSlot().hidden).toBe(true);
+    app.missionPanel!.open();
+    click(byText('미션 그만두기', q('.mission-panel')));
+    expect(q('.activity-mission').hidden).toBe(true);
+    expect(guideShown()).toBe(true);
+    expect(guideText()).toContain('하늘을 올려다보자');
   });
 });

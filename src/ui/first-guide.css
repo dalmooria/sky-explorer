@@ -1,0 +1,10 @@
+/* 첫 안내(작업 19): 활동 막대의 안내 자리. 글 한 줄 + 단추. 단추는 ctl-btn(44px 이상)이라 막대가 두 줄보다 높아질 수 있다. */
+.ctl-panel.activity-bar:has(> .activity-guide:not([hidden])) {
+  max-height: min(9em, 34vh);
+  overflow-y: auto;
+}
+.activity-slot.activity-guide { max-height: none; overflow: visible; }
+.first-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fg-line { flex: 1 1 200px; min-width: 0; margin: 0; font-weight: 600; color: #ffd479; overflow-wrap: anywhere; }
+.fg-buttons { flex: 0 0 auto; display: flex; gap: 6px; margin-left: auto; }
+.fg-action { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; font-weight: 600; }

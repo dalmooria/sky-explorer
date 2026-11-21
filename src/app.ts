@@ -30,6 +30,7 @@ import { createControls, type Controls } from './ui/controls';
 import { sameEquipment, type Equipment } from './optics/equipment';
 import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
 import { createExploreHud } from './ui/explore-hud';
+import { createFirstGuide, type FirstGuide } from './ui/first-guide';
 import { createInfoSheet } from './ui/info-sheet';
 import { createMenuSheet, type MenuSheet } from './ui/menu-sheet';
 import { createMissionPanel, type MissionPanel } from './ui/mission-panel';
@@ -111,6 +112,8 @@ export interface App {
   activityBar: ActivityBar;
   /** 짧은 알림. */
   toast: Toast;
+  /** 첫 안내(작업 19): 걷기, 올려다보기, 첫 관측. 이미 끝냈으면 null. */
+  firstGuide: FirstGuide | null;
   /** 도감의 저장(앱이 한 번 만든다). 기록하기, 다시 보기, 비교가 같은 것을 쓴다. */
   journal: JournalStore;
   /** 기록 공장. 관측 기록, 별자리 기록, 비교 기록의 id 와 savedAt 은 여기서만 만든다(뒤 작업이 같은 것을 쓴다). */
@@ -219,6 +222,7 @@ export function createApp(deps: AppDeps): App {
   /** 대상 시트, 대상 목록, 망원경 보기 단추가 함께 쓰는 "관측" 자리: 대상을 정하고 관측 화면을 연다. */
   let observe: (targetId: string) => void = () => {};
   let compareEquipment: (snapshot: ObserveSnapshot) => void = () => {};
+  let firstGuide: FirstGuide | null = null;
   const goTo = (instant: Date) => {
     controls.stopPlayback();
     store.setInstant(instant);
@@ -314,6 +318,7 @@ export function createApp(deps: AppDeps): App {
     explorer: exp,
     zones,
     touch: touchQuery?.matches ?? false,
+    showHint: false, // 첫 안내(활동 막대)가 대신 말한다: 끝낸 뒤에도 다시 보이지 않는다
     inputEnabled: () => !(overlays?.inputPaused() ?? false),
     onMenu: () => toggleMenu(),
   });
@@ -463,6 +468,10 @@ export function createApp(deps: AppDeps): App {
       targetList.open();
     },
     returnFocus: () => canvas,
+    // 대상을 그렸으면(처음 그리는 두 번째 호출까지) 첫 안내가 끝난다. 끝난 뒤에는 안내가 아무것도 하지 않는다.
+    onRendered: (snapshot) => {
+      if (snapshot.drew) firstGuide?.noteDrew();
+    },
     // 도감과 기록 공장은 아래에서 만든다(단추를 누를 때에야 쓴다).
     onRecord: (snapshot) => journal.add(records.observation(snapshot)),
     // 가방과 알림은 아래에서 만든다(단추를 누를 때에야 쓴다).
@@ -492,6 +501,22 @@ export function createApp(deps: AppDeps): App {
   disposers.push(() => toast.destroy());
   const activityBar = createActivityBar({ host: controls.dockUpper, overlays: ov });
   disposers.push(() => activityBar.destroy());
+  // 첫 안내(작업 19): 처음 연 앱에서만. 미션과 비교보다 낮은 우선순위로 같은 막대를 쓴다.
+  firstGuide = createFirstGuide({
+    slot: activityBar.slot('guide'),
+    setActive: (on) => activityBar.setActive('guide', on),
+    explorer: exp,
+    store,
+    onObserve: (targetId) => observe(targetId),
+    onGoTo: (instant) => goTo(instant),
+    onOpenMap: () => map.open(),
+    touch: touchQuery?.matches ?? false,
+    storage: deps.storage,
+    toast,
+    requestFrame: deps.requestFrame,
+    cancelFrame: deps.cancelFrame,
+  });
+  disposers.push(() => firstGuide?.destroy());
   const journal = deps.journal ?? createJournalStore({ storage: deps.storage === null ? null : undefined });
   // 도감 화면(작업 13): 보고, 지우고, 내보내고, 가져온다. 다시 보기와 나란히 보기는 뒤 작업이 onReplay, onCompareRecords 로 채운다.
   const journalScreen = createJournalScreen({
@@ -900,6 +925,7 @@ export function createApp(deps: AppDeps): App {
     menu: menuSheet,
     activityBar,
     toast,
+    firstGuide,
     journal,
     records,
     journalScreen,
