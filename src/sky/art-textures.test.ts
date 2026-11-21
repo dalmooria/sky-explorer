@@ -79,14 +79,14 @@ describe('loading', () => {
     expect(store.bytes()).toBe(21845);
   });
 
-  it('rejects bad names once each without loading', () => {
+  it('rejects bad names without loading and logs at most once per store', () => {
     const { store, fetchImage } = setup();
     for (const bad of ['../x.webp', 'A.webp', 'a.png', 'a/b.webp', '', 'a.webp ', 'http://x/a.webp']) {
       expect(store.want(bad)).toBeNull();
       expect(store.want(bad)).toBeNull();
     }
     expect(fetchImage).not.toHaveBeenCalled();
-    expect(errSpy).toHaveBeenCalledTimes(7);
+    expect(errSpy).toHaveBeenCalledTimes(1);
   });
 
   it('allows at most 4 fetches in flight, FIFO', async () => {
@@ -200,30 +200,32 @@ describe('eviction', () => {
     expect(s.onEvict).toHaveBeenCalledWith('a.webp');
   });
 
-  it('budget: evicts least recently used unlisted first, bytes after each step', async () => {
-    // 1024x1024 images are 1398101 bytes; 9 > 12 MiB (12582912)
+  it('budget: evicts least recently used unlisted first (not Map order), bytes after each step', async () => {
     const s = setup({ maxSide: 1024 });
-    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((n) => `${n}.webp`);
-    s.store.keep(files.slice(0, 4), 0);
+    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((n) => `${n}.webp`);
     for (const f of files.slice(0, 4)) s.store.want(f);
     for (const f of files.slice(0, 4)) await s.finish(f, 1024, 1024);
-    s.store.keep(files.slice(0, 8), 1);
-    for (const f of files.slice(4, 8)) s.store.want(f);
-    for (const f of files.slice(4, 8)) await s.finish(f, 1024, 1024);
-    expect(s.store.bytes()).toBe(8 * 1398101);
-    // a..d last used at 0; e..h at 1. List only e..i: a..d unlisted.
-    s.store.want('i.webp');
-    await s.finish('i.webp', 1024, 1024);
-    expect(s.store.bytes()).toBe(9 * 1398101); // 12582909 <= 12582912
+    // stamp last-used times so that Map (load) order a,b,c,d is the reverse of LRU order: d oldest
+    s.store.keep(['d.webp'], 0);
+    s.store.keep(['c.webp'], 1);
+    s.store.keep(['b.webp'], 2);
+    s.store.keep(['a.webp'], 3);
+    expect(s.store.bytes()).toBe(4 * 1398101);
+    s.store.keep(files.slice(4, 9), 10);
+    for (const f of files.slice(4, 9)) s.store.want(f);
+    for (const f of files.slice(4, 9)) await s.finish(f, 1024, 1024);
+    expect(s.store.bytes()).toBe(9 * 1398101);
     expect(9 * 1398101).toBeLessThanOrEqual(ART_BUDGET_BYTES);
-    // tenth makes it over budget
     s.store.want('j.webp');
     await s.finish('j.webp', 1024, 1024);
     expect(s.store.bytes()).toBe(10 * 1398101);
-    s.store.keep(['e.webp', 'f.webp', 'g.webp', 'h.webp', 'i.webp', 'j.webp'], 2);
-    // unlisted a..d are idle only 2ms; budget rule evicts one (a) -> 9 images fit
-    expect(s.onEvict.mock.calls.map((c) => c[0])).toEqual(['a.webp']);
+    expect(s.onEvict).not.toHaveBeenCalled();
+    s.store.keep(files.slice(4), 11);
+    expect(s.onEvict.mock.calls.map((c) => c[0])).toEqual(['d.webp']);
     expect(s.store.bytes()).toBe(9 * 1398101);
+    // still over nothing: next keep with the same list changes nothing
+    s.store.keep(files.slice(4), 12);
+    expect(s.onEvict).toHaveBeenCalledTimes(1);
   });
 
   it('listed files survive even when over budget', async () => {
@@ -267,6 +269,62 @@ describe('eviction', () => {
     expect(s.onEvict).not.toHaveBeenCalled();
     s.store.keep([], 100 + ART_IDLE_MS + 1);
     expect(s.onEvict).toHaveBeenCalledWith('a.webp');
+  });
+});
+
+describe('queue pruning and robustness', () => {
+  it('a queued file absent from keep is dropped and becomes unknown; in-flight ones continue', async () => {
+    const { store, fetchImage, pending, finish } = setup();
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `${n}.webp`);
+    names.forEach((n) => store.want(n));
+    expect(fetchImage).toHaveBeenCalledTimes(4);
+    store.keep(['a.webp', 'f.webp'], 0); // e is queued and unlisted; b,c,d in flight and unlisted
+    await finish('a.webp');
+    // slot freed: next in queue is f (e was pruned)
+    expect(fetchImage).toHaveBeenCalledTimes(5);
+    expect(pending[4]!.url).toBe('/art/f.webp');
+    await finish('b.webp'); // in-flight unlisted file is still stored
+    expect(store.want('b.webp')).not.toBeNull();
+    expect(fetchImage).toHaveBeenCalledTimes(5);
+    // e is unknown again: wanting it starts a new fetch
+    store.want('e.webp');
+    expect(fetchImage).toHaveBeenCalledTimes(6);
+    expect(pending[5]!.url).toBe('/art/e.webp');
+  });
+
+  it('fetchImage throwing synchronously is a failed load', async () => {
+    const onEvict = vi.fn();
+    const fetchImage = vi.fn(() => { throw new Error('sync'); });
+    const store = createArtTextureStore({ baseUrl: '/art/', fetchImage, maxSide: 512, onEvict });
+    expect(store.want('a.webp')).toBeNull();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(store.want('a.webp')).toBeNull();
+    expect(fetchImage).toHaveBeenCalledTimes(1);
+    store.keep([], 0);
+    store.want('a.webp');
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('onEvict throwing does not abort keep() or clear()', async () => {
+    const onEvict = vi.fn(() => { throw new Error('evict boom'); });
+    const pending: Pending[] = [];
+    const fetchImage = (url: string) => new Promise<{ width: number; height: number; rgba: Uint8ClampedArray }>((resolve, reject) => { pending.push({ url, resolve, reject }); });
+    const store = createArtTextureStore({ baseUrl: '/art/', fetchImage, maxSide: 512, onEvict });
+    store.keep([], 0);
+    store.want('a.webp'); store.want('b.webp');
+    pending[0]!.resolve(grey(128, 128)); pending[1]!.resolve(grey(128, 128));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    store.keep([], ART_IDLE_MS + 1);
+    expect(onEvict).toHaveBeenCalledTimes(2);
+    expect(store.bytes()).toBe(0);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    store.want('c.webp');
+    pending[2]!.resolve(grey(128, 128));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(() => store.clear()).not.toThrow();
+    expect(onEvict).toHaveBeenCalledTimes(3);
+    expect(store.bytes()).toBe(0);
   });
 });
 
@@ -402,6 +460,52 @@ describe('fetchImageInBrowser (mocked globals smoke test)', () => {
     expect(out).toEqual({ width: 2, height: 1, rgba: data });
     expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes decoding options that keep grey values untouched', async () => {
+    const data = new Uint8ClampedArray([1, 1, 1, 255]);
+    const ctx = { drawImage: vi.fn(), getImageData: vi.fn(() => ({ data })) };
+    const cib = vi.fn(async (_blob: Blob, _opts?: unknown) => ({ width: 1, height: 1, close: vi.fn() }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) })));
+    vi.stubGlobal('createImageBitmap', cib);
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return ctx; } });
+    await fetchImageInBrowser('/art/a.webp');
+    expect(cib.mock.calls[0]![1]).toEqual({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  });
+
+  it('rejects with a clear message when createImageBitmap is missing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) })));
+    vi.stubGlobal('createImageBitmap', undefined);
+    await expect(fetchImageInBrowser('/art/a.webp')).rejects.toThrow('createImageBitmap is not available');
+  });
+
+  it('closes the bitmap when getImageData throws', async () => {
+    const close = vi.fn();
+    const ctx = { drawImage: vi.fn(), getImageData: vi.fn(() => { throw new Error('tainted'); }) };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) })));
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close })));
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return ctx; } });
+    await expect(fetchImageInBrowser('/art/a.webp')).rejects.toThrow('tainted');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses cross-origin URLs without fetching', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fetchImageInBrowser('https://evil.example/a.webp')).rejects.toThrow();
+    await expect(fetchImageInBrowser('//evil.example/a.webp')).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts an absolute URL on the same origin', async () => {
+    const data = new Uint8ClampedArray([1, 1, 1, 255]);
+    const ctx = { drawImage: vi.fn(), getImageData: vi.fn(() => ({ data })) };
+    const fetchMock = vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })));
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return ctx; } });
+    await fetchImageInBrowser(`${location.origin}/art/a.webp`);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('rejects on a non-ok response', async () => {

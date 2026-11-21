@@ -74,7 +74,8 @@ export function createArtTextureStore(deps: {
   const entries = new Map<string, Entry>();
   const queue: string[] = [];
   const listeners = new Set<(file: string) => void>();
-  const badNames = new Set<string>();
+  let badNameLogged = false;
+  let evictErrorLogged = false;
   let inFlight = 0;
   let generation = 0;
   let lastKeepMs: number | null = null;
@@ -118,9 +119,14 @@ export function createArtTextureStore(deps: {
     }
   };
 
+  const notifyEvict = (file: string): void => {
+    try { deps.onEvict?.(file); } catch (e) {
+      if (!evictErrorLogged) { evictErrorLogged = true; console.error('art onEvict threw', e); }
+    }
+  };
   const evict = (file: string): void => {
     entries.delete(file);
-    deps.onEvict?.(file);
+    notifyEvict(file);
   };
 
   const bytes = (): number => {
@@ -132,7 +138,7 @@ export function createArtTextureStore(deps: {
   return {
     want(file) {
       if (!FILE_RE.test(file)) {
-        if (!badNames.has(file)) { badNames.add(file); console.error('constellation illustration: rejected file name'); }
+        if (!badNameLogged) { badNameLogged = true; console.error('ignored an invalid illustration file name'); }
         return null;
       }
       const entry = entries.get(file);
@@ -154,6 +160,13 @@ export function createArtTextureStore(deps: {
       for (const f of listed) {
         const e = entries.get(f);
         if (e) e.lastUsed = nowMs;
+      }
+      // 아직 줄에 서 있는(받기 시작 전) 것 중 더 이상 안 쓰이는 것은 줄에서 빼고 모르는 상태로 되돌린다.
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const f = queue[i]!;
+        if (listed.has(f)) continue;
+        queue.splice(i, 1);
+        entries.delete(f);
       }
       for (const [f, e] of [...entries]) {
         if (listed.has(f)) continue;
@@ -186,16 +199,22 @@ export function createArtTextureStore(deps: {
       queue.length = 0;
       const ready = [...entries].filter(([, e]) => e.state === 'ready').map(([f]) => f);
       entries.clear();
-      for (const f of ready) deps.onEvict?.(f);
+      for (const f of ready) notifyEvict(f);
     },
   };
 }
 
-/** 같은 출처의 그림을 받아 RGBA 로 풀어 준다. 지원하지 않거나 실패하면 거부(다른 방법으로 다시 시도하지 않는다). */
+/**
+ * 같은 출처의 그림을 받아 RGBA 로 풀어 준다. 출처가 다르면 받지 않고 거부한다.
+ * 디코더는 createImageBitmap 하나뿐이다(없거나 실패하면 거부, 다른 방법으로 다시 시도하지 않는다).
+ * OffscreenCanvas 가 없을 때 떼어 둔 <canvas> 를 쓰는 것은 두 번째 디코더가 아니라 같은 일을 하는 다른 캔버스다.
+ */
 export async function fetchImageInBrowser(url: string): Promise<RgbaImage> {
+  if (new URL(url, location.href).origin !== location.origin) throw new Error('cross-origin illustration URL refused');
   const res = await fetch(url, { credentials: 'same-origin' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const bitmap = await createImageBitmap(await res.blob());
+  if (typeof createImageBitmap === 'undefined') throw new Error('createImageBitmap is not available');
+  const bitmap = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   try {
     const { width, height } = bitmap;
     let ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
