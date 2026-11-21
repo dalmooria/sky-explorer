@@ -16,7 +16,8 @@ export interface ConstellationSky {
   centre: Horizontal;
   /** stars 가 모두 고도 0° 이상이면 up, 하나도 없으면 below */
   visibility: Visibility;
-  /** 가운데에서 가장 밝은 별(등급이 같으면 HIP 가 작은 것)로 가는 방향이 천정 쪽과 이루는 각. 시계 방향, [0, 360). 별이 없으면 null. */
+  /** 가운데에서 가장 밝은 별(등급이 같으면 HIP 가 작은 것)로 가는 방향이 천정 쪽과 이루는 각. 시계 방향, [0, 360). 별이 없으면 null.
+   *  가운데 C 에서 잰 값이다: 시선이 C 를 가리킬 때(고도 [0°, 85°], `aimAtSubject`) 화면의 방향과 같고, 그 밖에서는 조금 다르다. */
   tiltDeg: number | null;
 }
 
@@ -27,7 +28,7 @@ const ZENITH_GUARD_DEG = 0.5;
 const SAME_POINT_DEG = 1e-6;
 
 let conversions = 0;
-/** 별의 지평 좌표를 계산한 횟수(시험용). */
+/** 별의 지평 좌표를 계산한 횟수. @internal 시험 전용(앱 코드는 쓰지 않는다). */
 export function starConversionCount(): number {
   return conversions;
 }
@@ -143,11 +144,12 @@ let memo: {
   lonDeg: number;
   elevationM: number;
   ms: number;
-  skies: ConstellationSky[];
+  skies: readonly ConstellationSky[];
 } | null = null;
 
-/** 그 장소·순간의 88개. 같은 (장소, 순간)으로 다시 부르면 저장해 둔 것을 돌려준다(하나만 기억). */
-export function allConstellationSkies(data: Pick<SkyData, 'byHip' | 'constellations'>, place: Place, when: Date): ConstellationSky[] {
+/** 그 장소·순간의 88개. 같은 (장소, 순간)으로 다시 부르면 저장해 둔 것을 돌려준다(하나만 기억).
+ *  여러 호출자가 같은 배열을 받으므로 배열과 각 원소를 얼려 둔다(얕게). 고치려면 복사해서 쓴다. */
+export function allConstellationSkies(data: Pick<SkyData, 'byHip' | 'constellations'>, place: Place, when: Date): readonly ConstellationSky[] {
   const ms = when.getTime();
   if (
     memo &&
@@ -169,7 +171,7 @@ export function allConstellationSkies(data: Pick<SkyData, 'byHip' | 'constellati
     shared.set(hip, h);
     return h;
   };
-  const skies = data.constellations.map((c) => buildSky(c, horizontalOfHip, (hip) => data.byHip.get(hip)!.mag));
+  const skies = Object.freeze(data.constellations.map((c) => Object.freeze(buildSky(c, horizontalOfHip, (hip) => data.byHip.get(hip)!.mag))));
   memo = {
     byHip: data.byHip,
     constellations: data.constellations,

@@ -55,7 +55,11 @@ export function subjectSky(subject: RealSubject, place: Place, when: Date, data:
   return { h, visibility: h.altDeg >= 0 ? 'up' : 'below', tiltDeg: null, sunAltDeg };
 }
 
-/** 그 주제를 가운데에 두는 시선. 주제가 below 면 그 방위의 고도 0°. 고도는 0°~85°. partial 인 별자리의 가운데가 땅 아래면 고도 0°, below 는 거짓. */
+/**
+ * 그 주제를 가운데에 두는 시선. 주제가 below 면 그 방위의 고도 0°. 고도는 0°~85°. partial 인 별자리의 가운데가 땅 아래면 고도 0°, below 는 거짓.
+ * 주의: 기울기(`tiltDeg`)는 가운데 C 에서 잰 값이다. 시선이 C 를 가리키는 것은 C 의 고도가 [0°, 85°] 안일 때뿐이라,
+ * 그 밖(85° 넘게 높거나 땅 아래)에서는 화면에서 가장 밝은 별로 가는 방향이 tiltDeg 와 조금 다르다.
+ */
 export function aimAtSubject(subject: RealSubject, place: Place, when: Date, data: SkyData, fovDeg: number): { view: View; below: boolean } {
   const s = subjectSky(subject, place, when, data);
   const below = s.visibility === 'below';
@@ -64,7 +68,7 @@ export function aimAtSubject(subject: RealSubject, place: Place, when: Date, dat
 }
 
 let evaluations = 0;
-/** 마지막 별자리 제안이 순간을 몇 번 확인했는가(시험과 점검용). */
+/** 마지막 별자리 제안이 순간을 몇 번 확인했는가. @internal 시험 전용(앱 코드는 쓰지 않는다). */
 export function lastSuggestEvaluations(): number {
   return evaluations;
 }
@@ -137,8 +141,9 @@ function pseudoTarget(c: Constellation, stars: Star[], when: Date): Target {
  * 주제를 볼 수 있는 때의 제안. 대상은 3단계의 `suggest` 그대로(good 일 때만 null).
  * 별자리는 지금 below 가 아니고 해 고도가 −12° 이하면 null. 선의 별 가운데 어느 것도 그 위도에서 오르지 않을 때만 neverRises.
  * 그 밖에는 가운데의 J2000 자리에 놓은 가짜 대상으로 suggest 를 불러 때를 찾고, 찾은 순간을 실제 별자리로 다시 본다.
+ * 그 전에 앞으로 24시간을 30분씩 실제 별자리로 본다: 볼 수 있는 때가 있으면 그 안의 첫 good, 없으면 첫 ok(withinDay).
  * 아니면 그 순간부터 30분씩 24시간, 그다음 가장 높이 오르는 별에 놓은 가짜 대상으로 suggest 를 다시 불러 확인하고(15분),
- * 그래도 없으면 그 별이 남중하는 순간을 하루(항성일)씩 366일까지 본다. 실제 별자리의 확인은 많아야 1 + 49 + 16 + 367 = 433번.
+ * 그래도 없으면 그 별이 남중하는 순간을 하루(항성일)씩 366일까지 본다. 실제 별자리의 확인은 많아야 1 + 48 + 49 + 16 + 367 = 481번.
  * 가짜 대상이 noNight(1년 안에 해가 −12° 아래로 내려가지 않는다)이면 별자리에도 맞는 말이라 그대로 돌려준다.
  * 날짜 범위(현지 1900~2100)를 넘어야 하면 none.
  */
@@ -171,6 +176,20 @@ export function suggestForSubject(subject: RealSubject, place: Place, from: Date
   const stars = lineStars(c, data);
   const canRise = stars.some((s) => 90 - Math.abs(place.latDeg - starAtEpoch(s, start).decDeg) >= -NEVER_RISES_MARGIN_DEG);
   if (!canRise) return { kind: 'neverRises' };
+
+  // 0) 앞으로 24시간을 30분씩 실제 별자리로 본다. 볼 수 있는 때가 있으면 먼 날로 보내지 않는다:
+  //    그 안의 첫 good(별이 모두 20° 이상)을, 없으면 첫 ok 를 돌려준다(확인은 많아야 48번).
+  let firstOk: { ms: number; sky: ConstellationSky } | null = null;
+  for (let k = 1; k <= 48; k++) {
+    const ms = t0 + k * 30 * MIN;
+    if (ms > maxMs) break;
+    const sky = check(ms);
+    if (!sky) continue;
+    const hit = found(ms, sky);
+    if (hit.kind === 'goTo' && hit.quality === 'good') return hit;
+    firstOk ??= { ms, sky };
+  }
+  if (firstOk) return found(firstOk.ms, firstOk.sky);
 
   // 1) 가운데에 놓은 가짜 대상으로 때를 찾고, 그 순간부터 30분씩 24시간 실제 별자리로 확인한다.
   const sumCentre = suggest(pseudoTarget(c, stars, start), place, start);

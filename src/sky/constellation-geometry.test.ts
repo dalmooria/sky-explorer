@@ -244,6 +244,17 @@ describe('allConstellationSkies', () => {
     expect(other).not.toBe(first);
   });
 
+  test('기억한 배열과 그 원소는 얼어 있어 호출자가 바꿀 수 없다', () => {
+    const skies = allConstellationSkies(data, place('seoul'), T0);
+    expect(Object.isFrozen(skies)).toBe(true);
+    for (const s of skies) expect(Object.isFrozen(s)).toBe(true);
+    expect(() => (skies as ConstellationSky[]).sort()).toThrow();
+    expect(() => {
+      (skies[0] as { visibility: string }).visibility = 'up';
+    }).toThrow();
+    expect(allConstellationSkies(data, place('seoul'), T0)[0].iau).toBe(data.constellations[0].iau);
+  });
+
   test('각 별자리의 결과는 constellationSky 와 같다', () => {
     const skies = allConstellationSkies(data, place('sydney'), T0);
     for (const iau of ['Ori', 'And', 'Peg', 'Car']) {
