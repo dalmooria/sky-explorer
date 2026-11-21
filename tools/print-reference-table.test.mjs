@@ -1,0 +1,39 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { renderReferenceTable } from '../src/observe/reference-table.ts';
+
+const doc = readFileSync(new URL('../docs/observing-reference.md', import.meta.url), 'utf8');
+
+function tableBlock() {
+  const m = doc.match(/<!-- 기준표 시작 -->\n([\s\S]*?)<!-- 기준표 끝 -->/);
+  if (!m) throw new Error('기준표 블록이 문서에 없다');
+  return m[1];
+}
+
+describe('observing reference document', () => {
+  it('starts with the review notice exactly', () => {
+    const first = doc.split('\n\n')[1];
+    expect(first).toBe(
+      "이 표의 단계 가운데 '근사'와 '가정'은 광학 식에서 유도했거나 이 프로젝트가 정한 값이고, 관측 안내 자료로 확인하지 못했다. 사용자의 검토를 기다린다.",
+    );
+  });
+
+  it('contains the table that renderReferenceTable() produces', () => {
+    expect(tableBlock().trim()).toBe(renderReferenceTable().trim());
+  });
+
+  it('has four tables of 12 combinations', () => {
+    const block = tableBlock();
+    expect(block.match(/^### /gm)).toHaveLength(4);
+    expect(block.match(/^\| 맨눈 \|/gm)).toHaveLength(4);
+  });
+
+  it('is what the printing tool prints', () => {
+    const out = execFileSync(process.execPath, [new URL('./print-reference-table.mjs', import.meta.url).pathname], {
+      encoding: 'utf8',
+      cwd: new URL('..', import.meta.url).pathname,
+    });
+    expect(out.trim()).toBe(tableBlock().trim());
+  }, 60000);
+});
