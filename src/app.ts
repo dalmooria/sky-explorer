@@ -1,0 +1,216 @@
+import type { Place } from './astro/types';
+import { PLACES } from './data/places';
+import { createExplorer, type Explorer } from './explore/explorer';
+import { createKeyboardInput } from './input/keyboard';
+import { createPointerZones } from './input/pointer-zones';
+import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
+import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
+import type { SkyScene, View } from './sky/sky-scene';
+import { createConditionStore, initialConditions, type ConditionStore } from './state/conditions';
+import { loadLastPlace, saveLastPlace } from './state/last-place';
+import { loadSettings, saveSettings } from './state/settings';
+import { createControls, type Controls } from './ui/controls';
+import { createExploreHud } from './ui/explore-hud';
+import { startIdleFade } from './ui/idle-fade';
+import { watchLayoutVars } from './ui/layout-vars';
+import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
+import { createMyLocationSession } from './ui/my-location-session';
+import { watchPanelRects } from './ui/panel-rects';
+import { travelTo } from './ui/travel';
+
+/** 앱이 장면에 쓰는 것만. 시험에서는 가짜 장면을 넣는다. */
+export type AppScene = Pick<
+  SkyScene,
+  'update' | 'setOptions' | 'setAdaptation' | 'setLabelOccluders' | 'resize' | 'setRendering' | 'setCameraPose' | 'setCharacter' | 'onBeforeRender'
+>;
+
+export interface AppDeps {
+  scene: AppScene;
+  canvas: HTMLCanvasElement;
+  /** 판과 지도를 붙일 곳. 기본은 document.body. */
+  container?: HTMLElement;
+  win?: Window;
+  /** 마지막 장소·설정을 읽고 쓰는 곳. 생략하면 localStorage, null 이면 저장소 없음. */
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  /** "위치 알려 주기"를 눌렀을 때만 불린다. */
+  requestLocation?: () => ReturnType<typeof requestMyLocation>;
+  matchMedia?: ((query: string) => MediaQueryList) | null;
+  now?: () => Date;
+  maxPixelRatio?: number;
+  requestFrame?: (cb: FrameRequestCallback) => number;
+  cancelFrame?: (id: number) => void;
+  /** 지도 캔버스를 시험에서 바꿔 끼우는 곳(jsdom 에는 2D 그리기가 없다). */
+  map?: Pick<MapScreenDeps, 'createContext' | 'mapArea' | 'pixelRatio'>;
+}
+
+export interface App {
+  store: ConditionStore;
+  explorer: Explorer;
+  controls: Controls;
+  mapScreen: MapScreen;
+  destroy(): void;
+}
+
+/** 장소가 바뀌었는지는 id 와 좌표로 본다: 내 위치는 id 가 같아도 좌표가 다를 수 있다. */
+const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}`;
+
+/** 장면 위에 조작 도구, 걷기, 지도, 저장을 엮는다. 데이터를 읽고 장면을 만드는 일은 main.ts 가 한다. */
+export function createApp(deps: AppDeps): App {
+  const { scene, canvas } = deps;
+  const container = deps.container ?? document.body;
+  const win = deps.win ?? window;
+  const now = deps.now ?? (() => new Date());
+  const maxPixelRatio = deps.maxPixelRatio ?? 2;
+  const matchMedia = deps.matchMedia === undefined ? win.matchMedia?.bind(win) : (deps.matchMedia ?? undefined);
+  const disposers: Array<() => void> = [];
+
+  // 마지막으로 본 도시(없으면 서울)의 오늘 현지 21:00
+  const store = createConditionStore(initialConditions(now(), loadLastPlace(deps.storage)));
+  let lastPlaceKey = placeKey(store.get().place);
+  let explorer: Explorer | null = null;
+  disposers.push(
+    store.subscribe((c) => {
+      scene.update(c.place, c.instant);
+      if (placeKey(c.place) !== lastPlaceKey) {
+        lastPlaceKey = placeKey(c.place);
+        saveLastPlace(c.place, deps.storage);
+        explorer?.resetWalker();
+      }
+    }),
+  );
+  scene.update(store.get().place, store.get().instant);
+  scene.setOptions({ ...DEFAULT_SKY_OPTIONS });
+
+  // 시작: 걷기 시점, 관측 터 가운데에서 남쪽을 본다(P6).
+  const initialView: View = { azDeg: 180, altDeg: 0, fovDeg: 70 };
+  let mapScreen: MapScreen | null = null;
+  // 주의: Escape 는 controls 의 처리기(날짜 고르기를 먼저 닫음)가 지도의 처리기보다 먼저 받아야 하므로
+  // createControls 가 createMapScreen 보다 먼저 와야 한다.
+  const controls = createControls({
+    container,
+    store,
+    scene,
+    initialView,
+    now: deps.now,
+    requestFrame: deps.requestFrame,
+    cancelFrame: deps.cancelFrame,
+    onToggleMap: () => (mapScreen?.isOpen() ? mapScreen.close() : mapScreen?.open()),
+    mapOpen: () => mapScreen?.isOpen() ?? false,
+  });
+  disposers.push(() => controls.destroy());
+
+  // 조절 판에 비쳐 보이지 않게, 판 안에 든 방위 글자·별자리 이름은 숨긴다. 판의 자리가 바뀔 때만 다시 잰다.
+  disposers.push(watchPanelRects(container, (rects) => scene.setLabelOccluders(rects)));
+
+  // 그리기 크기와 이름표 자리는 캔버스가 화면에서 실제로 차지하는 크기(CSS) 하나만 따른다.
+  // innerHeight 는 iOS Safari 에서 캔버스의 CSS 높이와 다를 수 있다.
+  const resize = () => {
+    scene.resize(canvas.clientWidth, canvas.clientHeight, Math.min(win.devicePixelRatio || 1, maxPixelRatio));
+  };
+  resize();
+  win.addEventListener('resize', resize);
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function') {
+    resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(canvas);
+  }
+  let rotateTimer: number | null = null;
+  const onOrientation = () => {
+    resize();
+    // 일부 기기는 회전 직후 크기를 늦게 알려 준다.
+    if (rotateTimer !== null) win.clearTimeout(rotateTimer);
+    rotateTimer = win.setTimeout(resize, 300);
+  };
+  win.addEventListener('orientationchange', onOrientation);
+  disposers.push(() => {
+    win.removeEventListener('resize', resize);
+    win.removeEventListener('orientationchange', onOrientation);
+    resizeObserver?.disconnect();
+    if (rotateTimer !== null) win.clearTimeout(rotateTimer);
+  });
+
+  // 걷기와 시점: 키보드·스틱은 이동, 끌기는 둘러보기. 시선과 카메라는 explorer 가 정한다.
+  const settings = loadSettings(deps.storage);
+  const keyboard = createKeyboardInput(win, win.document);
+  const zones = createPointerZones({
+    canvas,
+    stickEnabled: () => explorer?.state().mode === 'walk',
+    onLook: (dx, dy) => explorer?.look(dx, dy),
+  });
+  disposers.push(() => keyboard.destroy(), () => zones.destroy());
+  const reducedQuery = matchMedia?.('(prefers-reduced-motion: reduce)');
+  const touchQuery = matchMedia?.('(pointer: coarse)');
+  const exp = createExplorer({
+    scene,
+    inputs: [keyboard, zones],
+    onEnterSky: () => zones.releaseStick(),
+    viewportHeight: () => canvas.clientHeight,
+    reducedMotion: () => reducedQuery?.matches ?? false,
+    initial: { view: initialView, mode: 'walk', autoSkyView: settings.autoSkyView },
+  });
+  explorer = exp;
+  disposers.push(() => exp.destroy());
+  disposers.push(exp.onView((v) => controls.setView(v)));
+  const hud = createExploreHud({
+    container,
+    explorer: exp,
+    zones,
+    settings,
+    onSettings: (s) => saveSettings(s, deps.storage),
+    touch: touchQuery?.matches ?? false,
+    inputEnabled: () => !(mapScreen?.isOpen() ?? false),
+  });
+  disposers.push(() => hud.destroy());
+
+  // 세계 지도(P12): 열려 있는 동안 3D 그리기와 걷기·시점 입력을 멈춘다.
+  // 위치는 대화 상자의 "위치 알려 주기"를 눌렀을 때만 묻는다.
+  const requestLocation = deps.requestLocation ?? (() => requestMyLocation());
+  const locationSession = createMyLocationSession({
+    host: () => container.querySelector<HTMLElement>('.map-screen'),
+    returnFocus: () => container.querySelector<HTMLElement>('.map-mine-btn'),
+    request: requestLocation,
+    inertTargets: () => container.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock'),
+    onPlace: (place) => {
+      mapScreen?.setMyPlace(place);
+      travelTo(place, { controls, store }); // P18
+      mapScreen?.close();
+    },
+    onChooseCity: () => {}, // 대화 상자만 닫히고 지도는 열린 채다.
+  });
+  disposers.push(() => locationSession.close());
+  const map = createMapScreen({
+    container,
+    store,
+    places: PLACES,
+    ...deps.map,
+    onMyLocation: () => locationSession.open(),
+    onTravel: (place) => travelTo(place, { controls, store }),
+    onOpenChange: (open) => {
+      scene.setRendering(!open);
+      keyboard.setEnabled(!open);
+      zones.setEnabled(!open);
+      controls.syncMap();
+      if (!open) locationSession.close(); // 지도와 함께 위치 대화 상자도 끝난다.
+      if (!open) container.querySelector<HTMLElement>('.ctl-place')?.focus();
+    },
+  });
+  mapScreen = map;
+  disposers.push(() => map.destroy());
+  // 마지막 장소가 내 위치였으면 위치를 다시 묻지 않고 저장된 반올림 좌표로 시작한다(P9).
+  if (store.get().place.id === MY_LOCATION_ID) map.setMyPlace(store.get().place);
+  // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.
+  disposers.push(watchLayoutVars(container));
+
+  // 한동안 입력이 없으면 조작 도구를 흐리게(작업 9의 도구가 `.idle-fade` 를 단다).
+  disposers.push(startIdleFade(container));
+
+  return {
+    store,
+    explorer: exp,
+    controls,
+    mapScreen: map,
+    destroy() {
+      for (const d of disposers.splice(0).reverse()) d();
+    },
+  };
+}

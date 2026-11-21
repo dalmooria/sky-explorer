@@ -1,0 +1,221 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createApp, type App, type AppScene } from './app';
+import { myPlace, type requestMyLocation } from './location/my-location';
+import { LAST_PLACE_KEY } from './state/last-place';
+import type { CameraPose } from './world/camera-rig';
+import { SITE } from './world/terrain';
+
+type Located = Awaited<ReturnType<typeof requestMyLocation>>;
+
+const NOW = new Date('2026-11-20T12:00:00Z');
+
+/** 장면 가짜: 부른 것을 적고, 프레임은 시험이 돌린다. */
+function fakeScene() {
+  const listeners = new Set<(dtMs: number) => void>();
+  const scene = {
+    update: vi.fn(),
+    setOptions: vi.fn(),
+    setAdaptation: vi.fn(),
+    setLabelOccluders: vi.fn(),
+    resize: vi.fn(),
+    setRendering: vi.fn(),
+    setCameraPose: vi.fn<(p: CameraPose) => void>(),
+    setCharacter: vi.fn(),
+    onBeforeRender: vi.fn((l: (dtMs: number) => void) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    }),
+  };
+  return { scene: scene as unknown as AppScene & typeof scene, frame: (dtMs = 16, n = 1) => { for (let i = 0; i < n; i++) for (const l of [...listeners]) l(dtMs); } };
+}
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial));
+  return { getItem: (k: string) => data.get(k) ?? null, setItem: vi.fn((k: string, v: string) => void data.set(k, v)), data };
+}
+
+let canvas: HTMLElement;
+let app: App;
+let fake: ReturnType<typeof fakeScene>;
+let storage: ReturnType<typeof memoryStorage>;
+let requestLocation: ReturnType<typeof vi.fn<() => Promise<Located>>>;
+let answer: (r: Located) => void;
+let rafQueue: FrameRequestCallback[];
+
+function start(initialStorage: Record<string, string> = {}): void {
+  fake = fakeScene();
+  storage = memoryStorage(initialStorage);
+  requestLocation = vi.fn(() => new Promise<Located>((res) => (answer = res)));
+  rafQueue = [];
+  app = createApp({
+    scene: fake.scene,
+    canvas: canvas as HTMLCanvasElement,
+    storage,
+    requestLocation,
+    matchMedia: null,
+    now: () => NOW,
+    requestFrame: (cb) => rafQueue.push(cb),
+    cancelFrame: () => void (rafQueue = []),
+    map: {
+      createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D,
+      mapArea: () => ({ width: 360, height: 180 }),
+    },
+  });
+}
+
+beforeEach(() => {
+  canvas = document.createElement('div');
+  canvas.id = 'sky';
+  Object.defineProperty(canvas, 'clientWidth', { value: 800 });
+  Object.defineProperty(canvas, 'clientHeight', { value: 400 });
+  document.body.append(canvas);
+});
+afterEach(() => {
+  app.destroy();
+  document.body.replaceChildren();
+});
+
+const q = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+const byText = (text: string, within: ParentNode = document) => [...within.querySelectorAll('button')].find((b) => b.textContent?.replace('■ ', '') === text)!;
+const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+const key = (type: 'keydown' | 'keyup', code: string, target: EventTarget = window) => target.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
+const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+const walker = () => app.explorer.state().walker;
+const flush = () => new Promise((r) => setTimeout(r, 0));
+function ptr(type: string, id: number, x: number, y: number) {
+  const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+  Object.defineProperty(e, 'pointerId', { value: id });
+  Object.defineProperty(e, 'pointerType', { value: 'touch' });
+  canvas.dispatchEvent(e);
+}
+async function giveLocation(result: Located) {
+  click(q('.ctl-place')); // 열려 있지 않으면 연다
+  if (!app.mapScreen.isOpen()) click(q('.ctl-place'));
+  click(q('.map-mine-btn'));
+  click(byText('위치 알려 주기', q('.loc-dialog')));
+  answer(result);
+  await flush();
+}
+
+describe('createApp: map pauses walking and drawing', () => {
+  beforeEach(() => start());
+
+  test('with the map open W does not move the walker and rendering is off; after closing a fresh W press moves it', () => {
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    const moved = walker();
+    expect(moved.z).toBeGreaterThan(SITE.z);
+
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(true);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(false);
+    fake.frame(250);
+    expect(walker()).toEqual(moved); // 열릴 때 누르고 있던 키는 풀렸다
+    key('keydown', 'KeyW'); // 지도 위에서 새로 눌러도 걷지 않는다
+    fake.frame(250);
+    expect(walker()).toEqual(moved);
+
+    key('keyup', 'KeyW');
+    click(byText('닫기', q('.map-head')));
+    expect(app.mapScreen.isOpen()).toBe(false);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(true);
+    fake.frame(250);
+    expect(walker()).toEqual(moved);
+
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    expect(walker().z).toBeGreaterThan(moved.z);
+  });
+
+  test('Escape with the date picker open over the map closes only the picker; the second closes the map', () => {
+    click(q('.ctl-place'));
+    click(q('.ctl-date'));
+    expect(q('.ctl-date').getAttribute('aria-expanded')).toBe('true');
+    escape();
+    expect(q('.ctl-date').getAttribute('aria-expanded')).toBe('false');
+    expect(app.mapScreen.isOpen()).toBe(true);
+    escape();
+    expect(app.mapScreen.isOpen()).toBe(false);
+  });
+
+  test('closing the map with the city button while the location dialog is open removes the dialog and every inert mark', () => {
+    click(q('.ctl-place'));
+    click(q('.map-mine-btn'));
+    expect(document.querySelector('.loc-dialog')).not.toBeNull();
+    for (const sel of ['.ctl-top-left', '.ctl-dock', '.ctl-top-right']) expect(q(sel).hasAttribute('inert')).toBe(true);
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(false);
+    expect(document.querySelector('.loc-dialog')).toBeNull();
+    for (const sel of ['.ctl-top-left', '.ctl-dock', '.ctl-top-right']) expect(q(sel).hasAttribute('inert')).toBe(false);
+  });
+
+  test('a stick held when "하늘 보기" is pressed is released', () => {
+    ptr('pointerdown', 1, 100, 300);
+    expect(q('.explore-stick').hidden).toBe(false);
+    ptr('pointermove', 1, 100, 260);
+    fake.frame(250);
+    const before = walker();
+    expect(before.z).toBeGreaterThan(SITE.z); // 스틱을 위로 밀면 앞(남쪽)으로 걷는다
+    click(q('.explore-mode-btn'));
+    expect(app.explorer.state().mode).toBe('sky');
+    expect(q('.explore-stick').hidden).toBe(true);
+    fake.frame(250);
+    expect(walker()).toEqual(before);
+  });
+
+  test('the compass text follows keyboard turning', () => {
+    expect(q('.ctl-compass').textContent).toBe('남 180°');
+    key('keydown', 'ArrowRight');
+    fake.frame(500);
+    expect(q('.ctl-compass').textContent).toBe('남서 225°');
+  });
+});
+
+describe('createApp: travelling and saving', () => {
+  beforeEach(() => start());
+
+  test('travelling from the map stops playback, keeps the instant, sends the walker back to the site centre and saves the place', () => {
+    click(byText('하룻밤 흘려보내기'));
+    rafQueue.shift()!(0);
+    rafQueue.shift()!(200);
+    expect(app.store.get().instant.getTime()).not.toBe(NOW.getTime());
+    key('keydown', 'KeyW');
+    fake.frame(250, 4);
+    expect(walker()).not.toEqual({ x: SITE.x, z: SITE.z });
+    key('keyup', 'KeyW');
+
+    click(q('.ctl-place'));
+    click(byText('런던', q('.map-list')));
+    const instant = app.store.get().instant.getTime();
+    click(byText('여기로 이동'));
+
+    expect(byText('하룻밤 흘려보내기').getAttribute('aria-pressed')).toBe('false');
+    expect(app.store.get().place.id).toBe('london');
+    expect(app.store.get().instant.getTime()).toBe(instant);
+    expect(walker()).toEqual({ x: SITE.x, z: SITE.z });
+    expect(JSON.parse(storage.data.get(LAST_PLACE_KEY)!)).toEqual({ v: 2, kind: 'city', id: 'london' });
+    for (const cb of rafQueue.splice(0)) cb(400);
+    expect(app.store.get().instant.getTime()).toBe(instant);
+  });
+
+  test('my location: the answer travels there and is saved', async () => {
+    await giveLocation({ ok: true, place: myPlace(37.6, 127, 'Asia/Seoul'), timeZoneFallback: false });
+    expect(app.store.get().place.id).toBe('my-location');
+    expect(JSON.parse(storage.data.get(LAST_PLACE_KEY)!)).toMatchObject({ kind: 'mine', latDeg: 37.6, lonDeg: 127, timeZone: 'Asia/Seoul' });
+    expect(app.mapScreen.isOpen()).toBe(false);
+  });
+});
+
+describe('createApp: startup with a stored my-location place', () => {
+  test('starts there, shows it on the map and never asks for the location', () => {
+    start({ [LAST_PLACE_KEY]: JSON.stringify({ v: 2, kind: 'mine', latDeg: 37.6, lonDeg: 127, timeZone: 'Asia/Seoul' }) });
+    expect(app.store.get().place).toMatchObject({ id: 'my-location', latDeg: 37.6, lonDeg: 127, timeZone: 'Asia/Seoul' });
+    expect(fake.scene.update.mock.calls[0][0]).toMatchObject({ id: 'my-location' });
+    click(q('.ctl-place'));
+    const first = q('.map-list').querySelector('button')!;
+    expect(first.textContent).toBe('내 위치');
+    expect(first.getAttribute('aria-current')).toBe('true');
+    expect(requestLocation).not.toHaveBeenCalled();
+  });
+});
