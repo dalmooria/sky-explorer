@@ -15,7 +15,10 @@ import './ui/controls.css';
 import { watchLayoutVars } from './ui/layout-vars';
 import { createMapScreen } from './ui/map-screen';
 import './ui/map-screen.css';
+import type { Place } from './astro/types';
 import { PLACES } from './data/places';
+import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
+import { openMyLocationDialog } from './ui/my-location-dialog';
 import { createDebugOverlay } from './ui/debug-overlay';
 import { startIdleFade } from './ui/idle-fade';
 import { watchPanelRects } from './ui/panel-rects';
@@ -39,11 +42,6 @@ const debug = new URLSearchParams(window.location.search).get('debug') === '1';
 const quality = qualityFromSearch(window.location.search);
 const maxPixelRatio = QUALITY_SETTINGS[quality].maxPixelRatio;
 
-/** "내 위치" 버튼. 작업 11이 위치 묻기 대화상자를 여기에 채운다. */
-function requestMyLocation(): void {
-  // TODO(작업 11): 대화상자와 위치 받기를 여기서 시작한다.
-}
-
 async function start(): Promise<void> {
   const data = await loadWithRetry(document.body, () => loadSkyData());
 
@@ -58,12 +56,14 @@ async function start(): Promise<void> {
 
   // 마지막으로 본 도시(없으면 서울)의 오늘 현지 21:00
   const store = createConditionStore(initialConditions(new Date(), loadLastPlace()));
-  let lastPlaceId = store.get().place.id;
+  // 장소가 바뀌었는지는 id 와 좌표로 본다: 내 위치는 id 가 같아도 좌표가 다를 수 있다.
+  const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}`;
+  let lastPlaceKey = placeKey(store.get().place);
   let explorer: Explorer | null = null;
   store.subscribe((c) => {
     scene.update(c.place, c.instant);
-    if (c.place.id !== lastPlaceId) {
-      lastPlaceId = c.place.id;
+    if (placeKey(c.place) !== lastPlaceKey) {
+      lastPlaceKey = placeKey(c.place);
       saveLastPlace(c.place);
       explorer?.resetWalker();
     }
@@ -134,7 +134,23 @@ async function start(): Promise<void> {
     container: document.body,
     store,
     places: PLACES,
-    onMyLocation: requestMyLocation,
+    onMyLocation: () => {
+      // 위치는 이 대화 상자의 "위치 알려 주기"를 눌렀을 때만 묻는다.
+      const host = document.querySelector<HTMLElement>('.map-screen');
+      if (!host) return;
+      openMyLocationDialog({
+        container: host,
+        returnFocus: host.querySelector<HTMLElement>('.map-mine-btn'),
+        request: () => requestMyLocation(),
+        onPlace: (place) => {
+          controls.stopPlayback(); // P18
+          mapScreen?.setMyPlace(place);
+          store.setPlace(place);
+          mapScreen?.close();
+        },
+        onChooseCity: () => {}, // 대화 상자만 닫히고 지도는 열린 채다.
+      });
+    },
     onTravel: (place) => {
       controls.stopPlayback(); // P18
       store.setPlace(place);
@@ -147,6 +163,8 @@ async function start(): Promise<void> {
       if (!open) document.querySelector<HTMLElement>('.ctl-place')?.focus();
     },
   });
+  // 마지막 장소가 내 위치였으면 위치를 다시 묻지 않고 저장된 반올림 좌표로 시작한다(P9).
+  if (store.get().place.id === MY_LOCATION_ID) mapScreen.setMyPlace(store.get().place);
   // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.
   watchLayoutVars(document.body);
 
