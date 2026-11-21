@@ -7,7 +7,18 @@ import type { SkyData } from '../data/load';
 import { createSkyDome, skyLook, type SkyDome, type SkyLook } from './atmosphere';
 import { createBodiesLayer, type BodiesLayer } from './bodies-layer';
 import { createConstellationLines, type ConstellationLines } from './constellation-lines';
-import { createSkyLabels, type OccluderRect, type SkyLabels } from './labels';
+import {
+  CARDINAL_LABELS,
+  LABEL_STYLE,
+  SYSTEM_FONT,
+  cameraProjector,
+  createSkyLabels,
+  labelSpots,
+  sceneToHorizontal,
+  type LabelSpot,
+  type OccluderRect,
+  type SkyLabels,
+} from './labels';
 import { createMeteors, type Meteors } from './meteors';
 import { createMilkyWay, type MilkyWay } from './milky-way';
 import { DEFAULT_SKY_OPTIONS, type SkyOptions } from './sky-options';
@@ -29,6 +40,14 @@ export interface SkyEffects {
   meteors: boolean;
 }
 
+/** 정지 화면 한 장의 조건. 크기는 늘 살아 있는 캔버스와 같다. */
+export interface StillRequest {
+  place: Place;
+  when: Date;
+  view: View;
+  options: SkyOptions;
+}
+
 export interface SkySceneDeps {
   createRenderer?: (canvas: HTMLCanvasElement) => THREE.WebGLRenderer;
   requestFrame?: (cb: FrameRequestCallback) => number;
@@ -44,6 +63,8 @@ export interface SkySceneDeps {
   matchMedia?: ((query: string) => MediaQueryList) | null;
   /** 품질 단계(`?quality=low`). 기본 high. */
   quality?: Quality;
+  /** 정지 화면: 막 그린 WebGL 캔버스를 into 로 옮긴다. 기본은 into 의 2D 컨텍스트에 drawImage. 테스트에서 바꿔 끼운다. */
+  copyTo?: (source: HTMLCanvasElement, into: HTMLCanvasElement) => void;
 }
 
 /** 어둠 적응이 0에서 1이 되는 시간. */
@@ -59,6 +80,8 @@ export const MILKY_WAY_RETRY_DELAYS_MS = [2000, 8000, 30_000] as const;
 const SKY_RADIUS = 1000;
 const ALIASED_POINT_SIZE_RANGE = 0x846d;
 const FPS_WINDOW = 60;
+/** 정지 화면의 반짝임 시계(초): 늘 같은 값으로 멈춘다. */
+const STILL_TWINKLE_SEC = 0;
 
 interface Layers {
   dome: SkyDome;
@@ -78,6 +101,21 @@ interface Anchor {
 
 function defaultRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   return new THREE.WebGLRenderer({ canvas, antialias: true });
+}
+
+function defaultCopyTo(source: HTMLCanvasElement, into: HTMLCanvasElement): void {
+  const ctx = into.getContext('2d');
+  if (!ctx) throw new Error('2D 컨텍스트를 얻지 못했어요.');
+  ctx.drawImage(source, 0, 0);
+}
+
+/** 하늘 층에 한 장소·순간을 적용한 결과(라벨과 세계 층은 건드리지 않는다). */
+interface SkyApplied {
+  sunAltDeg: number;
+  moonWash: number;
+  gain: number;
+  years: number;
+  matrix: THREE.Matrix4;
 }
 
 function defaultLoadImage(url: string): Promise<TexImageSource> {
@@ -124,6 +162,12 @@ export class SkyScene {
   private height = 1;
   private labelsDirty = true;
   private conditions: { place: Place; when: Date } | null = null;
+  /** 지금 하늘 층에 들어가 있는 장소·순간(멈춘 동안에는 conditions 보다 옛것일 수 있다). */
+  private applied: { place: Place; when: Date } | null = null;
+  /** 비교 중: 어둠 적응을 1 로 보고 별똥별을 내지 않는다. */
+  private steady = false;
+  private readonly restoredListeners = new Set<() => void>();
+  private readonly copyTo: (source: HTMLCanvasElement, into: HTMLCanvasElement) => void;
   private view: View = { azDeg: 180, altDeg: 35, fovDeg: 70 };
   /** 카메라의 위치. 카메라는 원점에 두고 세계 층을 이 값의 반대로 옮긴다. 기본은 현장 한가운데의 눈높이. */
   private cameraPosition: [number, number, number] = [0, heightAt(0, 0) + EYE_HEIGHT_M, 0];
@@ -174,6 +218,7 @@ export class SkyScene {
     this.loadImage = deps.loadImage ?? defaultLoadImage;
     this.setTimer = deps.setTimer ?? ((cb, ms) => window.setTimeout(cb, ms));
     this.clearTimer = deps.clearTimer ?? ((id) => window.clearTimeout(id));
+    this.copyTo = deps.copyTo ?? defaultCopyTo;
     const matchMedia = deps.matchMedia === undefined ? defaultMatchMedia() : deps.matchMedia;
     this.reducedMotionQuery = matchMedia ? matchMedia(REDUCED_MOTION) : null;
     this.reducedMotion = this.reducedMotionQuery?.matches ?? false;
@@ -269,6 +314,70 @@ export class SkyScene {
     this.applyLook();
   }
 
+  /** 비교 중: 켜 두는 동안 어둠 적응을 1 로 보고(setAdaptation 의 값은 적어 두기만 한다) 별똥별을 내지 않는다. 끄면 전의 동작으로 돌아간다. */
+  setSteadyView(on: boolean): void {
+    if (this.steady === on) return;
+    this.steady = on;
+    this.applyLook();
+    this.layers?.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
+  }
+
+  /** WebGL 컨텍스트를 되살린 뒤 한 번씩 부른다. 푸는 함수를 돌려준다. */
+  onRestored(listener: () => void): () => void {
+    this.restoredListeners.add(listener);
+    return () => {
+      this.restoredListeners.delete(listener);
+    };
+  }
+
+  /**
+   * 하늘 시점으로 그 조건의 하늘을 한 번 그려 into 에 옮긴다(into 의 크기는 살아 있는 캔버스의 픽셀 크기).
+   * 지형·캐릭터·별똥별 없이, 반짝임을 멈춘 값으로, 어둠 적응 1. 방위 글자와 (options.names 이면) 별자리 이름은
+   * into 의 2D 로 살아 있는 이름표와 같은 자리·같은 글꼴 크기로 그린다. 한 번의 동기 호출 안에서 끝나고, 끝나면(실패해도)
+   * 살아 있는 상태를 그대로 되돌린다: 장소·순간·시선·카메라·표시 설정·효과·어둠 적응·층의 보이기·그리기 여부·이름표.
+   * 그리기가 켜져 있었으면 살아 있는 조건으로 한 번 더 그려 캔버스에 정지 화면의 하늘이 남지 않게 한다.
+   * 그리기 루프를 시작하거나 멈추지 않고, 반짝임의 시계나 별똥별의 상태를 바꾸지 않는다.
+   * WebGL 컨텍스트를 잃은 동안이거나, 살아 있는 장소·순간이 아직 없거나, 그리기·옮기기에 실패하면 false.
+   */
+  captureStill(req: StillRequest, into: HTMLCanvasElement): boolean {
+    if (this.disposed || this.contextLost || !this.layers || !this.applied) return false;
+    const when = new Date(req.when.getTime());
+    if (!Number.isFinite(when.getTime())) return false;
+    const place: Place = { ...req.place };
+    const view: View = { ...req.view };
+    const options: SkyOptions = { ...req.options };
+    const layers = this.layers;
+    const visible = {
+      world: layers.world.object.visible,
+      meteors: layers.meteors.object.visible,
+      lines: layers.lines.object.visible,
+    };
+    let ok = false;
+    try {
+      const sky = this.applySky(place, when);
+      const look = skyLook(sky.sunAltDeg, sky.moonWash, 1);
+      layers.dome.setLook(look);
+      layers.stars.setGain(look.starGain);
+      layers.milkyWay.setGain(look.milkyWayGain);
+      layers.stars.setTime(STILL_TWINKLE_SEC);
+      layers.world.object.visible = false;
+      layers.meteors.object.visible = false;
+      layers.lines.object.visible = options.lines;
+      orientCamera(this.camera, view);
+      this.renderer.render(this.scene, this.camera);
+      into.width = this.canvas.width;
+      into.height = this.canvas.height;
+      this.copyTo(this.canvas, into);
+      this.drawStillLabels(into, sky, options);
+      ok = true;
+    } catch (err) {
+      console.warn('하늘의 정지 화면을 만들지 못했어요.', err);
+    } finally {
+      this.restoreLive(visible);
+    }
+    return ok;
+  }
+
   /** 꾸밈 효과를 켜고 끈다. 별똥별을 끄면 날고 있던 것도 바로 사라진다. */
   setEffects(effects: SkyEffects): void {
     this.effects = { ...effects };
@@ -285,7 +394,7 @@ export class SkyScene {
     milkyWayTextureVersion: number;
   } {
     return {
-      adaptation: this.adaptation,
+      adaptation: this.effectiveAdaptation(),
       look: this.look,
       twinkle: !this.reducedMotion,
       meteorVisible: this.layers?.meteors.object.visible ?? false,
@@ -351,6 +460,7 @@ export class SkyScene {
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false);
     document.removeEventListener('visibilitychange', this.onVisibilityChange, false);
     this.reducedMotionQuery?.removeEventListener?.('change', this.onReducedMotionChange);
+    this.restoredListeners.clear();
     this.labels.dispose();
     this.dropLayers(true);
     this.renderer.dispose();
@@ -469,36 +579,100 @@ export class SkyScene {
     this.conditionsStale = false;
     if (!this.layers || !this.conditions) return;
     const { place, when } = this.conditions;
+    this.applied = this.conditions;
     this.climate = climateOf(place);
     this.layers.world.setClimate(this.climate);
-    const years = yearsSinceJ2000(when);
-    const m = rotationMatrix(skyRotation(place, when), this.skyGroup.matrix);
-    this.skyGroup.matrixWorldNeedsUpdate = true;
-
-    const { sun, moon } = this.layers.bodies.update(place, when);
-    this.sunAltDeg = sun.horizontal.altDeg;
+    const sky = this.applySky(place, when);
+    this.sunAltDeg = sky.sunAltDeg;
     this.groundLevel = groundLight(this.sunAltDeg);
     this.layers.world.setLight(this.groundLevel);
-    this.moonWashLevel = moonWash(moon.horizontal.altDeg, moon.illuminatedFraction);
-    // 선과 행성은 해의 고도만 따른다(눈의 적응·달빛과 무관한 안내와 밝은 천체).
-    const gain = starVisibility(this.sunAltDeg);
-    this.layers.stars.setYears(years);
-    this.layers.lines.setYears(years);
-    this.layers.lines.setGain(gain);
-    this.layers.bodies.setGain(gain);
-    // 표식은 별자리 선과 같은 세기로 흐려지고, 자리는 지평 좌표에서 다시 계산한다(천왕성·해왕성, 별의 고유운동).
-    this.layers.markers.setGain(gain);
-    this.layers.markers.update(place, when);
-    this.labels.setNameGain(gain);
+    this.moonWashLevel = sky.moonWash;
+    this.labels.setNameGain(sky.gain);
     this.applyLook();
 
-    this.labels.setConstellationDirections(this.anchors.map((a) => anchorDirection(a, years, m)));
+    this.labels.setConstellationDirections(this.anchors.map((a) => anchorDirection(a, sky.years, sky.matrix)));
     this.labelsDirty = true;
+  }
+
+  /**
+   * 하늘 층(별·선·은하수의 회전, 해·달·행성, 표식)에 장소·순간을 넣는다. 장면의 필드, 세계 층, 이름표,
+   * 바탕·별·은하수의 분위기(skyLook)는 건드리지 않는다. 정지 화면도 이것만 쓴다.
+   */
+  private applySky(place: Place, when: Date): SkyApplied {
+    const layers = this.layers!;
+    const years = yearsSinceJ2000(when);
+    const matrix = rotationMatrix(skyRotation(place, when), this.skyGroup.matrix);
+    this.skyGroup.matrixWorldNeedsUpdate = true;
+    const { sun, moon } = layers.bodies.update(place, when);
+    const sunAltDeg = sun.horizontal.altDeg;
+    // 선과 행성은 해의 고도만 따른다(눈의 적응·달빛과 무관한 안내와 밝은 천체).
+    const gain = starVisibility(sunAltDeg);
+    layers.stars.setYears(years);
+    layers.lines.setYears(years);
+    layers.lines.setGain(gain);
+    layers.bodies.setGain(gain);
+    // 표식은 별자리 선과 같은 세기로 흐려지고, 자리는 지평 좌표에서 다시 계산한다(천왕성·해왕성, 별의 고유운동).
+    layers.markers.setGain(gain);
+    layers.markers.update(place, when);
+    return { sunAltDeg, moonWash: moonWash(moon.horizontal.altDeg, moon.illuminatedFraction), gain, years, matrix };
+  }
+
+  /** 정지 화면 뒤: 하늘 층·분위기·반짝임 시계·층의 보이기·카메라를 살아 있는 값으로 되돌리고, 그리기가 켜져 있으면 한 번 그린다. */
+  private restoreLive(visible: { world: boolean; meteors: boolean; lines: boolean }): void {
+    const layers = this.layers;
+    if (!layers) return;
+    if (this.applied) this.applySky(this.applied.place, this.applied.when);
+    this.applyLook();
+    layers.stars.setTime(this.clockSec);
+    layers.world.object.visible = visible.world;
+    layers.meteors.object.visible = visible.meteors;
+    layers.lines.object.visible = visible.lines;
+    orientCamera(this.camera, this.view);
+    // 이름표는 그대로 둔다(정지 화면은 이름표를 건드리지 않았다). 다음 프레임의 그리기와 같은 상태로 한 번 그린다.
+    if (!this.rendering || this.disposed || this.contextLost) return;
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      console.warn(err);
+    }
+  }
+
+  /** 정지 화면의 2D 위에 방위 글자와 별자리 이름을 살아 있는 이름표와 같은 규칙·자리·글꼴 크기로 쓴다(CSS px × 픽셀 비율). */
+  private drawStillLabels(into: HTMLCanvasElement, sky: SkyApplied, options: SkyOptions): void {
+    const ctx = into.getContext('2d');
+    if (!ctx) return;
+    const items: { text: string; h: Horizontal; kind: LabelSpot['kind'] }[] = CARDINAL_LABELS.map((c) => ({
+      text: c.text,
+      h: c.h,
+      kind: 'cardinal',
+    }));
+    const nameGain = Math.min(1, Math.max(0, sky.gain));
+    if (options.names && nameGain > 0) {
+      this.data.constellations.forEach((c, i) => {
+        const dir = anchorDirection(this.anchors[i], sky.years, sky.matrix);
+        items.push({ text: c.nameKo, h: sceneToHorizontal(dir), kind: 'constellation' });
+      });
+    }
+    const spots = labelSpots(cameraProjector(this.camera, this.width, this.height), items, { width: this.width, height: this.height });
+    const pr = this.pixelRatio;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = LABEL_STYLE.shadowColor;
+    ctx.shadowBlur = LABEL_STYLE.shadowBlurPx * pr; // 그림자 흐림은 변환을 따르지 않는다
+    for (const spot of spots) {
+      const style = LABEL_STYLE[spot.kind];
+      ctx.font = `${style.fontWeight} ${style.fontPx * pr}px ${SYSTEM_FONT}`;
+      ctx.fillStyle = style.color;
+      ctx.globalAlpha = spot.kind === 'constellation' ? nameGain : 1;
+      ctx.fillText(spot.text, spot.x * pr, spot.y * pr);
+    }
+    ctx.restore();
   }
 
   /** skyLook 을 다시 계산해 바탕·별·은하수에 준다. 적응이 바뀌므로 프레임마다 부른다. */
   private applyLook(): void {
-    this.look = skyLook(this.sunAltDeg, this.moonWashLevel, this.adaptation);
+    this.look = skyLook(this.sunAltDeg, this.moonWashLevel, this.effectiveAdaptation());
     if (!this.layers || !this.conditions) return;
     this.layers.dome.setLook(this.look);
     this.layers.stars.setGain(this.look.starGain);
@@ -506,7 +680,11 @@ export class SkyScene {
   }
 
   private meteorsEnabled(): boolean {
-    return this.effects.meteors && !this.reducedMotion;
+    return this.effects.meteors && !this.reducedMotion && !this.steady;
+  }
+
+  private effectiveAdaptation(): number {
+    return this.steady ? 1 : this.adaptation;
   }
 
   // --- 그리기 ---
@@ -551,7 +729,7 @@ export class SkyScene {
   /** 그리기 시계를 따라 어둠 적응, 반짝임, 별똥별을 진행한다. resize 등에서 부르는 renderNow 는 시계를 움직이지 않는다. */
   private advanceAmbience(timeMs: number, stepMs: number): void {
     this.clockSec = timeMs / 1000;
-    if (this.adaptation < 1) this.adaptation = Math.min(1, this.adaptation + stepMs / ADAPTATION_MS);
+    if (!this.steady && this.adaptation < 1) this.adaptation = Math.min(1, this.adaptation + stepMs / ADAPTATION_MS);
     this.applyLook();
     if (!this.layers) return;
     this.layers.stars.setTime(this.clockSec);
@@ -589,6 +767,14 @@ export class SkyScene {
     if (this.rendering) this.renderNow();
     this.scheduleFrame();
     this.loadMilkyWay();
+    for (const listener of [...this.restoredListeners]) {
+      if (!this.restoredListeners.has(listener)) continue;
+      try {
+        listener();
+      } catch (err) {
+        console.error(err);
+      }
+    }
   };
 
   private readonly onReducedMotionChange = (event: MediaQueryListEvent): void => {

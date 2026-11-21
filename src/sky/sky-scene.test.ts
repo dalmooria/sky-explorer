@@ -6,7 +6,9 @@ import { starHorizontal } from '../astro/stars';
 import { PLACES } from '../data/places';
 import { EYE_HEIGHT_M } from '../world/character-model';
 import { heightAt } from '../world/terrain';
-import { SkyScene } from './sky-scene';
+import { SkyScene, type StillRequest } from './sky-scene';
+import { skyLook } from './atmosphere';
+import { createFakeContext } from '../observe/fake-context';
 import type { CharacterPose, WorldLayer } from '../world/world-layer';
 import type { Climate } from '../astro/types';
 
@@ -1013,5 +1015,398 @@ describe('projectHorizontal', () => {
     const p = scene.projectHorizontal({ azDeg: 180, altDeg: 2 })!; // CARDINAL_ALT_DEG
     expect(p.x).toBeCloseTo(Number(m[1]), 0);
     expect(p.y).toBeCloseTo(Number(m[2]), 0);
+  });
+});
+
+// --- 정지 화면 (4단계 작업 10B) ---
+describe('captureStill', () => {
+  type StillInternals = {
+    scene: THREE.Scene;
+    skyGroup: THREE.Group;
+    rendering: boolean;
+    conditions: { place: { id: string }; when: Date } | null;
+    view: unknown;
+    options: unknown;
+    effects: unknown;
+    adaptation: number;
+    cameraPosition: unknown;
+    width: number;
+    height: number;
+    pixelRatio: number;
+    sunAltDeg: number;
+    climate: string;
+    labelsDirty: boolean;
+    layers: {
+      world: { object: THREE.Object3D };
+      meteors: { object: THREE.Object3D; started: number };
+      stars: { object: THREE.Points };
+      lines: { object: THREE.Object3D };
+    };
+  };
+  const internals = () => scene as unknown as StillInternals;
+  const sydney = PLACES.find((p) => p.id === 'sydney')!;
+  const live = { place: PLACES[0], when: new Date('2026-11-20T12:00:00Z') };
+  const liveView = { azDeg: 180, altDeg: 10, fovDeg: 70 };
+  let copyTo: Mock<(source: HTMLCanvasElement, into: HTMLCanvasElement) => void>;
+  let order: string[];
+  let renders: ReturnType<typeof renderSnapshot>[];
+
+  /** 장면의 모든 셰이더 값과 보이기 여부(그리는 순간의 상태). */
+  function uniformsOf(root: THREE.Object3D) {
+    const out: unknown[] = [];
+    root.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+      const u = mat && 'uniforms' in mat ? mat.uniforms : {};
+      out.push([
+        o.type,
+        o.visible,
+        Object.entries(u ?? {}).map(([k, v]) => {
+          const val = v.value as unknown;
+          if (typeof val === 'number' || typeof val === 'boolean') return [k, val];
+          if (val && typeof (val as { toArray?: unknown }).toArray === 'function') return [k, (val as { toArray: () => number[] }).toArray()];
+          return [k, val === null ? null : typeof val];
+        }),
+      ]);
+    });
+    return out;
+  }
+  function renderSnapshot() {
+    const i = internals();
+    return {
+      sky: i.skyGroup.matrix.toArray(),
+      quaternion: scene.camera.quaternion.toArray(),
+      fov: scene.camera.fov,
+      world: i.layers.world.object.visible,
+      meteors: i.layers.meteors.object.visible,
+      lines: i.layers.lines.object.visible,
+      time: (i.layers.stars.object.material as THREE.ShaderMaterial).uniforms.uTime.value as number,
+      starGain: (i.layers.stars.object.material as THREE.ShaderMaterial).uniforms.uGain.value as number,
+      uniforms: uniformsOf(i.scene),
+    };
+  }
+  /** 장면의 살아 있는 상태 전부. */
+  function liveState() {
+    const i = internals();
+    return {
+      place: i.conditions?.place.id,
+      when: i.conditions?.when.toISOString(),
+      view: i.view,
+      options: i.options,
+      effects: i.effects,
+      adaptation: i.adaptation,
+      ambience: scene.ambience(),
+      cameraPosition: i.cameraPosition,
+      quaternion: scene.camera.quaternion.toArray(),
+      fov: scene.camera.fov,
+      aspect: scene.camera.aspect,
+      size: [i.width, i.height, i.pixelRatio, canvas.width, canvas.height],
+      rendering: i.rendering,
+      frames: frames.length,
+      sunAltDeg: i.sunAltDeg,
+      climate: i.climate,
+      world: lastWorld().climate,
+      light: lastWorld().light,
+      worldPosition: i.layers.world.object.position.toArray(),
+      meteorsStarted: i.layers.meteors.started,
+      labelsDirty: i.labelsDirty,
+      labels: document.querySelector('.sky-labels')!.outerHTML,
+      sky: i.skyGroup.matrix.toArray(),
+      uniforms: uniformsOf(i.scene),
+    };
+  }
+  function stillCanvas() {
+    const into = document.createElement('canvas');
+    const fake = createFakeContext();
+    into.getContext = (() => fake.ctx) as unknown as HTMLCanvasElement['getContext'];
+    // 가짜 컨텍스트는 font 를 호출마다 적지 않으므로, 글자를 쓸 때의 글꼴을 따로 적는다.
+    const fonts = new Map<string, string>();
+    const fillText = fake.ctx.fillText.bind(fake.ctx);
+    fake.ctx.fillText = (text: string, x: number, y: number) => {
+      fonts.set(text, fake.ctx.font);
+      fillText(text, x, y);
+    };
+    return { into, log: fake.log, fonts };
+  }
+  const req = (over: Partial<StillRequest> = {}): StillRequest => ({
+    place: sydney,
+    when: new Date('2026-01-15T12:00:00Z'),
+    view: { azDeg: 90, altDeg: 40, fovDeg: 60 },
+    options: { lines: false, names: true },
+    ...over,
+  });
+
+  beforeEach(() => {
+    scene.dispose();
+    document.body.replaceChildren();
+    canvas = document.createElement('canvas');
+    document.body.appendChild(canvas);
+    order = [];
+    renders = [];
+    copyTo = vi.fn(() => void order.push('copy'));
+    scene = new SkyScene(canvas, data, { ...deps(), copyTo });
+    renderer.render.mockImplementation(() => {
+      order.push('render');
+      renders.push(renderSnapshot());
+    });
+    scene.update(live.place, live.when);
+    scene.resize(800, 400, 2);
+    canvas.width = 1600; // 가짜 렌더러는 캔버스 크기를 정하지 않는다
+    canvas.height = 800;
+    scene.setOptions({ lines: true, names: false });
+    scene.setView(liveView);
+    flushFrame(1000);
+    flushFrame(1016);
+    order.length = 0;
+    renders.length = 0;
+  });
+
+  /** 같은 조건을 살아 있는 장면에 걸었을 때 그리는 순간의 상태(비교용, 마지막에만 부른다). */
+  function expectedFor(r: StillRequest) {
+    scene.update(r.place, r.when);
+    scene.setView(r.view);
+    return { sky: internals().skyGroup.matrix.toArray(), quaternion: scene.camera.quaternion.toArray(), fov: scene.camera.fov };
+  }
+
+  test('draws once with the requested place, instant and view, then copies once into a canvas of the live pixel size', () => {
+    const { into } = stillCanvas();
+    const r = req();
+    expect(scene.captureStill(r, into)).toBe(true);
+    expect(order).toEqual(['render', 'copy', 'render']); // 정지 화면, 옮기기, 살아 있는 화면 되돌리기
+    expect(copyTo).toHaveBeenCalledWith(canvas, into);
+    expect([into.width, into.height]).toEqual([1600, 800]);
+    const setSizes = renderer.setSize.mock.calls.length;
+    scene.captureStill(r, stillCanvas().into);
+    expect(renderer.setSize.mock.calls.length).toBe(setSizes); // 렌더러의 크기를 바꾸지 않는다
+    const still = renders[0];
+    expect(still.lines).toBe(false);
+    const want = expectedFor(r);
+    expect(still.sky).toEqual(want.sky);
+    expect(still.quaternion).toEqual(want.quaternion);
+    expect(still.fov).toBe(60);
+  });
+
+  test('leaves every piece of live state as it was, also for two calls in a row with different requests', () => {
+    const before = liveState();
+    scene.captureStill(req(), stillCanvas().into);
+    expect(liveState()).toEqual(before);
+    scene.captureStill(req({ place: PLACES[0], when: new Date('2026-06-20T03:00:00Z'), view: { azDeg: 10, altDeg: 80, fovDeg: 90 }, options: { lines: true, names: false } }), stillCanvas().into);
+    expect(liveState()).toEqual(before);
+  });
+
+  test('the last draw after the call uses the live conditions', () => {
+    const liveDraw = renderSnapshot();
+    scene.captureStill(req(), stillCanvas().into);
+    expect(renders).toHaveLength(2);
+    expect(renders[1]).toEqual(liveDraw);
+    expect(renders[0].sky).not.toEqual(liveDraw.sky);
+  });
+
+  test('while rendering is off: still drawn, stays off, loop not restarted, no second draw; resuming draws the live sky', () => {
+    scene.setRendering(false);
+    const before = liveState();
+    expect(scene.captureStill(req(), stillCanvas().into)).toBe(true);
+    expect(order).toEqual(['render', 'copy']);
+    expect(liveState()).toEqual(before);
+    expect(frames).toHaveLength(0);
+    expect(internals().rendering).toBe(false);
+    scene.setRendering(true);
+    expect(renders[renders.length - 1].sky).toEqual(before.sky);
+    expect(renders[renders.length - 1].quaternion).toEqual(before.quaternion);
+  });
+
+  test('a copy that throws gives false and the state is restored', () => {
+    const before = liveState();
+    copyTo.mockImplementation(() => {
+      throw new Error('tainted');
+    });
+    expect(scene.captureStill(req(), stillCanvas().into)).toBe(false);
+    expect(liveState()).toEqual(before);
+  });
+
+  test('while the context is lost: no draw, no copy, false', () => {
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    const { into, log } = stillCanvas();
+    const drawn = renderer.render.mock.calls.length;
+    expect(scene.captureStill(req(), into)).toBe(false);
+    expect(renderer.render.mock.calls.length).toBe(drawn);
+    expect(copyTo).not.toHaveBeenCalled();
+    expect(log.calls).toHaveLength(0);
+  });
+
+  test('world and meteor layers are hidden in the still draw and back afterwards; the flying meteor keeps flying', () => {
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), copyTo, random: () => 0.5 });
+    scene.update(live.place, live.when);
+    runFrames(0, 27_900);
+    const meteors = internals().layers.meteors;
+    expect(meteors.object.visible).toBe(true);
+    expect(internals().layers.world.object.visible).toBe(true);
+    const started = meteors.started;
+    renders.length = 0;
+    scene.captureStill(req(), stillCanvas().into);
+    expect(renders[0].world).toBe(false);
+    expect(renders[0].meteors).toBe(false);
+    expect(renders[1].world).toBe(true);
+    expect(renders[1].meteors).toBe(true);
+    expect(meteors.object.visible).toBe(true);
+    flushFrame(28_000);
+    expect(meteors.object.visible).toBe(true);
+    expect(meteors.started).toBe(started);
+  });
+
+  test('twinkle is frozen at a fixed value and the eyes are fully adapted in the still; the live clock and adaptation are kept', () => {
+    scene.setAdaptation(0);
+    flushFrame(5000);
+    renders.length = 0;
+    scene.captureStill(req({ place: PLACES[0], when: live.when }), stillCanvas().into);
+    const a = renders[0];
+    flushFrame(9000);
+    renders.length = 0;
+    scene.captureStill(req({ place: PLACES[0], when: live.when }), stillCanvas().into);
+    expect(renders[0].time).toBe(a.time); // 시계가 흘러도 같은 값
+    expect(renders[0].time).not.toBe(9);
+    expect(renders[1].time).toBe(9);
+    const look = skyLook(internals().sunAltDeg, 0, 1);
+    expect(renders[0].starGain).toBeGreaterThan(renders[1].starGain);
+    expect(scene.ambience().adaptation).toBeLessThan(1);
+    expect(look.starGain).toBeGreaterThan(0);
+  });
+
+  test('the live label DOM is untouched', () => {
+    scene.setOptions({ lines: true, names: true });
+    scene.setView({ azDeg: 100, altDeg: 10, fovDeg: 70 });
+    flushFrame(2000);
+    const before = document.querySelector('.sky-labels')!.outerHTML;
+    scene.captureStill(req({ options: { lines: true, names: false }, view: { azDeg: 300, altDeg: 5, fovDeg: 40 } }), stillCanvas().into);
+    expect(document.querySelector('.sky-labels')!.outerHTML).toBe(before);
+    flushFrame(2016);
+    expect(document.querySelector('.sky-labels')!.outerHTML).toBe(before);
+  });
+
+  /** 살아 있는 이름표 가운데 보이는 것의 글자와 자리(CSS px). */
+  const liveLabels = () =>
+    [...document.querySelectorAll<HTMLElement>('.sky-labels > div')]
+      .filter((el) => el.style.display !== 'none')
+      .map((el) => {
+        const m = /translate\(([\d.-]+)px, ([\d.-]+)px\)/.exec(el.style.transform)!;
+        return { text: el.textContent!, x: Number(m[1]), y: Number(m[2]), font: el.style.fontSize };
+      });
+  const texts = (log: ReturnType<typeof stillCanvas>['log']) =>
+    log.calls.filter((c) => c.op === 'fillText').map((c) => ({ text: c.args[0] as string, x: c.args[1] as number, y: c.args[2] as number, font: '' }));
+
+  test('draws the on-screen cardinal letters, and constellation names only when options.names, where the live labels would be', () => {
+    // 서울 2026-11-20 21:00, 동쪽을 보면 동과 오리온자리가 화면에 있다.
+    const view = { azDeg: 100, altDeg: 10, fovDeg: 70 };
+    scene.setOptions({ lines: true, names: true });
+    scene.setView(view);
+    flushFrame(2000);
+    const want = liveLabels();
+    expect(want.map((l) => l.text).sort()).toEqual(['동', '오리온자리']);
+    scene.setOptions({ lines: true, names: false });
+    flushFrame(2016);
+
+    const on = stillCanvas();
+    scene.captureStill({ place: live.place, when: live.when, view, options: { lines: true, names: true } }, on.into);
+    const got = texts(on.log);
+    expect(got.map((t) => t.text).sort()).toEqual(['동', '오리온자리']);
+    for (const w of want) {
+      const g = got.find((t) => t.text === w.text)!;
+      // 이름표의 자리는 소수 첫째 자리로 적히고, 캔버스에는 픽셀 비율 2 를 곱해 그린다.
+      expect(Math.abs(g.x - w.x * 2)).toBeLessThanOrEqual(0.11);
+      expect(Math.abs(g.y - w.y * 2)).toBeLessThanOrEqual(0.11);
+    }
+    // 글꼴 크기도 살아 있는 이름표(18px, 13px)에 픽셀 비율을 곱한 값이다.
+    expect(want.find((l) => l.text === '동')!.font).toBe('18px');
+    expect(want.find((l) => l.text === '오리온자리')!.font).toBe('13px');
+    expect(on.fonts.get('동')).toMatch(/\b36px\b/);
+    expect(on.fonts.get('오리온자리')).toMatch(/\b26px\b/);
+
+    const off = stillCanvas();
+    scene.captureStill({ place: live.place, when: live.when, view, options: { lines: true, names: false } }, off.into);
+    expect(texts(off.log).map((t) => t.text)).toEqual(['동']);
+  });
+
+  test('a request mutated after the call does not affect the scene', () => {
+    const r = req({ when: new Date('2026-01-15T12:00:00Z'), place: { ...sydney } });
+    scene.captureStill(r, stillCanvas().into);
+    const before = liveState();
+    r.when.setTime(0);
+    (r.place as { latDeg: number }).latDeg = 0;
+    (r.view as { azDeg: number }).azDeg = 0;
+    flushFrame(3000);
+    flushFrame(3016);
+    const after = liveState();
+    expect(after.place).toBe(before.place);
+    expect(after.when).toBe(before.when);
+    expect(after.sky).toEqual(before.sky);
+    expect(after.view).toEqual(before.view);
+  });
+});
+
+describe('setSteadyView', () => {
+  const always = () => 0.5;
+  test('keeps the adaptation at 1 whatever setAdaptation is given, and turning off returns to the last requested value', () => {
+    scene.setSteadyView(true);
+    expect(scene.ambience().adaptation).toBe(1);
+    scene.setAdaptation(0);
+    expect(scene.ambience().adaptation).toBe(1);
+    const gain = scene.ambience().look.starGain;
+    runFrames(0, 1000);
+    expect(scene.ambience().adaptation).toBe(1);
+    expect(scene.ambience().look.starGain).toBe(gain);
+    scene.setAdaptation(0.3);
+    scene.setSteadyView(false);
+    expect(scene.ambience().adaptation).toBeCloseTo(0.3, 10);
+    runFrames(1100, 2200); // 12 프레임 × 100 ms
+    expect(scene.ambience().adaptation).toBeCloseTo(0.5, 2); // 다시 6초 비율로 오른다
+  });
+
+  test('no meteors while steady; they come back when it is turned off', () => {
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), random: always });
+    scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
+    runFrames(0, 27_900);
+    expect(scene.ambience().meteorVisible).toBe(true);
+    scene.setSteadyView(true);
+    expect(scene.ambience().meteorVisible).toBe(false);
+    let seen = false;
+    for (let t = 28_000; t <= 400_000; t += 250) {
+      flushFrame(t);
+      seen ||= scene.ambience().meteorVisible;
+    }
+    expect(seen).toBe(false);
+    scene.setSteadyView(false);
+    for (let t = 400_250; t <= 800_000 && !seen; t += 250) {
+      flushFrame(t);
+      seen ||= scene.ambience().meteorVisible;
+    }
+    expect(seen).toBe(true);
+  });
+});
+
+describe('onRestored', () => {
+  test('is called once after each context restore and can be unsubscribed', () => {
+    const listener = vi.fn();
+    const off = scene.onRestored(listener);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    expect(listener).not.toHaveBeenCalled();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(listener).toHaveBeenCalledTimes(1);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(listener).toHaveBeenCalledTimes(2);
+    off();
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  test('is also called while rendering is paused', () => {
+    const listener = vi.fn();
+    scene.onRestored(listener);
+    scene.setRendering(false);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

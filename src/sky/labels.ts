@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Horizontal } from '../astro/types';
 import { horizontalToScene } from './orientation';
 
 /**
@@ -10,22 +11,90 @@ import { horizontalToScene } from './orientation';
 export const SYSTEM_FONT =
   'system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif';
 
-const CARDINALS: { text: string; azDeg: number }[] = [
-  { text: '북', azDeg: 0 },
-  { text: '동', azDeg: 90 },
-  { text: '남', azDeg: 180 },
-  { text: '서', azDeg: 270 },
-];
+const DEG = Math.PI / 180;
 
 /** 글자를 지평선보다 조금 위(고도 2°)에 세운다. */
 const CARDINAL_ALT_DEG = 2;
+
+/** 동·서·남·북 글자와 그 지평 좌표. */
+export const CARDINAL_LABELS: readonly { text: string; h: Horizontal }[] = [
+  { text: '북', h: { azDeg: 0, altDeg: CARDINAL_ALT_DEG } },
+  { text: '동', h: { azDeg: 90, altDeg: CARDINAL_ALT_DEG } },
+  { text: '남', h: { azDeg: 180, altDeg: CARDINAL_ALT_DEG } },
+  { text: '서', h: { azDeg: 270, altDeg: CARDINAL_ALT_DEG } },
+];
 /** 별자리 이름은 중심이 지평선 위 이 높이(사인 값, 약 3°)보다 높을 때만 보인다. */
 const NAME_MIN_UP = 0.05;
+/** 화면 밖으로 이만큼(CSS px)까지 나간 글자는 그대로 둔다(가장자리에서 반쯤 보이게). */
+const MARGIN_X = 100;
+const MARGIN_Y = 50;
+
+/** 글자의 모양. 살아 있는 이름표(HTML)와 정지 화면(2D 캔버스)이 같은 값을 쓴다. */
+export const LABEL_STYLE = {
+  cardinal: { fontPx: 18, fontWeight: '700', color: 'rgba(255, 222, 160, 0.92)' },
+  constellation: { fontPx: 13, fontWeight: '400', color: 'rgba(170, 196, 255, 0.85)' },
+  shadowBlurPx: 4,
+  shadowColor: '#000',
+} as const;
+
+export interface LabelSpot {
+  text: string;
+  x: number;
+  y: number;
+  kind: 'cardinal' | 'constellation';
+}
+
+/**
+ * 살아 있는 이름표와 같은 규칙으로 자리만 계산한다(DOM 을 건드리지 않는다).
+ * project 는 지평 좌표를 화면 자리(CSS px)로: 카메라 뒤면 null, 화면 밖이어도 자르지 않는다.
+ * 별자리 이름은 중심이 지평선 위 약 3°보다 높을 때만, 모든 글자는 화면 가장자리 밖 100×50 px 안에 들 때만 남긴다.
+ */
+export function labelSpots(
+  project: (h: Horizontal) => { x: number; y: number } | null,
+  items: { text: string; h: Horizontal; kind: LabelSpot['kind'] }[],
+  size: { width: number; height: number },
+): LabelSpot[] {
+  const spots: LabelSpot[] = [];
+  for (const item of items) {
+    const minUp = item.kind === 'constellation' ? NAME_MIN_UP : -1;
+    if (Math.sin(item.h.altDeg * DEG) < minUp) continue;
+    const p = project(item.h);
+    if (!p) continue;
+    const { x, y } = p;
+    if (!(x > -MARGIN_X && x < size.width + MARGIN_X && y > -MARGIN_Y && y < size.height + MARGIN_Y)) continue;
+    spots.push({ text: item.text, x, y, kind: item.kind });
+  }
+  return spots;
+}
+
+/** 카메라(원점)로 지평 좌표를 화면 자리(CSS px)로 옮기는 함수. 카메라 뒤면 null, 화면 밖은 자르지 않는다. */
+export function cameraProjector(
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+): (h: Horizontal) => { x: number; y: number } | null {
+  camera.updateMatrixWorld();
+  const tmp = new THREE.Vector3();
+  return (h) => {
+    tmp.set(...horizontalToScene(h)).applyMatrix4(camera.matrixWorldInverse);
+    if (!(tmp.z < 0)) return null; // 카메라 뒤
+    tmp.set(...horizontalToScene(h)).project(camera);
+    return { x: ((tmp.x + 1) / 2) * width, y: ((1 - tmp.y) / 2) * height };
+  };
+}
+
+/** 장면 방향(단위 벡터)을 지평 좌표로(horizontalToScene 의 역). */
+export function sceneToHorizontal(v: { x: number; y: number; z: number }): Horizontal {
+  const altDeg = Math.asin(Math.max(-1, Math.min(1, v.y))) / DEG;
+  const azDeg = ((Math.atan2(v.x, -v.z) / DEG) + 360) % 360;
+  return { azDeg, altDeg };
+}
 
 interface Item {
   el: HTMLElement;
-  dir: THREE.Vector3;
-  minUp: number;
+  text: string;
+  kind: LabelSpot['kind'];
+  h: Horizontal;
 }
 
 /** 화면(뷰포트) 좌표의 사각형. DOMRect 와 같은 모양이지만 조절 화면 모듈을 알 필요가 없다. */
@@ -73,34 +142,37 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
   Object.assign(layer.style, { position: 'absolute', inset: '0', pointerEvents: 'none', overflow: 'hidden' });
   host?.appendChild(layer);
 
-  const cardinals: Item[] = CARDINALS.map((c) => {
-    const el = makeLabel(c.text, { fontSize: '18px', fontWeight: '700', color: 'rgba(255, 222, 160, 0.92)' });
+  const style = (kind: LabelSpot['kind']): Partial<CSSStyleDeclaration> => {
+    const s = LABEL_STYLE[kind];
+    return { fontSize: `${s.fontPx}px`, fontWeight: s.fontWeight, color: s.color };
+  };
+  const cardinals: Item[] = CARDINAL_LABELS.map((c) => {
+    const el = makeLabel(c.text, style('cardinal'));
     layer.appendChild(el);
-    return { el, dir: new THREE.Vector3(...horizontalToScene({ azDeg: c.azDeg, altDeg: CARDINAL_ALT_DEG })), minUp: -1 };
+    return { el, text: c.text, kind: 'cardinal', h: c.h };
   });
   const names: Item[] = constellationNames.map((text) => {
-    const el = makeLabel(text, { fontSize: '13px', color: 'rgba(170, 196, 255, 0.85)' });
+    const el = makeLabel(text, style('constellation'));
     layer.appendChild(el);
-    return { el, dir: new THREE.Vector3(0, -1, 0), minUp: NAME_MIN_UP };
+    return { el, text, kind: 'constellation', h: { azDeg: 0, altDeg: -90 } };
   });
 
   let occluders: OccluderRect[] = [];
   let showNames = false;
   let nameGain = 1;
-  const tmp = new THREE.Vector3();
 
-  const place = (item: Item, camera: THREE.Camera, width: number, height: number, visible: boolean) => {
-    let show = visible && item.dir.y >= item.minUp;
-    if (show) {
-      tmp.copy(item.dir).applyMatrix4(camera.matrixWorldInverse);
-      show = tmp.z < 0; // 카메라 앞
-    }
-    if (show) {
-      tmp.copy(item.dir).project(camera);
-      const x = ((tmp.x + 1) / 2) * width;
-      const y = ((1 - tmp.y) / 2) * height;
-      show = x > -100 && x < width + 100 && y > -50 && y < height + 50;
-      if (show) show = !occluders.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+  const place = (
+    item: Item,
+    project: (h: Horizontal) => { x: number; y: number } | null,
+    size: { width: number; height: number },
+    visible: boolean,
+  ) => {
+    // 자리와 화면 안팎은 labelSpots 한 곳의 규칙을 따른다. 가리개는 살아 있는 화면에만 있다.
+    const spot = visible ? labelSpots(project, [item], size)[0] : undefined;
+    let show = spot !== undefined;
+    if (spot) {
+      const { x, y } = spot;
+      show = !occluders.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
       if (show) item.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
     }
     item.el.style.display = show ? 'block' : 'none';
@@ -113,7 +185,9 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
       occluders = rects.map((r) => ({ left: r.left - o.left, right: r.right - o.left, top: r.top - o.top, bottom: r.bottom - o.top }));
     },
     setConstellationDirections(dirs) {
-      dirs.forEach((d, i) => names[i]?.dir.copy(d));
+      dirs.forEach((d, i) => {
+        if (names[i]) names[i].h = sceneToHorizontal(d);
+      });
     },
     setShowNames(show) {
       showNames = show;
@@ -124,9 +198,10 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
       for (const item of names) item.el.style.opacity = opacity;
     },
     layout(camera, width, height) {
-      camera.updateMatrixWorld();
-      for (const item of cardinals) place(item, camera, width, height, true);
-      for (const item of names) place(item, camera, width, height, showNames && nameGain > 0);
+      const project = cameraProjector(camera, width, height);
+      const size = { width, height };
+      for (const item of cardinals) place(item, project, size, true);
+      for (const item of names) place(item, project, size, showNames && nameGain > 0);
     },
     dispose() {
       layer.remove();

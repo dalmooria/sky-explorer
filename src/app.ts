@@ -33,7 +33,19 @@ import { travelTo } from './ui/travel';
 /** 앱이 장면에 쓰는 것만. 시험에서는 가짜 장면을 넣는다. */
 export type AppScene = Pick<
   SkyScene,
-  'update' | 'setOptions' | 'setAdaptation' | 'setLabelOccluders' | 'resize' | 'setRendering' | 'setCameraPose' | 'setCharacter' | 'onBeforeRender' | 'projectHorizontal'
+  | 'update'
+  | 'setOptions'
+  | 'setAdaptation'
+  | 'setLabelOccluders'
+  | 'resize'
+  | 'setRendering'
+  | 'setCameraPose'
+  | 'setCharacter'
+  | 'onBeforeRender'
+  | 'projectHorizontal'
+  | 'captureStill'
+  | 'setSteadyView'
+  | 'onRestored'
 >;
 
 export interface AppDeps {

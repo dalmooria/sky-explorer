@@ -40,6 +40,9 @@ function fakeScene() {
       listeners.add(l);
       return () => void listeners.delete(l);
     }),
+    captureStill: vi.fn(() => true),
+    setSteadyView: vi.fn(),
+    onRestored: vi.fn(() => () => {}),
   };
   return { scene: scene as unknown as AppScene & typeof scene, frame: (dtMs = 16, n = 1) => { for (let i = 0; i < n; i++) for (const l of [...listeners]) l(dtMs); } };
 }
