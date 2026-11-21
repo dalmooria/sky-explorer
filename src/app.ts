@@ -40,6 +40,7 @@ import { createMissionPanel, type MissionPanel } from './ui/mission-panel';
 import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
 import { createJournalScreen, type JournalScreen } from './ui/journal-screen';
+import { createSourcesScreen, type SourcesScreen } from './ui/sources-screen';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
 import { createObserveScreen, type ObserveScreen, type ObserveScreenDeps, type ObserveSnapshot } from './ui/observe-screen';
@@ -104,6 +105,8 @@ export interface AppDeps {
    * 메뉴의 "별자리 그림"을 켜려 하면 알리고 꺼 둔다. 생략하면(시험) 막지 않는다.
    */
   art?: ArtData | null;
+  /** 어린이에게 맞지 않아 넣지 않은 그림의 수(정렬 자료의 excludedCount. 못 불러왔으면 0). 출처 화면이 쓴다. 생략하면 `art` 에서 읽는다. */
+  excludedArtCount?: number;
 }
 
 export interface App {
@@ -134,6 +137,8 @@ export interface App {
   skyCompare: SkyCompare | null;
   /** 미션 패널(작업 18): 메뉴의 "미션"이 연다. 하늘 자료가 없으면 null. */
   missionPanel: MissionPanel | null;
+  /** 자료 출처 화면(메뉴의 "자료 출처"). */
+  sourcesScreen: SourcesScreen;
   /** 정렬 자료가 뺀 그림의 수(출처 화면이 쓴다). 자료를 불러오지 못했거나 주지 않았으면 null. */
   artExcludedCount: number | null;
   /** 다시 보기(작업 17): 기록의 조건과 시선을 넣고 알맞은 화면을 연다. 지금 자료에 없는 것이 있으면 아무것도 바꾸지 않고 알린다. 도감 화면의 "다시 보기"가 부른다. */
@@ -569,6 +574,14 @@ export function createApp(deps: AppDeps): App {
   });
   disposers.push(() => journalScreen.destroy());
   const openJournal = () => journalScreen.open();
+  // 자료 출처 화면: 도감과 같은 규칙(메뉴가 화면이나 대화 상자가 열려 있으면 열리지 않는다)
+  const sourcesScreen = createSourcesScreen({
+    container,
+    overlays: ov,
+    excludedArtCount: deps.excludedArtCount ?? deps.art?.excludedCount ?? 0,
+    returnFocus: () => hud.menuButton.focus(),
+  });
+  disposers.push(() => sourcesScreen.destroy());
   // 정보 시트의 두 단추도 뒤 작업이 채울 때까지 알림만 띄운다: 바꿀 곳은 아래 두 함수.
   // 기록 공장은 앱이 하나만 만든다. 관측 화면의 "도감에 기록"도, 별자리 시트의 "도감에 기록"도 이것으로 기록을 만든다.
   const records = createRecordFactory({
@@ -708,6 +721,7 @@ export function createApp(deps: AppDeps): App {
     onJournal: () => openJournal(),
     onSkyCompare: () => openSkyCompare(),
     onMission: () => openMission(),
+    onSources: () => sourcesScreen.open(),
     returnFocus: () => hud.menuButton.focus(),
     canOpen: () => !(ov.anyScreenOpen() || ov.anyModalOpen()),
   });
@@ -1034,6 +1048,7 @@ export function createApp(deps: AppDeps): App {
     journal,
     records,
     journalScreen,
+    sourcesScreen,
     compareScreen,
     get skyCompare() {
       return skyCompare;

@@ -1218,6 +1218,23 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(app.menu.isOpen()).toBe(false);
   });
 
+  test('"자료 출처" in the menu opens the sources screen; Escape closes it and focus returns to "메뉴"', () => {
+    openMenu();
+    click(inMenu('자료 출처'));
+    expect(app.menu.isOpen()).toBe(false);
+    expect(app.overlays.isOpen('sources-screen')).toBe(true);
+    expect(q('.sources-screen').hidden).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(app.overlays.isOpen('sources-screen')).toBe(false);
+    expect(document.activeElement).toBe(menuBtn());
+  });
+
+  test('the sources screen shows the excluded-illustration sentence only when the count is above 0', () => {
+    openMenu();
+    click(inMenu('자료 출처'));
+    expect(q('.sources-screen').textContent).not.toContain('어린이에게 맞지 않아'); // 시험의 앱은 그림 자료 없이 뜬다(0장)
+  });
+
   test('the menu does not open while a screen or a modal is open', () => {
     click(q('.ctl-place')); // map
     app.menu.open();

@@ -18,6 +18,7 @@ export interface MenuSheetDeps {
   onJournal(): void;
   onSkyCompare(): void;
   onMission(): void;
+  onSources(): void;
   /** 사용자가 닫았을 때(닫기, Escape, 항목 선택) 초점을 돌려줄 곳: "메뉴" 단추. 부모가 닫은 때는 옮기지 않는다. */
   returnFocus?: () => void;
   /** false 면 열지 않는다(화면이나 대화 상자가 열려 있을 때). 없으면 늘 연다. */
@@ -27,7 +28,7 @@ export interface MenuSheetDeps {
 const TITLE = '메뉴';
 
 /**
- * 메뉴: 위 오른쪽 판에서 덜어 낸 잔일(도감, 비교, 미션, 켜고 끄기)을 한 곳에 모은 시트.
+ * 메뉴: 위 오른쪽 판에서 덜어 낸 잔일(도감, 비교, 미션, 자료 출처, 켜고 끄기)을 한 곳에 모은 시트.
  * 항목을 누르면 먼저 닫고 콜백을 한 번 부른다. 켜고 끄는 세 단추는 누른 채로 두고 닫지 않는다.
  * 넘치면 .ms-scroll 안에서만 스크롤하고 "닫기"는 바깥이라 늘 보인다.
  */
@@ -69,6 +70,7 @@ export function createMenuSheet(deps: MenuSheetDeps): MenuSheet {
     choose('도감', () => deps.onJournal()),
     choose('하늘 비교', () => deps.onSkyCompare()),
     choose('미션', () => deps.onMission()),
+    choose('자료 출처', () => deps.onSources()),
     rule,
     toggle('별자리 선', () => deps.controls.options().lines, () => deps.controls.setOptions({ ...deps.controls.options(), lines: !deps.controls.options().lines })),
     toggle('별자리 이름', () => deps.controls.options().names, () => deps.controls.setOptions({ ...deps.controls.options(), names: !deps.controls.options().names })),

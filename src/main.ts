@@ -15,6 +15,7 @@ import './ui/menu-sheet.css';
 import './ui/activity-bar.css';
 import './ui/toast.css';
 import './ui/journal-screen.css';
+import './ui/sources-screen.css';
 import './ui/compare-screen.css';
 import './ui/sky-compare.css';
 import './ui/mission-panel.css';
@@ -51,7 +52,7 @@ async function start(): Promise<void> {
 
   const art = await artPending;
   scene.setArtData(art);
-  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data, art });
+  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data, art, excludedArtCount: art?.excludedCount ?? 0 });
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
   installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast, ...(app.skyCompare ? { skyCompare: app.skyCompare } : {}),

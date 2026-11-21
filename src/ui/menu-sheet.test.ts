@@ -9,7 +9,7 @@ let menu: MenuSheet;
 let opts: SkyOptions;
 let auto: boolean;
 let trigger: HTMLButtonElement;
-const cb = { onJournal: vi.fn(), onSkyCompare: vi.fn(), onMission: vi.fn() };
+const cb = { onJournal: vi.fn(), onSkyCompare: vi.fn(), onMission: vi.fn(), onSources: vi.fn() };
 const controls = { options: () => ({ ...opts }), setOptions: vi.fn((o: SkyOptions) => void (opts = { ...o })) };
 const autoSkyView = { get: () => auto, set: vi.fn((on: boolean) => void (auto = on)) };
 
@@ -48,10 +48,10 @@ describe('menu sheet', () => {
     expect(overlays.anyScreenOpen()).toBe(false);
   });
 
-  test('items from top to bottom: 도감, 하늘 비교, 미션, separator, four toggles, 닫기; every button is a ctl-btn', () => {
+  test('items from top to bottom: 도감, 하늘 비교, 미션, 자료 출처, separator, four toggles, 닫기; every button is a ctl-btn', () => {
     menu.open();
     const kids = [...root().querySelectorAll('.ms-scroll > *, .ms-actions > *')];
-    expect(kids.map((k) => (k.tagName === 'BUTTON' ? k.textContent : k.tagName === 'HR' ? '---' : k.tagName))).toEqual(['도감', '하늘 비교', '미션', '---', '별자리 선', '별자리 이름', '별자리 그림', '올려다보면 하늘 보기', '닫기']);
+    expect(kids.map((k) => (k.tagName === 'BUTTON' ? k.textContent : k.tagName === 'HR' ? '---' : k.tagName))).toEqual(['도감', '하늘 비교', '미션', '자료 출처', '---', '별자리 선', '별자리 이름', '별자리 그림', '올려다보면 하늘 보기', '닫기']);
     for (const b of root().querySelectorAll('button')) expect(b.classList.contains('ctl-btn')).toBe(true);
     expect(btn('닫기').closest('.ms-scroll')).toBeNull(); // 닫기는 스크롤 바깥
   });
@@ -90,6 +90,7 @@ describe('menu sheet', () => {
     ['도감', 'onJournal'],
     ['하늘 비교', 'onSkyCompare'],
     ['미션', 'onMission'],
+    ['자료 출처', 'onSources'],
   ] as const)('"%s" closes the menu first, then calls %s once', (text, name) => {
     menu.open();
     let openWhenCalled: boolean | null = null;
@@ -99,7 +100,7 @@ describe('menu sheet', () => {
     expect(openWhenCalled).toBe(false);
     expect(menu.isOpen()).toBe(false);
     expect(root().hidden).toBe(true);
-    for (const other of ['onJournal', 'onSkyCompare', 'onMission'] as const) if (other !== name) expect(cb[other]).not.toHaveBeenCalled();
+    for (const other of ['onJournal', 'onSkyCompare', 'onMission', 'onSources'] as const) if (other !== name) expect(cb[other]).not.toHaveBeenCalled();
   });
 
   test('a second click on the same item after the menu closed does not call the callback again', () => {

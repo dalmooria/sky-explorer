@@ -1,0 +1,123 @@
+// 자료 출처 화면: 이 앱이 쓴 자료의 저작자와 사용 조건을 보여 준다. 자료는 attribution/sources.ts 하나에서 온다.
+// 이름, 저작자, 조건은 늘 보이고, 주소·바꾼 것·확인일은 "자세히"를 누르면 펼쳐진다.
+// 주소는 눌러서 이동하는 링크가 아니라 고를 수 있는 글이다(<a> 도 이동하는 핸들러도 없다). 모든 글은 textContent 로만 넣는다.
+import { NOTES_KO, SOURCES } from '../attribution/sources';
+import { button, div } from './dom';
+import type { CloseReason, Overlays } from './overlays';
+
+export interface SourcesScreen {
+  open(): void;
+  close(): void;
+  isOpen(): boolean;
+  destroy(): void;
+}
+
+export interface SourcesScreenDeps {
+  container: HTMLElement;
+  overlays: Pick<Overlays, 'register'>;
+  /** 어린이에게 맞지 않아 넣지 않은 별자리 그림의 수(정렬 자료의 excludedCount, 못 불러왔으면 0). */
+  excludedArtCount: number;
+  /** 사용자가 닫았을 때(닫기, Escape) 초점을 돌려줄 곳: "메뉴" 단추. 다른 화면이 밀어낸 때는 옮기지 않는다. */
+  returnFocus?: () => void;
+}
+
+const TITLE = '자료 출처';
+let instanceCount = 0;
+
+function el<K extends 'p' | 'h2' | 'h3' | 'span' | 'code' | 'li' | 'ul'>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+export function createSourcesScreen(deps: SourcesScreenDeps): SourcesScreen {
+  const uid = `ss${++instanceCount}`;
+  const root = div('sources-screen');
+  root.hidden = true;
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', TITLE);
+  const box = div('ss-box');
+  const head = div('ss-head');
+  const title = el('h2', 'ss-title', TITLE);
+  title.tabIndex = -1;
+  const closeBtn = button('ctl-btn ss-close', '닫기');
+  head.append(title, closeBtn);
+  const scroll = div('ss-scroll');
+
+  const list = el('ul', 'ss-list');
+  const toggles: Array<() => void> = []; // 모두 접는 함수
+  SOURCES.forEach((s, i) => {
+    const li = el('li', 'ss-item');
+    const detailsId = `${uid}-d${i}`;
+    const more = button('ctl-btn ss-more', '자세히');
+    more.setAttribute('aria-expanded', 'false');
+    more.setAttribute('aria-controls', detailsId);
+    const details = div('ss-details');
+    details.id = detailsId;
+    details.hidden = true;
+    const urls = el('ul', 'ss-urls');
+    for (const u of s.urls) {
+      const item = el('li', 'ss-urls-item');
+      item.append(el('code', 'ss-url', u));
+      urls.append(item);
+    }
+    details.append(urls);
+    if (s.changesKo) details.append(el('p', 'ss-changes', `바꾼 것: ${s.changesKo}`));
+    details.append(el('p', 'ss-checked', `확인한 날: ${s.checked}`));
+    const set = (on: boolean) => {
+      more.setAttribute('aria-expanded', String(on));
+      details.hidden = !on;
+    };
+    more.addEventListener('click', () => set(more.getAttribute('aria-expanded') !== 'true'));
+    toggles.push(() => set(false));
+    li.append(el('h3', 'ss-name', s.nameKo), el('p', 'ss-author', `저작자: ${s.author}`), el('p', 'ss-licence', `조건: ${s.licence}`), more, details);
+    list.append(li);
+  });
+
+  const notes = el('ul', 'ss-notes');
+  for (const n of NOTES_KO) notes.append(el('li', 'ss-note', n));
+  scroll.append(list, notes);
+  if (deps.excludedArtCount > 0) scroll.append(el('p', 'ss-excluded', `별자리 그림 ${deps.excludedArtCount}장은 어린이에게 맞지 않아 넣지 않았어.`));
+
+  box.append(head, scroll);
+  root.append(box);
+  deps.container.append(root);
+
+  let isOpen = false;
+  let destroyed = false;
+  const overlay = deps.overlays.register('sources-screen', 'screen', (reason) => close(reason));
+  closeBtn.addEventListener('click', () => close('user'));
+
+  function open(): void {
+    if (isOpen || destroyed) return;
+    isOpen = true;
+    for (const collapse of toggles) collapse();
+    root.hidden = false;
+    scroll.scrollTop = 0;
+    overlay.opened();
+    title.focus();
+  }
+  function close(reason: CloseReason = 'user'): void {
+    if (!isOpen) return;
+    isOpen = false;
+    root.hidden = true;
+    overlay.closed();
+    if (reason === 'user') deps.returnFocus?.();
+  }
+  return {
+    open,
+    close: () => close('user'),
+    isOpen: () => isOpen,
+    destroy() {
+      if (destroyed) return;
+      if (isOpen) {
+        isOpen = false;
+        root.hidden = true;
+        overlay.closed();
+      }
+      destroyed = true;
+      root.remove();
+    },
+  };
+}

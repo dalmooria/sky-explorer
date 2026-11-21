@@ -59,7 +59,7 @@ let overlays: Overlays | undefined;
 function openMenu(): void {
   if (!menu) {
     overlays = createOverlays({ container: document.body, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
-    menu = createMenuSheet({ container: document.body, overlays, controls, autoSkyView: { get: () => true, set: () => {} }, onJournal: () => {}, onSkyCompare: () => {}, onMission: () => {} });
+    menu = createMenuSheet({ container: document.body, overlays, controls, autoSkyView: { get: () => true, set: () => {} }, onJournal: () => {}, onSkyCompare: () => {}, onMission: () => {}, onSources: () => {} });
   }
   menu.open();
 }

@@ -1,0 +1,60 @@
+/*
+ * 자료 출처 화면. 도감 화면과 같은 자리(3D 화면을 덮고 z-index 8, 위 왼쪽 판과 아래 판은 그 위에 남는다).
+ * 머리줄("자료 출처", "닫기")은 스크롤 영역 밖이고 내용(.ss-scroll)만 스크롤한다.
+ * 주소는 글이라 고를 수 있고(index.html 이 전체에 user-select: none 을 건다), 길면 어디서든 줄바꿈한다.
+ */
+.sources-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  padding:
+    calc(16px + env(safe-area-inset-top) + var(--top-panel-height, 0px))
+    calc(8px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px))
+    calc(8px + env(safe-area-inset-left));
+  color: #f2f5fb;
+  background: #0b1020;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.sources-screen[hidden] { display: none; }
+@media (max-height: 700px) {
+  .sources-screen {
+    padding-top: calc(8px + env(safe-area-inset-top) + var(--top-panel-height, 0px));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
+  }
+}
+
+.ss-box { flex: 1 1 auto; width: 100%; max-width: 720px; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.ss-box > * { flex: 0 0 auto; }
+.ss-box > .ss-scroll { flex: 1 1 0; min-height: 0; }
+.ss-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.ss-title { margin: 0; font-size: 18px; }
+.ss-title:focus { outline: none; }
+
+.ss-scroll { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; }
+.ss-scroll > * { flex: 0 0 auto; min-width: 0; }
+.ss-list, .ss-notes, .ss-urls { list-style: none; margin: 0; padding: 0; }
+.ss-list { display: flex; flex-direction: column; gap: 8px; }
+.ss-item { min-width: 0; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.12); overflow-wrap: anywhere; }
+.ss-name { margin: 0 0 2px; font-size: 16px; }
+.ss-author, .ss-licence, .ss-changes, .ss-checked, .ss-note, .ss-excluded { margin: 0 0 4px; font-size: 14px; }
+.ss-more { margin-top: 4px; }
+.ss-more[aria-expanded="true"] { border-color: #ffd479; box-shadow: inset 0 0 0 1px #ffd479; }
+.ss-details { margin-top: 6px; padding-left: 8px; border-left: 2px solid rgba(255, 255, 255, 0.25); }
+.ss-details[hidden] { display: none; }
+.ss-urls { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.ss-url {
+  display: block;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.ss-notes { display: flex; flex-direction: column; gap: 4px; }
+.ss-excluded { font-weight: 600; }
