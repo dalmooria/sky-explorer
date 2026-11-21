@@ -1,6 +1,6 @@
 import type { Place } from '../astro/types';
 import { PLACES } from '../data/places';
-import { NAKED_EYE, isValidEquipment, type Equipment } from '../optics/equipment';
+import { NAKED_EYE, isValidEquipment, sameEquipment, type Equipment } from '../optics/equipment';
 import { targetById } from '../targets/targets';
 import { normalizeEquipment } from './equipment-store';
 import { clampInstant, instantToLocal, localToInstant } from '../time/zoned';
@@ -33,13 +33,6 @@ export interface ConditionStore {
 export function initialConditions(now: Date, place: Place = PLACES[0]): { place: Place; instant: Date } {
   const today = instantToLocal(place.timeZone, now);
   return { place, instant: localToInstant(place.timeZone, { ...today, hour: 21, minute: 0 }) };
-}
-
-function sameEquipment(a: Equipment, b: Equipment): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'binocular' && b.kind === 'binocular') return a.binocularId === b.binocularId;
-  if (a.kind === 'scope' && b.kind === 'scope') return a.scopeId === b.scopeId && a.eyepieceId === b.eyepieceId;
-  return true;
 }
 
 /** 해는 목록에도 없지만, 해를 대상으로 삼는 길이 없다는 것을 코드에서 분명히 한다. */

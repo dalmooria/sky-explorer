@@ -161,3 +161,10 @@ export function isValidEquipment(e: unknown): e is Equipment {
   }
   return false;
 }
+
+export function sameEquipment(a: Equipment, b: Equipment): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'binocular' && b.kind === 'binocular') return a.binocularId === b.binocularId;
+  if (a.kind === 'scope' && b.kind === 'scope') return a.scopeId === b.scopeId && a.eyepieceId === b.eyepieceId;
+  return true;
+}
