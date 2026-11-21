@@ -446,7 +446,7 @@ describe('해 가까이 (R22)', () => {
     mocks.clear = () => new Date('2026-11-21T11:00:00Z');
     screen.open();
     expect(drawn).toHaveLength(0);
-    expect(guideText()).toContain(SUN_WARNING);
+    expect(q('.os-warn').textContent).toBe(SUN_WARNING);
     const go = q<HTMLButtonElement>('.os-goto');
     expect(go.hidden).toBe(false);
     expect(go.textContent).toBe('해에서 멀어진 때로 이동');
@@ -457,13 +457,14 @@ describe('해 가까이 (R22)', () => {
     mocks.obs = near;
     mocks.clear = () => null;
     screen.open();
-    expect(guideText()).toContain(SUN_WARNING);
+    expect(q('.os-warn').textContent).toBe(SUN_WARNING);
     expect(q('.os-goto').hidden).toBe(true);
   });
   test('경고는 평소에는 숨는다', () => {
     mocks.obs = () => info('good');
     screen.open();
-    expect(guideText()).not.toContain(SUN_WARNING);
+    expect(q('.os-warn').textContent).toBe('');
+    expect(q('.os-warn').hidden).toBe(true);
   });
   test('확대해 보이는 폭이 좁아져도 판정은 실제 시야(확대 1)로 한다', () => {
     // 맨눈: 실제 시야 60° → 한계 max(15, 35) = 35°. 간격 20° 는 가깝다. 확대 16 의 보이는 폭 3.75° 였다면 15° 라 가깝지 않다.
@@ -475,7 +476,7 @@ describe('해 가까이 (R22)', () => {
     click(q('.os-zoom-btn'));
     runFrame();
     expect(drawn).toHaveLength(0);
-    expect(guideText()).toContain(SUN_WARNING);
+    expect(q('.os-warn').textContent).toBe(SUN_WARNING);
     expect(mocks.clearCalls.every((f) => f === 60)).toBe(true);
   });
   test('해가 진 뒤(해 고도 ≤ −1°)에는 간격이 가까워도 경고가 없다', () => {
@@ -483,7 +484,8 @@ describe('해 가까이 (R22)', () => {
     mocks.suggest = () => null;
     screen.open();
     expect(drawn).toHaveLength(1);
-    expect(guideText()).not.toContain(SUN_WARNING);
+    expect(q('.os-warn').textContent).toBe('');
+    expect(q('.os-warn').hidden).toBe(true);
   });
 });
 
@@ -671,7 +673,10 @@ describe('배치', () => {
     const scroll = q('.os-scroll');
     const guide = q('.os-guidance');
     for (const sel of ['.os-easy', '.os-orient', '.os-notes', '.os-numbers']) expect(scroll.contains(q(sel)), sel).toBe(true);
-    for (const sel of ['.os-state', '.os-suggest', '.os-goto', '.os-city', '.os-warn']) {
+    expect(q('.os-body').contains(q('.os-warn'))).toBe(true); // 해 경고는 안내 칸 밖의 고정 줄
+    expect(guide.contains(q('.os-warn'))).toBe(false);
+    expect(scroll.contains(q('.os-warn'))).toBe(false);
+    for (const sel of ['.os-state', '.os-suggest', '.os-goto', '.os-city']) {
       expect(guide.contains(q(sel)), sel).toBe(true);
       expect(scroll.contains(q(sel)), sel).toBe(false);
     }
@@ -683,7 +688,7 @@ describe('배치', () => {
   test('DOM 순서: 이름 줄, 관측창, 근사 표시, 안내, 단추 줄, 스크롤 영역', () => {
     screen.open();
     const order = [...q('.os-body').children].map((c) => c.className.split(' ')[0]);
-    expect(order).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-guidance', 'os-buttons', 'os-scroll']);
+    expect(order).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-warn', 'os-guidance', 'os-buttons', 'os-scroll']);
   });
   test('안내 칸은 비어 있으면 숨고, 볼 수 있다는 문장은 스크롤 칸에 있다', () => {
     mocks.obs = () => info('good');
@@ -769,7 +774,7 @@ describe('안내와 상태', () => {
     mocks.clear = () => new Date('2026-11-21T11:00:00Z');
     mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
     screen.open();
-    expect(guideText()).toContain(SUN_WARNING);
+    expect(q('.os-warn').textContent).toBe(SUN_WARNING);
     expect(q('.os-goto').textContent).toBe('해에서 멀어진 때로 이동');
     expect(q('.os-state').hidden).toBe(true);
     expect(q('.os-state-ok').hidden).toBe(true);
@@ -857,16 +862,16 @@ describe('그리는 함수가 던질 때', () => {
 });
 
 describe('수치 단추와 배치 (N1)', () => {
-  const MEASURE = { availW: 344, availH: 408, fixedRowsH: 106, guidanceH: 0, landscape: false };
-  function buildLayout(result: (i: { numbersOpen: boolean }) => { side: number; tight: boolean }, measure = MEASURE) {
-    const calls: Array<{ numbersOpen: boolean; landscape: boolean }> = [];
+  const MEASURE = { availW: 344, availH: 408, fixedRowsH: 106, warnH: 0, guidanceH: 0, wide: false };
+  function buildLayout(result: (i: { numbersOpen: boolean }) => { side: number; tight: boolean; sideBySide?: boolean }, measure = MEASURE) {
+    const calls: Array<{ numbersOpen: boolean; wide: boolean }> = [];
     screen.destroy(); overlays.destroy(); document.body.replaceChildren();
     build({
       extra: {
         measure: () => measure,
         layout: (i) => {
-          calls.push({ numbersOpen: i.numbersOpen, landscape: i.landscape });
-          return result(i);
+          calls.push({ numbersOpen: i.numbersOpen, wide: i.wide });
+          return { sideBySide: i.wide, ...result(i) };
         },
       },
     });
@@ -912,7 +917,7 @@ describe('수치 단추와 배치 (N1)', () => {
   });
   test('가로 화면에서 tight 이면 안내가 글 칸 안으로 들어가고(단추 노드는 그대로), 풀리면 제자리로 돌아간다', () => {
     let tight = true;
-    buildLayout(() => ({ side: 228, tight }), { ...MEASURE, landscape: true });
+    buildLayout(() => ({ side: 228, tight }), { ...MEASURE, wide: true });
     mocks.obs = () => info('below', { altDeg: -5 });
     mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
     screen.open();
@@ -924,21 +929,70 @@ describe('수치 단추와 배치 (N1)', () => {
     expect(q('.os-scroll').contains(q('.os-guidance'))).toBe(false);
     expect(q('.os-body').contains(q('.os-guidance'))).toBe(true);
     expect(q('.os-goto')).toBe(go);
-    expect([...q('.os-body').children].map((c) => c.className.split(' ')[0])).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-guidance', 'os-buttons', 'os-scroll']);
+    expect([...q('.os-body').children].map((c) => c.className.split(' ')[0])).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-warn', 'os-guidance', 'os-buttons', 'os-scroll']);
   });
   test('세로 화면에서 tight 여도 안내는 그 자리에 있고, 근사 표시는 이름 줄 바로 아래에 붙는 높이 변수를 쓴다', () => {
     buildLayout(() => ({ side: 200, tight: true }));
     screen.open();
     expect(q('.os-body').contains(q('.os-guidance'))).toBe(true);
     expect(root().style.getPropertyValue('--os-head-h')).toMatch(/px$/);
+    expect(root().style.getPropertyValue('--os-sticky-h')).toMatch(/px$/);
+    expect(root().style.getPropertyValue('--os-warn-h')).toBe('0px');
   });
   test('배치를 재지 못하면(크기 0) 아무것도 바꾸지 않는다', () => {
     screen.destroy(); overlays.destroy(); document.body.replaceChildren();
     const calls: unknown[] = [];
-    build({ extra: { measure: () => null, layout: (i) => (calls.push(i), { side: 1, tight: true }) } });
+    build({ extra: { measure: () => null, layout: (i) => (calls.push(i), { side: 1, tight: true, sideBySide: false }) } });
     screen.open();
     click(btn('수치 보기'));
     expect(calls).toHaveLength(0);
     expect(root().classList.contains('os-tight')).toBe(false);
+  });
+});
+
+describe('해 경고는 어느 배치에서도 스크롤 밖 (NEW-1)', () => {
+  const MEASURE = { availW: 624, availH: 228, fixedRowsH: 106, warnH: 41, guidanceH: 44, wide: true };
+  test('가로 merged 에서 수치 보기를 눌러도 경고 문장은 .os-scroll 밖에 있고 보인다(이동 단추는 글 칸 안)', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { measure: () => MEASURE, layout: () => ({ side: 228, tight: true, sideBySide: true }) } });
+    mocks.obs = () => info('ok', { sunAltDeg: 30, sunSeparationDeg: 3 });
+    mocks.clear = () => new Date('2026-11-21T11:00:00Z');
+    screen.open();
+    expect(q('.os-scroll').contains(q('.os-guidance'))).toBe(true); // merged
+    expect(q('.os-scroll').contains(q('.os-warn'))).toBe(false);
+    click(btn('수치 보기'));
+    const warn = q('.os-warn');
+    expect(q('.os-scroll').contains(warn)).toBe(false);
+    expect(warn.hidden).toBe(false);
+    expect(warn.textContent).toBe(SUN_WARNING);
+    expect(q('.os-body').contains(warn)).toBe(true);
+  });
+  test('경고의 높이를 배치에 고정 줄로 넘긴다', () => {
+    const seen: number[] = [];
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { measure: () => MEASURE, layout: (i) => (seen.push(i.warnH), { side: 228, tight: false, sideBySide: true }) } });
+    screen.open();
+    expect(seen.every((h) => h === 41)).toBe(true);
+  });
+});
+
+describe('높이가 200 에 못 미치는 가로 화면 (NEW-2)', () => {
+  test('나란히 하지 않고 세로 배치로 물러나 전체가 스크롤한다(관측창 200)', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { measure: () => ({ availW: 552, availH: 138, fixedRowsH: 110, warnH: 0, guidanceH: 0, wide: true }) } }); // 진짜 observeLayout
+    mocks.obs = () => info('good');
+    screen.open();
+    expect(root().classList.contains('os-landscape')).toBe(false);
+    expect(root().classList.contains('os-tight')).toBe(true);
+    expect(root().style.getPropertyValue('--os-side')).toBe('200px');
+  });
+  test('같은 가로 화면이라도 높이가 충분하면 나란히 놓는다', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { measure: () => ({ availW: 1264, availH: 572, fixedRowsH: 106, warnH: 0, guidanceH: 0, wide: true }) } });
+    mocks.obs = () => info('good');
+    screen.open();
+    expect(root().classList.contains('os-landscape')).toBe(true);
+    expect(root().classList.contains('os-tight')).toBe(false);
+    expect(root().style.getPropertyValue('--os-side')).toBe('572px');
   });
 });

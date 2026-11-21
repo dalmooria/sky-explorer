@@ -13,7 +13,7 @@ import type { ConditionStore } from '../state/conditions';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
-import { observeLayout, type LayoutInput } from './observe-layout';
+import { isWideViewport, observeLayout, type LayoutInput } from './observe-layout';
 import type { CloseReason, Overlays } from './overlays';
 import { STATE_TEXT, suggestionText } from './target-sheet';
 
@@ -46,7 +46,6 @@ const ORIENTATION_NOTE: Partial<Record<ImageOrientation, string>> = {
 };
 const ZOOM_BUTTON: Record<Zoom, string> = { 1: '가까이 보기', 4: '더 가까이', 16: '실제 크기로' };
 
-const LANDSCAPE_MAX_HEIGHT_PX = 480;
 
 export interface ObserveScreen {
   open(): void;
@@ -229,10 +228,11 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   numbersEl.append(realNoteEl);
   for (const el of [warnEl, stateEl, stateOkEl, suggestEl, goBtn, cityBtn, pendingEl, orientEl]) el.hidden = true;
   // 꼭 읽어야 하는 안내(해 경고, 볼 수 없는 까닭, 이동 단추)는 스크롤하지 않는 칸에 둔다.
-  guidanceEl.append(warnEl, stateEl, suggestEl, goBtn, cityBtn);
+  // 해 경고는 안내 칸 밖에 둔다: 어떤 배치에서도 스크롤 안으로 들어가지 않는다.
+  guidanceEl.append(stateEl, suggestEl, goBtn, cityBtn);
   scroll.append(stateOkEl, easyEl, pendingEl, orientEl, notesEl, numbersEl);
 
-  body.append(head, canvasWrap, approxEl, guidanceEl, buttons, scroll);
+  body.append(head, canvasWrap, approxEl, warnEl, guidanceEl, buttons, scroll);
   root.append(body);
   container.append(root);
 
@@ -263,20 +263,23 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       availW: W,
       availH: H,
       fixedRowsH: head.offsetHeight + approxEl.offsetHeight + buttons.offsetHeight,
+      warnH: warnEl.hidden ? 0 : warnEl.offsetHeight,
       guidanceH: guidanceEl.hidden ? 0 : guidanceEl.offsetHeight,
-      landscape: root.clientWidth > root.clientHeight && root.clientHeight <= LANDSCAPE_MAX_HEIGHT_PX,
+      wide: isWideViewport(root.clientWidth, root.clientHeight),
     };
   }
   function layout(): void {
     const m = (deps.measure ?? measureBox)();
     if (!m) return;
-    const { side, tight } = (deps.layout ?? observeLayout)({ ...m, numbersOpen: !numbersEl.hidden });
-    root.classList.toggle('os-landscape', m.landscape);
+    const { side, tight, sideBySide } = (deps.layout ?? observeLayout)({ ...m, numbersOpen: !numbersEl.hidden });
+    root.classList.toggle('os-landscape', sideBySide);
     root.classList.toggle('os-tight', tight);
-    const merge = m.landscape && tight;
+    const merge = sideBySide && tight;
     if (merge && guidanceEl.parentElement !== scroll) scroll.prepend(guidanceEl);
     else if (!merge && guidanceEl.parentElement !== body) body.insertBefore(guidanceEl, buttons);
     root.style.setProperty('--os-head-h', `${head.offsetHeight}px`);
+    root.style.setProperty('--os-sticky-h', `${head.offsetHeight + approxEl.offsetHeight}px`);
+    root.style.setProperty('--os-warn-h', `${warnEl.hidden ? 0 : warnEl.offsetHeight}px`);
     layoutSide = side;
     root.style.setProperty('--os-side', `${side}px`);
   }
@@ -512,7 +515,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   /** 수치 첫 줄이 스크롤하는 칸의 맨 위에 오게 한다(칸 안에서만 움직인다). */
   function scrollToNumbers(): void {
     const container = root.classList.contains('os-tight') && !root.classList.contains('os-landscape') ? body : scroll;
-    const stickyTop = container === body ? head.offsetHeight + approxEl.offsetHeight : 0;
+    const stickyTop = container === body ? head.offsetHeight + approxEl.offsetHeight + (warnEl.hidden ? 0 : warnEl.offsetHeight) : 0;
     const delta = rows['배율'].el.getBoundingClientRect().top - container.getBoundingClientRect().top - stickyTop;
     if (delta !== 0) container.scrollTop += delta;
   }
