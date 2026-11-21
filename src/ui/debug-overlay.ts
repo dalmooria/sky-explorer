@@ -1,3 +1,4 @@
+import type { Explorer, ExplorerState } from '../explore/explorer';
 import type { SkyScene } from '../sky/sky-scene';
 import { SYSTEM_FONT } from '../sky/labels';
 import './debug-overlay.css';
@@ -6,7 +7,17 @@ import './debug-overlay.css';
  * `?debug=1` 전용 화면 구석 표시: 프레임 수, 그리기 호출 수, 삼각형 수, 점 크기 상한,
  * 그리고 WEBGL_lose_context 로 컨텍스트를 잃게 했다가 되살리는 버튼.
  */
-export function createDebugOverlay(container: HTMLElement, canvas: HTMLCanvasElement, scene: SkyScene): () => void {
+/** 시점(walk/sky)과 캐릭터 좌표(미터, 소수 첫째 자리). */
+export function formatExplorerLine(s: ExplorerState): string {
+  return `시점 ${s.mode} · x ${s.walker.x.toFixed(1)} z ${s.walker.z.toFixed(1)}`;
+}
+
+export function createDebugOverlay(
+  container: HTMLElement,
+  canvas: HTMLCanvasElement,
+  scene: SkyScene,
+  explorer?: Explorer,
+): () => void {
   // three 가 만든 것과 같은 컨텍스트가 돌아온다. 확장은 잃기 전에 한 번만 얻어 둔다.
   const gl = canvas.getContext('webgl2');
   const ext = gl?.getExtension('WEBGL_lose_context') ?? null;
@@ -78,6 +89,7 @@ export function createDebugOverlay(container: HTMLElement, canvas: HTMLCanvasEle
       `fps ${s.fps.toFixed(1)} · 호출 ${s.drawCalls}`,
       `삼각형 ${s.triangles.toLocaleString('en-US')}`,
       `점 크기 상한 ${scene.maxPointSize()}px${lost ? ' · 컨텍스트 잃음' : ''}`,
+      ...(explorer ? [formatExplorerLine(explorer.state())] : []),
     ].join('\n');
   };
   refresh();

@@ -171,7 +171,7 @@ async function start(): Promise<void> {
   startIdleFade(document.body);
 
   if (debug) {
-    createDebugOverlay(document.body, canvas, scene);
+    createDebugOverlay(document.body, canvas, scene, exp);
     window.__sky = { scene, stats: () => scene.stats(), store, explorer: exp };
   }
 }

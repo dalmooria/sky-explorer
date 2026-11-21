@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { SkyScene } from '../sky/sky-scene';
 import { createControls } from './controls';
-import { createDebugOverlay } from './debug-overlay';
+import { createDebugOverlay, formatExplorerLine } from './debug-overlay';
+import type { Explorer } from '../explore/explorer';
 import { createConditionStore, initialConditions } from '../state/conditions';
 
 const fakeCanvas = {
@@ -53,5 +54,29 @@ describe('debug overlay vs. controls', () => {
     await vi.waitFor(() => expect(overlay.style.display).toBe('none'));
     topLeft.classList.remove('is-open');
     await vi.waitFor(() => expect(overlay.style.display).not.toBe('none'));
+  });
+});
+
+const fakeExplorer = (mode: 'walk' | 'sky', x: number, z: number) =>
+  ({ state: () => ({ walker: { x, z }, view: { azDeg: 0, altDeg: 0, fovDeg: 70 }, mode, blend: 0, nearTelescope: false }) }) as unknown as Explorer;
+
+describe('debug overlay explorer line', () => {
+  test('formatExplorerLine shows the view mode and coordinates to one decimal', () => {
+    expect(formatExplorerLine(fakeExplorer('walk', 1.234, -5.678).state())).toBe('시점 walk · x 1.2 z -5.7');
+    expect(formatExplorerLine(fakeExplorer('sky', 0, 0).state())).toBe('시점 sky · x 0.0 z 0.0');
+  });
+
+  test('the overlay text contains the mode and coordinates when an explorer is given', () => {
+    cleanup.push(createDebugOverlay(document.body, fakeCanvas, fakeScene, fakeExplorer('walk', 3.04, -2)));
+    expect(document.querySelector('.debug-overlay pre')!.textContent).toContain('시점 walk · x 3.0 z -2.0');
+  });
+
+  test('without an explorer the overlay still renders and has no mode line', () => {
+    cleanup.push(createDebugOverlay(document.body, fakeCanvas, fakeScene));
+    expect(document.querySelector('.debug-overlay pre')!.textContent).not.toContain('시점');
+  });
+
+  test('window.__sky is absent unless ?debug=1 (main.ts only assigns it under the debug flag)', () => {
+    expect((window as { __sky?: unknown }).__sky).toBeUndefined();
   });
 });
