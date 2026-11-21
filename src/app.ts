@@ -153,6 +153,7 @@ const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], strin
   full: '도감이 가득 찼어. 내보낸 뒤 오래된 기록을 지워 줘.',
   storage: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.',
   newer: '더 새로운 앱의 도감이라 여기서는 기록할 수 없어.',
+  duplicate: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.', // 같은 id 가 이미 있다: 아이에게는 저장 실패와 같은 문장
 };
 const JUST_RECORDED_TEXT = '방금 기록했어.';
 

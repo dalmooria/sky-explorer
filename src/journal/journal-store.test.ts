@@ -69,7 +69,7 @@ describe('journal store', () => {
     expect(none.add(obs('a'))).toEqual({ ok: false, reason: 'storage' });
     const s = createJournalStore({ storage: memory() });
     expect(s.all()).toEqual([]);
-    expect(s.status()).toEqual({ writable: true, recoveredBroken: false, unreadable: 0, newerFormat: false });
+    expect(s.status()).toEqual({ writable: true, deletable: true, recoveredBroken: false, unreadable: 0, newerFormat: false });
   });
 
   test('write then read in a new store keeps order and the envelope format', () => {
@@ -112,14 +112,14 @@ describe('journal store', () => {
     expect(createJournalStore({ storage: f }).all()).toEqual([obs('a')]);
   });
 
-  test('unreadable object elements are kept aside, non-objects and repeated ids are dropped, nothing is called broken', () => {
+  test('unreadable object elements, non-objects and different records with a repeated id are kept aside, nothing is called broken', () => {
     const bad = { ...obs('x'), targetId: 'sun' };
     const dup = { ...obs('a'), savedAt: '2026-11-22T12:00:00.000Z' };
     const raw = envelope([obs('a'), bad, 5, null, 'str', [1], found('b'), dup, cmp('c')]);
     const f = memory({ [JOURNAL_KEY]: raw });
     const s = createJournalStore({ storage: f });
     expect(s.all()).toEqual([obs('a'), found('b'), cmp('c')]);
-    expect(s.status()).toMatchObject({ unreadable: 1, recoveredBroken: false, newerFormat: false });
+    expect(s.status()).toMatchObject({ unreadable: 6, recoveredBroken: false, newerFormat: false });
     expect(f.m.has(JOURNAL_BROKEN_KEY)).toBe(false);
   });
 
@@ -468,5 +468,172 @@ describe('journal store: verified writes', () => {
     expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'newer' });
     expect(f.m.get(JOURNAL_KEY)).toBe(raw);
     expect(f.m.has(JOURNAL_BROKEN_KEY)).toBe(false);
+  });
+});
+
+describe('journal store: a mangled write never costs the journal', () => {
+  /** JOURNAL_KEY 에 쓰는 값을 good 번까지는 그대로, 그 뒤로는 앞 100자만 남긴다(던지지 않는다). */
+  const truncating = (good: number) => {
+    const f = memory();
+    const set = f.setItem;
+    let writes = 0;
+    const ctl = { healthy: false };
+    f.setItem = (k, v) => {
+      if (k !== JOURNAL_KEY || ctl.healthy) return set(k, v);
+      writes++;
+      set(k, writes <= good ? v : v.slice(0, 100));
+    };
+    return { f, ctl };
+  };
+  const ids = (s: { all(): readonly JournalRecord[] }) => s.all().map((r) => r.id);
+  const storedIds = (f: Fake) => (JSON.parse(f.m.get(JOURNAL_KEY)!).records as JournalRecord[]).map((r) => r.id);
+
+  test('after a mangled add the five records stay in memory (also after reload) and the next good write holds all of them', () => {
+    const { f, ctl } = truncating(5);
+    const s = createJournalStore({ storage: f });
+    for (const id of ['a', 'b', 'c', 'd', 'e']) expect(s.add(obs(id))).toEqual({ ok: true });
+    expect(s.add(obs('f'))).toEqual({ ok: false, reason: 'storage' });
+    expect(ids(s)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(s.status().writable).toBe(false);
+    s.reload(); // 다른 탭의 storage 사건도 reload 를 부른다
+    expect(ids(s)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(s.add(obs('g'))).toEqual({ ok: false, reason: 'storage' });
+    expect(ids(s)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    ctl.healthy = true;
+    expect(s.add(obs('f'))).toEqual({ ok: true });
+    expect(storedIds(f)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(createJournalStore({ storage: f }).all().map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(s.status().writable).toBe(true);
+  });
+
+  test('a single mangled write is undone: the previous value is put back and a new store reads all five', () => {
+    const f = memory();
+    const set = f.setItem;
+    let mangleNext = false;
+    f.setItem = (k, v) => {
+      if (k === JOURNAL_KEY && mangleNext) {
+        mangleNext = false;
+        return set(k, v.slice(0, 100));
+      }
+      set(k, v);
+    };
+    const s = createJournalStore({ storage: f });
+    for (const id of ['a', 'b', 'c', 'd', 'e']) s.add(obs(id));
+    mangleNext = true;
+    expect(s.add(obs('f'))).toEqual({ ok: false, reason: 'storage' });
+    expect(ids(s)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(storedIds(f)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(createJournalStore({ storage: f }).all().map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  test('a mangled remove keeps the list too', () => {
+    const { f, ctl } = truncating(3);
+    const s = createJournalStore({ storage: f });
+    for (const id of ['a', 'b', 'c']) s.add(obs(id));
+    expect(s.remove('a')).toEqual({ ok: false, reason: 'storage' });
+    expect(ids(s)).toEqual(['a', 'b', 'c']);
+    ctl.healthy = true;
+    expect(s.remove('a')).toEqual({ ok: true });
+    expect(storedIds(f)).toEqual(['b', 'c']);
+  });
+});
+
+describe('journal store: duplicate ids', () => {
+  test('add of an id that is already there is a distinct result and stores nothing', () => {
+    const f = memory();
+    const s = createJournalStore({ storage: f });
+    expect(s.add(obs('a'))).toEqual({ ok: true });
+    const before = f.m.get(JOURNAL_KEY);
+    expect(s.add(found('a'))).toEqual({ ok: false, reason: 'duplicate' });
+    expect(f.m.get(JOURNAL_KEY)).toBe(before);
+    expect(s.all()).toEqual([obs('a')]);
+  });
+
+  test('two different stored records with one id: the later is kept verbatim, counted as unreadable, and comes back when the first is removed', () => {
+    const later = { ...obs('a'), savedAt: '2026-11-22T12:00:00.000Z' };
+    const f = memory({ [JOURNAL_KEY]: envelope([obs('a'), later, obs('a'), found('b')]) });
+    const s = createJournalStore({ storage: f });
+    expect(s.all()).toEqual([obs('a'), found('b')]); // 같은 것은 하나로
+    expect(s.status().unreadable).toBe(1);
+    expect(s.add(obs('c'))).toEqual({ ok: true });
+    const stored = () => JSON.parse(f.m.get(JOURNAL_KEY)!).records as unknown[];
+    expect(stored()).toEqual([obs('a'), found('b'), obs('c'), later]);
+    expect(s.remove('a')).toEqual({ ok: true });
+    expect(stored()).toEqual([found('b'), obs('c'), later]);
+    // 이 저장소와 새로 만든 저장소가 같게 본다: 남은 'a' 가 이제 읽힌다
+    expect(s.all()).toEqual([found('b'), obs('c'), valid(later)]);
+    expect(s.status().unreadable).toBe(0);
+    expect(createJournalStore({ storage: f }).all()).toEqual(s.all());
+  });
+
+  test('non-record items (numbers, strings, null, arrays) are kept verbatim and counted', () => {
+    const f = memory({ [JOURNAL_KEY]: envelope([obs('a'), 5, 'str', null, [1]]) });
+    const s = createJournalStore({ storage: f });
+    expect(s.status().unreadable).toBe(4);
+    s.add(obs('b'));
+    expect(JSON.parse(f.m.get(JOURNAL_KEY)!).records).toEqual([obs('a'), obs('b'), 5, 'str', null, [1]]);
+  });
+
+  test('preserved duplicates count toward the limit', () => {
+    const later = { ...obs('r0'), savedAt: '2026-11-22T12:00:00.000Z' };
+    const f = memory({ [JOURNAL_KEY]: envelope([...Array.from({ length: JOURNAL_LIMIT - 1 }, (_, i) => obs(`r${i}`)), later]) });
+    const s = createJournalStore({ storage: f });
+    expect(s.add(obs('over'))).toEqual({ ok: false, reason: 'full' });
+  });
+
+  test('addMany keeps its already-there accounting', () => {
+    const s = createJournalStore({ storage: memory() });
+    s.add(obs('a'));
+    expect(s.addMany([obs('a'), obs('b')])).toEqual({ added: 1, skippedDuplicate: 1, skippedFull: 0, result: { ok: true } });
+  });
+});
+
+describe('journal store: a full storage still lets the child delete', () => {
+  /** 모든 값의 길이를 합쳐 cap 을 넘으면 브라우저처럼 QuotaExceededError 를 던진다. */
+  const capped = (cap: number) => {
+    const f = memory();
+    const ctl = { cap };
+    const used = () => [...f.m.entries()].reduce((n, [k, v]) => n + k.length + v.length, 0);
+    f.setItem = (k, v) => {
+      const old = f.m.has(k) ? k.length + f.m.get(k)!.length : 0;
+      if (used() - old + k.length + v.length > ctl.cap) throw new DOMException('full', 'QuotaExceededError');
+      f.m.set(k, v);
+    };
+    return { f, ctl, used };
+  };
+
+  test('add fails, remove succeeds, then add succeeds', () => {
+    const { f, ctl, used } = capped(1_000_000);
+    const s = createJournalStore({ storage: f });
+    for (const id of ['a', 'b', 'c', 'd', 'e']) s.add(obs(id));
+    ctl.cap = used();
+    expect(s.add(obs('f'))).toEqual({ ok: false, reason: 'storage' });
+    expect(s.status()).toMatchObject({ writable: false, deletable: true });
+    expect(s.all()).toHaveLength(5);
+    expect(s.remove('a')).toEqual({ ok: true });
+    expect(s.status()).toMatchObject({ writable: true, deletable: true });
+    expect(s.add(obs('f'))).toEqual({ ok: true });
+    expect(s.all().map((r) => r.id)).toEqual(['b', 'c', 'd', 'e', 'f']);
+  });
+
+  test('a store opened on a full storage can still delete (the probe write fails, a same-size write does not)', () => {
+    const { f, ctl, used } = capped(1_000_000);
+    const s = createJournalStore({ storage: f });
+    for (const id of ['a', 'b']) s.add(obs(id));
+    ctl.cap = used();
+    const t = createJournalStore({ storage: f });
+    expect(t.status()).toMatchObject({ writable: false, deletable: true });
+    expect(t.remove('a')).toEqual({ ok: true });
+  });
+
+  test('when nothing can be written, deleting is not offered', () => {
+    const f = memory();
+    const s = createJournalStore({ storage: f });
+    s.add(obs('a'));
+    f.failSet = 'all';
+    expect(s.add(obs('b'))).toEqual({ ok: false, reason: 'storage' });
+    expect(s.status()).toMatchObject({ writable: false, deletable: false });
+    expect(createJournalStore({ storage: f }).status()).toMatchObject({ writable: false, deletable: false });
+    expect(createJournalStore({ storage: null }).status().deletable).toBe(false);
   });
 });

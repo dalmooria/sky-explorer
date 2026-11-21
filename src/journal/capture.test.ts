@@ -8,6 +8,12 @@ import { DATA_VERSION, parseRecord } from './record';
 import { MY_LOCATION_ID } from '../location/my-location';
 import { samePlace } from '../location/same-place';
 import { placeOf } from './replay';
+import { createJournalStore } from './journal-store';
+
+const memoryStorage = () => {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+};
 
 const SEOUL = PLACES.find((p) => p.id === 'seoul')!;
 const INSTANT = new Date('1899-12-31T15:32:08.000Z');
@@ -84,6 +90,25 @@ describe('createRecordFactory', () => {
     const second = createRecordFactory({ now: () => new Date(0), random: () => seq[n++], taken: (id) => taken.has(id), current: cur }).found('Ori').id;
     expect(second).not.toBe(first);
     expect(n).toBe(12);
+  });
+  test('taken: 다시 뽑아도 계속 있는 id 이면 끝내 쓰이지 않은 id 를 준다(형식에 맞는)', () => {
+    const cur = () => ({ conditions: cond({ targetId: null }), view: VIEW, mode: 'sky' as const, options: OPTS });
+    const base = createRecordFactory({ now: () => new Date(0), random: () => 0.1, current: cur }).found('Ori').id;
+    const taken = new Set([base, `${base}-2`, `${base}-3`]);
+    let asked = 0;
+    const f = createRecordFactory({ now: () => new Date(0), random: () => 0.1, taken: (id) => (asked++, taken.has(id)), current: cur });
+    const r = f.found('Ori');
+    expect(taken.has(r.id)).toBe(false);
+    expect(parseRecord(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    expect(asked).toBeLessThan(100);
+  });
+  test('기록 공장과 도감: 시계와 무작위가 같아도 두 기록이 모두 남는다', () => {
+    const journal = createJournalStore({ storage: memoryStorage() });
+    const cur = () => ({ conditions: cond({ targetId: null }), view: VIEW, mode: 'sky' as const, options: OPTS });
+    const f = createRecordFactory({ now: () => new Date(0), random: () => 0.1, taken: (id) => journal.all().some((x) => x.id === id), current: cur });
+    expect(journal.add(f.found('Ori'))).toEqual({ ok: true });
+    expect(journal.add(f.found('UMi'))).toEqual({ ok: true });
+    expect(journal.all().map((x) => x.kind === 'found' && x.iau)).toEqual(['Ori', 'UMi']);
   });
   const NOW = new Date('2026-11-21T10:00:00.000Z');
   const current = () => ({ conditions: cond({ targetId: null }), view: VIEW, mode: 'sky' as const, options: OPTS });

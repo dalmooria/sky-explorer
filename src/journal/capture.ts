@@ -46,6 +46,10 @@ export function captureState(input: { conditions: Conditions; view: View; mode: 
   };
 }
 
+const REDRAWS = 20;
+/** 붙이는 수의 끝(여기까지 모두 있으면 마지막 것을 쓰고, 도감이 'duplicate' 로 알린다). */
+const SUFFIX_MAX = 10_000;
+
 export interface RecordFactory {
   observation(s: ObserveSnapshot): ObservationRecord;
   found(iau: string): FoundRecord;
@@ -56,15 +60,21 @@ export interface RecordFactory {
 export function createRecordFactory(deps: {
   now(): Date;
   random(): number;
-  /** 이미 있는 id 인가(있으면 새 id 를 한 번 다시 뽑는다: 같은 id 의 저장은 조용히 버려지므로). */
+  /** 이미 있는 id 인가(있으면 새 id 를 다시 뽑는다: 같은 id 의 기록은 도감이 받지 않는다, 'duplicate'). */
   taken?(id: string): boolean;
   current(): { conditions: Conditions; view: View; mode: ViewMode; options: SkyOptions };
 }): RecordFactory {
-  /** 한 기록의 id 와 savedAt 은 같은 한 번의 now() 에서 나온다. */
+  /** 한 기록의 id 와 savedAt 은 같은 한 번의 now() 에서 나온다.
+   *  있는 id 이면 REDRAWS 번까지 다시 뽑고, 그래도 있으면 '-2', '-3' … 을 붙인다(parseRecord 의 id 형식 [0-9A-Za-z_-]{1,64} 안). */
   const stamp = (): { id: string; savedAt: string } => {
     const now = deps.now();
+    const taken = deps.taken ?? (() => false);
     let id = newRecordId(now, deps.random);
-    if (deps.taken?.(id)) id = newRecordId(now, deps.random);
+    for (let i = 0; i < REDRAWS && taken(id); i++) id = newRecordId(now, deps.random);
+    if (taken(id)) {
+      const base = id;
+      for (let n = 2; n < SUFFIX_MAX && taken(id); n++) id = `${base}-${n}`;
+    }
     return { id, savedAt: now.toISOString() };
   };
   return {
