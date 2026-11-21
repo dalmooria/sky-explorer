@@ -136,7 +136,6 @@ interface Session {
   /** 처음의 장소(정지 화면과 되돌리기에 쓴다) */
   aPlace: Place;
   replay: boolean;
-  lookLocked: boolean;
   offs: Array<() => void>;
   els: Bar;
 }
@@ -289,8 +288,8 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
   function aimLive(s: Session): void {
     if (s.subject.type === 'sky') return;
     const c = store.get();
-    const fov = explorer.state().view.fovDeg;
-    explorer.setView(aimAtSubject(s.subject, c.place, c.instant, sky, fov).view, 'sky');
+    // 시야각은 처음의 것: 정지 화면과 같은 넓이로(다시 보기의 기록은 지금과 다른 시야각일 수 있다)
+    explorer.setView(aimAtSubject(s.subject, c.place, c.instant, sky, s.a.view.fovDeg).view, 'sky');
   }
 
   // ---- 막대
@@ -451,7 +450,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     const a = replay ? structuredClone(frozen) : liveState();
     const s: Session = {
       aim, subject: structuredClone(subject), a, aPlace: replay ? restorePlace(a.place) : store.get().place,
-      replay, lookLocked: sameSubject, offs: [], els: null as unknown as Bar,
+      replay, offs: [], els: null as unknown as Bar,
     };
     // 다시 보기는 a 를 받으므로 가운데 맞추기를 a 를 만든 뒤에 해도 같다. 새 비교는 맞춘 시선이 처음의 시선이어야 한다.
     if (sameSubject) {
@@ -510,7 +509,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     cancelSchedule();
     controls.setPlaybackLocked(false);
     scene.setSteadyView(false);
-    if (s.lookLocked) explorer.lockLook(false);
+    explorer.lockLook(false); // 시선 잠금을 쓰는 것은 이 비교뿐이다(앱 안의 다른 호출이 없다)
     explorer.setModeLocked(false);
     deps.setViewButtonEnabled(true);
     deps.setActive(false);

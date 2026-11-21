@@ -300,7 +300,7 @@ describe('sky compare: start', () => {
     s.log.length = 0;
     s.sc.start('sameSubject', ORION);
     expect(s.log).toEqual([
-      'setPlaybackLocked:false', 'setSteadyView:false', 'setModeLocked:false', 'setViewButtonEnabled:true', 'setActive:false',
+      'setPlaybackLocked:false', 'setSteadyView:false', 'lockLook:false', 'setModeLocked:false', 'setViewButtonEnabled:true', 'setActive:false',
       'setPlaybackLocked:true', 'setSteadyView:true', 'setModeLocked:true', 'setViewButtonEnabled:false',
       'lockLook:true', 'setView:sky', 'captureStill', 'setActive:true',
     ]);
@@ -712,11 +712,13 @@ describe('sky compare: stop and destroy', () => {
     expect(s.log).toContain('setActive:false');
   });
 
-  test('same direction does not release a look lock it never took', () => {
+  test('same direction never locks the look and releases it once on stop', () => {
     const s = make();
     s.sc.start('sameDirection', SKY);
-    s.sc.stop();
     expect(s.log.filter((l) => l.startsWith('lockLook'))).toEqual([]);
+    s.sc.stop();
+    s.sc.stop();
+    expect(s.log.filter((l) => l.startsWith('lockLook'))).toEqual(['lockLook:false']);
   });
 
   test('pending frames are cancelled on stop', () => {
@@ -864,6 +866,23 @@ describe('sky compare: replay', () => {
     s.store.setInstant(new Date(T0.getTime() + 3600_000));
     expect(s.statusLine()).toBe('기록한 비교를 다시 보고 있어.');
     expect(s.buttons().map((b) => b.textContent)).toEqual(['그만두기']);
+  });
+});
+
+describe('sky compare: replay field of view', () => {
+  test('a frozen start with another fov: live aim, still and snapshot all use the recorded fov', () => {
+    const s = make();
+    const base = liveState(s);
+    const frozen: SavedState = { ...base, view: { ...base.view, fovDeg: 40 } };
+    s.sc.start('sameSubject', ORION, frozen);
+    expect(s.explorer.state().view.fovDeg).toBe(40);
+    expect(s.captures[0].view.fovDeg).toBe(40);
+    const snap = s.sc.snapshot()!;
+    expect(snap.b.view.fovDeg).toBe(40);
+    expect(snap.b.view.azDeg).toBeCloseTo(s.explorer.state().view.azDeg, 9);
+    expect(snap.b.view.altDeg).toBeCloseTo(s.explorer.state().view.altDeg, 9);
+    s.store.setPlace(SYDNEY);
+    expect(s.explorer.state().view.fovDeg).toBe(40);
   });
 });
 
