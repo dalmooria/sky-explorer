@@ -1,0 +1,99 @@
+/*
+ * 도감 화면. 3D 화면과 위 오른쪽 판을 덮고(z-index 8), 위 왼쪽 판과 아래 판(z-index 10)은 그 위에 남아 쓰인다:
+ * 안쪽 여백으로 그 자리를 비우고 안전 영역을 뺀다.
+ * 머리줄("도감", "닫기"), 부분을 고르는 버튼 셋, 저장 안내는 스크롤 영역 밖이다. 내용(.js-scroll)만 스크롤한다.
+ */
+.journal-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  padding:
+    calc(16px + env(safe-area-inset-top) + var(--top-panel-height, 0px))
+    calc(8px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px))
+    calc(8px + env(safe-area-inset-left));
+  color: #f2f5fb;
+  background: #0b1020;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.journal-screen[hidden] { display: none; }
+@media (max-height: 700px) {
+  .journal-screen {
+    padding-top: calc(8px + env(safe-area-inset-top) + var(--top-panel-height, 0px));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
+  }
+}
+
+.js-box {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.js-box > * { flex: 0 0 auto; }
+.js-box > .js-scroll { flex: 1 1 0; min-height: 0; }
+
+.js-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.js-title { margin: 0; font-size: 18px; }
+.js-title:focus { outline: none; }
+.js-tabs { display: flex; gap: 4px; }
+.js-tab { flex: 1 1 0; min-width: 0; padding-left: 4px; padding-right: 4px; }
+.js-tab[aria-selected="true"] { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; }
+.js-notice { margin: 0; font-size: 13px; opacity: 0.85; }
+
+.js-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.js-scroll > * { flex: 0 0 auto; min-width: 0; }
+.js-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
+.js-cell { min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left; overflow-wrap: anywhere; }
+.js-cell-name { font-weight: 600; }
+.js-cell-count { font-size: 13px; }
+.js-cell[aria-expanded="true"] { border-color: #ffd479; box-shadow: inset 0 0 0 1px #ffd479; }
+.js-empty { box-sizing: border-box; padding: 8px 12px; border: 1px dashed rgba(255, 255, 255, 0.2); border-radius: var(--ui-radius, 2px); opacity: 0.5; }
+.js-empty-note { margin: 0; }
+
+.js-records, .js-unknown { margin-top: 8px; }
+.js-records-title, .js-block-title { margin: 0 0 4px; font-size: 16px; }
+.js-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.js-row { padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.12); min-width: 0; }
+.js-row-body { overflow-wrap: anywhere; }
+.js-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); font-size: 12px; }
+.js-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.js-confirm { font-weight: 600; color: #ffb4a8; }
+.js-more { margin-top: 6px; }
+
+.js-stamp-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px; }
+.js-stamp { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: var(--ui-radius, 2px); }
+.js-stamp-earned { border-color: #ffd479; }
+.js-stamp-state { font-weight: 700; }
+.js-stamp-earned .js-stamp-state { color: #ffd479; }
+
+.js-file-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.js-warn { margin: 6px 0 0; color: #ffd479; font-weight: 600; }
+/* 보이지 않는 파일 입력: display:none 으로 감추면 일부 브라우저가 열지 못한다. */
+.js-file { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; opacity: 0; }
+
+/* 가로로 낮은 화면: 머리줄과 부분 단추를 한 줄에 놓아 내용 칸을 넓힌다. */
+@media (max-height: 420px) {
+  .js-box { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); column-gap: 8px; align-items: center; }
+  .js-head { grid-column: 1; grid-row: 1; gap: 12px; }
+  .js-tabs { grid-column: 2; grid-row: 1; }
+  .js-notice { grid-column: 1 / -1; grid-row: 2; font-size: 12px; }
+  .js-box > .js-scroll { grid-column: 1 / -1; grid-row: 3; align-self: stretch; }
+  .js-title { font-size: 16px; }
+}

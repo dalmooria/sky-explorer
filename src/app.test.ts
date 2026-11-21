@@ -1189,7 +1189,7 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
 
   test('a second click on an item that already closed the menu does not call the callback twice', () => {
     openMenu();
-    const b = inMenu('도감');
+    const b = inMenu('하늘 비교');
     click(b);
     click(b);
     expect(q('.toast').textContent).toBe('아직 준비 중이야.');
@@ -1245,12 +1245,36 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
   });
 
-  test.each(['도감', '하늘 비교', '미션'])('"%s" closes the menu and shows the toast "아직 준비 중이야."', (text) => {
+  test.each(['하늘 비교', '미션'])('"%s" closes the menu and shows the toast "아직 준비 중이야."', (text) => {
     openMenu();
     click(inMenu(text));
     expect(app.menu.isOpen()).toBe(false);
     expect(q('.toast').hidden).toBe(false);
     expect(q('.toast').textContent).toBe('아직 준비 중이야.');
+  });
+
+  test('"도감" closes the menu and opens the journal screen; Escape closes it and focus returns to 메뉴', async () => {
+    openMenu();
+    click(inMenu('도감'));
+    expect(app.menu.isOpen()).toBe(false);
+    expect(app.journalScreen.isOpen()).toBe(true);
+    expect(app.overlays.isOpen('journal-screen')).toBe(true);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(false);
+    expect(q('.journal-screen').hidden).toBe(false);
+    expect(q('.journal-screen h2').textContent).toBe('도감');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(app.journalScreen.isOpen()).toBe(false);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(true);
+    await Promise.resolve(); // 조율자가 inert 를 뗀 뒤에 옮긴다
+    expect(q('.ctl-top-right').hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(menuBtn());
+  });
+
+  test('the app creates one journal store and the journal screen shows what it holds', () => {
+    expect(app.journal.all()).toEqual([]);
+    openMenu();
+    click(inMenu('도감'));
+    expect(q('.journal-screen .js-notice').textContent).toContain('저장');
   });
 
   test('opening the menu closes the target sheet, and a sky tap on a target closes the menu', () => {

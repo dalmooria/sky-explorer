@@ -7,6 +7,7 @@ import type { SkyData, Star } from './data/load';
 import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
+import { createJournalStore, type JournalStore } from './journal/journal-store';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
 import { allConstellationSkies, constellationOfHip } from './sky/constellation-geometry';
@@ -27,6 +28,7 @@ import { createInfoSheet } from './ui/info-sheet';
 import { createMenuSheet, type MenuSheet } from './ui/menu-sheet';
 import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
+import { createJournalScreen, type JournalScreen } from './ui/journal-screen';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
 import { createObserveScreen, type ObserveScreen, type ObserveScreenDeps } from './ui/observe-screen';
@@ -76,6 +78,8 @@ export interface AppDeps {
   maxPixelRatio?: number;
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
+  /** 도감(발견 일지)의 저장. 생략하면 localStorage 로 앱이 한 번 만든다(storage 가 null 이면 저장소 없이). */
+  journal?: JournalStore;
   /** 지도 캔버스를 시험에서 바꿔 끼우는 곳(jsdom 에는 2D 그리기가 없다). */
   map?: Pick<MapScreenDeps, 'createContext' | 'mapArea' | 'pixelRatio'>;
   /** 관측 화면의 캔버스를 시험에서 바꿔 끼우는 곳(jsdom 에는 배치도 2D 그리기도 없다). */
@@ -96,6 +100,10 @@ export interface App {
   activityBar: ActivityBar;
   /** 짧은 알림. */
   toast: Toast;
+  /** 도감의 저장(앱이 한 번 만든다). 기록하기, 다시 보기, 비교가 같은 것을 쓴다. */
+  journal: JournalStore;
+  /** 도감 화면(메뉴의 "도감"). */
+  journalScreen: JournalScreen;
   destroy(): void;
 }
 
@@ -400,7 +408,21 @@ export function createApp(deps: AppDeps): App {
   disposers.push(() => toast.destroy());
   const activityBar = createActivityBar({ host: controls.dockUpper, overlays: ov });
   disposers.push(() => activityBar.destroy());
-  const openJournal = () => toast.show(NOT_READY_TEXT);
+  const journal = deps.journal ?? createJournalStore({ storage: deps.storage === null ? null : undefined });
+  // 도감 화면(작업 13): 보고, 지우고, 내보내고, 가져온다. 다시 보기와 나란히 보기는 뒤 작업이 onReplay, onCompareRecords 로 채운다.
+  const journalScreen = createJournalScreen({
+    container,
+    journal,
+    overlays: ov,
+    constellations: deps.sky?.constellations ?? [],
+    toast,
+    now: deps.now,
+    win,
+    // Escape 로 닫힐 때는 조율자가 위 오른쪽 판의 inert 를 떼기 전에 불린다(inert 인 단추는 초점을 받지 못한다): 한 박자 뒤에 옮긴다.
+    returnFocus: () => queueMicrotask(() => hud.menuButton.focus()),
+  });
+  disposers.push(() => journalScreen.destroy());
+  const openJournal = () => journalScreen.open();
   // 정보 시트의 두 단추도 뒤 작업이 채울 때까지 알림만 띄운다: 바꿀 곳은 아래 두 함수.
   const recordFound = (_iau: string) => toast.show(NOT_READY_TEXT);
   const compareConstellation = (_subject: { type: 'constellation'; iau: string }) => toast.show(NOT_READY_TEXT);
@@ -493,6 +515,8 @@ export function createApp(deps: AppDeps): App {
     menu: menuSheet,
     activityBar,
     toast,
+    journal,
+    journalScreen,
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
     },
