@@ -46,8 +46,9 @@ export const MISSION_COPY: Record<MissionId, MissionCopy> = {
 export const SHORTFALL_TEXT = {
   wrongKind: '이 미션은 다른 것을 바꿔야 해.',
   wrongSubject: '이 미션의 대상으로 비교해 봐.',
-  latitude: '위도가 30도 넘게 다른 두 곳을 비교해 봐.',
   hemisphere: '적도 건너편의 도시와 비교해 봐.',
+  latitude: '위도가 30도 넘게 다른 두 곳을 비교해 봐.',
+  latitudeFar: '위도가 50도 넘게 다른 두 곳을 비교해 봐.',
   spanDays: '다섯 달에서 일곱 달 사이의 차이로 맞춰 봐.',
   clock: '두 날의 시각을 같게 맞춰 봐.',
   spanHours: '네 시간에서 열 시간 사이의 차이로 맞춰 봐.',

@@ -14,7 +14,7 @@ export interface Mission {
   id: MissionId; kind: Varies; aim: Aim | null; subject: Exclude<Subject, { type: 'sky' }>; dimension: Dimension;
   title: string; question: string; choices: { text: string; findings: Finding[] }[]; explain: string;
 }
-export type Shortfall = 'wrongKind' | 'wrongSubject' | 'latitude' | 'hemisphere' | 'spanDays' | 'clock' | 'spanHours' | 'magnification' | 'needBinocular' | null;
+export type Shortfall = 'wrongKind' | 'wrongSubject' | 'hemisphere' | 'latitude' | 'latitudeFar' | 'spanDays' | 'clock' | 'spanHours' | 'magnification' | 'needBinocular' | null;
 export interface Known { constellations: ReadonlySet<string> }
 
 interface Spec { id: MissionId; kind: Varies; aim: Aim | null; subject: Mission['subject']; dimension: Dimension; findings: Finding[][] }
@@ -61,8 +61,9 @@ export function judge(m: Mission, r: JournalRecord, known: Known): { done: boole
   const fail = ((): Exclude<Shortfall, null> | null => {
     switch (m.id) {
       case 'placeOrion':
+        // 위도 0° 는 북반구도 남반구도 아니라서 적도 건너편이 아니다(0° 와 -50° 도 hemisphere).
         if (a.place.latDeg * b.place.latDeg >= 0) return 'hemisphere';
-        return Math.abs(a.place.latDeg - b.place.latDeg) >= 50 ? null : 'latitude';
+        return Math.abs(a.place.latDeg - b.place.latDeg) >= 50 ? null : 'latitudeFar';
       case 'placeLittleBear':
         return Math.abs(a.place.latDeg - b.place.latDeg) >= 30 ? null : 'latitude';
       case 'halfYearOrion': {

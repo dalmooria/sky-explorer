@@ -6,6 +6,7 @@ import { makeComparison } from '../compare/compare';
 import { describeDifference, type Dimension, type Finding } from '../compare/difference';
 import { loadSkyData, type SkyData } from '../data/load';
 import { placeById } from '../data/places';
+import { instantToLocal } from '../time/zoned';
 import { DATA_VERSION, type ComparisonRecord, type JournalRecord, type SavedPlace, type SavedState, type Subject } from '../journal/record';
 import { binocularById, type Equipment } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
@@ -115,6 +116,7 @@ describe('여섯 미션의 문구', () => {
     expect(shortfallText('wrongKind')).toBe('이 미션은 다른 것을 바꿔야 해.');
     expect(shortfallText('wrongSubject')).toBe('이 미션의 대상으로 비교해 봐.');
     expect(shortfallText('latitude')).toBe('위도가 30도 넘게 다른 두 곳을 비교해 봐.');
+    expect(shortfallText('latitudeFar')).toBe('위도가 50도 넘게 다른 두 곳을 비교해 봐.');
     expect(shortfallText('hemisphere')).toBe('적도 건너편의 도시와 비교해 봐.');
     expect(shortfallText('spanDays')).toBe('다섯 달에서 일곱 달 사이의 차이로 맞춰 봐.');
     expect(shortfallText('clock')).toBe('두 날의 시각을 같게 맞춰 봐.');
@@ -159,22 +161,18 @@ describe('judge: 끝에서 끝까지(실제 자료)', () => {
     return f;
   }
   test('placeOrion: 서울과 시드니', () => {
-    const f = check(mission('placeOrion'), placePair(ORI, saved('seoul'), saved('sydney')));
-    console.log('placeOrion', f);
+    check(mission('placeOrion'), placePair(ORI, saved('seoul'), saved('sydney')));
   });
   test('placeLittleBear: 서울과 싱가포르 (더 북쪽인 서울이 a)', () => {
     const r = placePair(UMI, saved('singapore'), saved('seoul'));
     expect(orderForMission(mission('placeLittleBear'), r).a.place.id).toBe('seoul');
-    const f = check(mission('placeLittleBear'), r);
-    console.log('placeLittleBear', f);
+    check(mission('placeLittleBear'), r);
   });
   test('halfYearOrion: 서울 1월 15일과 7월 15일 같은 시각', () => {
-    const f = check(mission('halfYearOrion'), instantPair(ORI, JAN, '2026-07-15T12:00:00.000Z'));
-    console.log('halfYearOrion', f);
+    check(mission('halfYearOrion'), instantPair(ORI, JAN, '2026-07-15T12:00:00.000Z'));
   });
   test('nightGreatBear: 6시간 뒤', () => {
-    const f = check(mission('nightGreatBear'), instantPair(UMA, JAN, plus(JAN, 6 * H)));
-    console.log('nightGreatBear', f);
+    check(mission('nightGreatBear'), instantPair(UMA, JAN, plus(JAN, 6 * H)));
   });
   test('saturnTwoScopes: 70mm·20mm 와 70mm·10mm (배율이 낮은 쪽이 a)', () => {
     const iso = '2026-01-15T10:00:00.000Z';
@@ -183,14 +181,12 @@ describe('judge: 끝에서 끝까지(실제 자료)', () => {
     expect(o.a.equipment).toEqual(S70_20);
     const f = check(mission('saturnTwoScopes'), r);
     expect(f).toBe('biggerInB');
-    console.log('saturnTwoScopes', f);
   });
   test('pleiadesTwoViews: 쌍안경과 203mm·X-Cel (쌍안경이 a)', () => {
     const iso = '2026-01-15T10:00:00.000Z';
     const r = equipPair('pleiades', S203_X, BINO, iso);
     expect(orderForMission(mission('pleiadesTwoViews'), r).a.equipment).toEqual(BINO);
     const f = check(mission('pleiadesTwoViews'), r);
-    console.log('pleiadesTwoViews', f);
     expect(f).not.toBe('fitsNeither');
   });
 });
@@ -198,11 +194,17 @@ describe('judge: 끝에서 끝까지(실제 자료)', () => {
 describe('judge: 경계', () => {
   const orion = mission('placeOrion');
   test('placeOrion 위도 차이 49.9° 와 50°, 부호가 같으면 hemisphere', () => {
-    expect(verdict('placeOrion', placePair(ORI, atLat(24.9), atLat(-25))).shortfall).toBe('latitude');
+    expect(verdict('placeOrion', placePair(ORI, atLat(24.9), atLat(-25))).shortfall).toBe('latitudeFar');
     expect(verdict('placeOrion', placePair(ORI, atLat(25), atLat(-25))).done).toBe(true);
+    expect(verdict('placeOrion', placePair(ORI, atLat(25.1), atLat(-25))).done).toBe(true);
     expect(verdict('placeOrion', placePair(ORI, atLat(60), atLat(5))).shortfall).toBe('hemisphere');
     expect(verdict('placeOrion', placePair(ORI, atLat(-60), atLat(-5))).shortfall).toBe('hemisphere');
-    expect(judge(orion, placePair(ORI, atLat(25), atLat(-25)), known).done).toBe(true);
+  });
+  test('placeOrion: 반구는 맞지만 30~50° 차이(도쿄와 나이로비)는 latitudeFar, 위도 0° 는 어느 반구도 아니다', () => {
+    expect(verdict('placeOrion', placePair(ORI, saved('tokyo'), saved('nairobi')))).toEqual({ done: false, shortfall: 'latitudeFar' });
+    // 위도 0° 는 북도 남도 아니라서 hemisphere (0° 와 -50° 도 마찬가지)
+    expect(verdict('placeOrion', placePair(ORI, atLat(0), atLat(-50))).shortfall).toBe('hemisphere');
+    expect(verdict('placeOrion', placePair(ORI, atLat(50), atLat(0))).shortfall).toBe('hemisphere');
   });
   test('placeLittleBear 위도 차이 29.9° 와 30°', () => {
     expect(verdict('placeLittleBear', placePair(UMI, atLat(40), atLat(10.1))).shortfall).toBe('latitude');
@@ -215,12 +217,34 @@ describe('judge: 경계', () => {
     expect(at(150).done).toBe(true);
     expect(at(215).done).toBe(true);
     expect(at(216)).toEqual({ done: false, shortfall: 'spanDays' });
+    expect(verdict('halfYearOrion', instantPair(ORI, JAN, plus(JAN, 215 * D + H)))).toEqual({ done: false, shortfall: 'spanDays' });
+    expect(verdict('halfYearOrion', instantPair(ORI, JAN, plus(JAN, 150 * D - H))).shortfall).toBe('spanDays');
     expect(verdict('halfYearOrion', instantPair(ORI, plus(JAN, 180 * D), JAN)).done).toBe(true);
   });
   test('halfYearOrion: 날짜 차이가 맞아도 시각이 2시간 다르면 clock, 1시간은 같다', () => {
     expect(verdict('halfYearOrion', instantPair(ORI, JAN, plus(JAN, 180 * D + 2 * H)))).toEqual({ done: false, shortfall: 'clock' });
     expect(verdict('halfYearOrion', instantPair(ORI, JAN, plus(JAN, 180 * D + H))).done).toBe(true);
     expect(verdict('halfYearOrion', instantPair(ORI, JAN, plus(JAN, 180 * D - H - 60_000))).shortfall).toBe('clock');
+  });
+  test('halfYearOrion: 시각 차이 59분은 같고 61분은 다르다', () => {
+    expect(verdict('halfYearOrion', instantPair(ORI, JAN, plus(JAN, 180 * D + 59 * 60_000))).done).toBe(true);
+    expect(verdict('halfYearOrion', instantPair(ORI, JAN, plus(JAN, 180 * D + 61 * 60_000)))).toEqual({ done: false, shortfall: 'clock' });
+  });
+  test('halfYearOrion: 여름시간이 있는 뉴욕은 UTC 가 아니라 벽시계로 비교한다', () => {
+    const ny = saved('newyork');
+    const wall = (iso: string) => { const l = instantToLocal(ny.timeZone, new Date(iso)); return l.hour * 60 + l.minute; };
+    // 같은 벽시계(현지 12:00): 1월은 EST(UTC 17:00), 7월은 EDT(UTC 16:00)
+    const winter = '2026-01-15T17:00:00.000Z';
+    const summer = '2026-07-15T16:00:00.000Z';
+    expect(wall(winter)).toBe(wall(summer));
+    expect(verdict('halfYearOrion', instantPair(ORI, winter, summer, ny)).done).toBe(true);
+    // UTC 시각이 같은 쌍(17:00)은 벽시계로 정확히 60분 차이라 통과하고, 121분 차이는 clock
+    const sameUtc = '2026-07-15T17:00:00.000Z';
+    expect(wall(sameUtc) - wall(winter)).toBe(60);
+    expect(verdict('halfYearOrion', instantPair(ORI, winter, sameUtc, ny)).done).toBe(true);
+    const off = '2026-07-15T18:01:00.000Z'; // 현지 14:01, 1월 12:00 와 121분 차이
+    expect(wall(off) - wall(winter)).toBe(121);
+    expect(verdict('halfYearOrion', instantPair(ORI, winter, off, ny))).toEqual({ done: false, shortfall: 'clock' });
   });
   test('halfYearOrion: 자정을 넘나드는 시각도 돌려서 센다', () => {
     // 서울 23:30 과 00:30(1시간 차이)
@@ -271,7 +295,25 @@ describe('judge: 경계', () => {
   });
   test('자료에 없는 별자리의 기록은 끝내지 못한다', () => {
     const r = placePair(ORI, saved('seoul'), saved('sydney'));
-    expect(judge(orion, r, { constellations: new Set(['UMa']) }, ).done).toBe(false);
+    expect(judge(orion, r, { constellations: new Set(['UMa']) }).done).toBe(false);
+  });
+  test('자료에 없는 대상의 기록은 끝내지 못한다', () => {
+    const r = equipPair('saturn', S70_20, S70_10);
+    const gone = { ...r, subject: { type: 'target', id: 'nope' } } as ComparisonRecord;
+    expect(judge(mission('saturnTwoScopes'), gone, known)).toEqual({ done: false, shortfall: 'wrongSubject' });
+    const known2 = judge(mission('saturnTwoScopes'), r, known);
+    expect(known2.done).toBe(true);
+  });
+  test('모르는 장비 id 의 기록은 던지지 않고 끝내지 못한다', () => {
+    const r = equipPair('saturn', S70_20, S70_10);
+    const badScope = { ...r, b: { ...r.b, equipment: { kind: 'scope', scopeId: 'nope', eyepieceId: 'astromaster-10mm' } } } as ComparisonRecord;
+    const badBino = { ...r, b: { ...r.b, equipment: { kind: 'binocular', binocularId: 'nope' } } } as ComparisonRecord;
+    for (const m of MISSIONS) for (const bad of [badScope, badBino]) {
+      expect(() => judge(m, bad, known)).not.toThrow();
+      expect(judge(m, bad, known).done).toBe(false);
+    }
+    expect(judge(mission('saturnTwoScopes'), badScope, known).shortfall).toBe('wrongSubject');
+    expect(missionsDone([badScope, badBino], known)).toEqual([]);
   });
 });
 
@@ -307,7 +349,7 @@ describe('nextMission', () => {
     expect(missionsDone(all, known)).toHaveLength(6);
     expect(next('2026-01-15T12:00:00Z', all)).toBeNull();
   });
-  test('한 것은 건너뛴다', () => expect(next('2026-01-15T12:00:00Z', [all[0]])).not.toBe('placeOrion'));
+  test('한 것은 건너뛴다', () => expect(next('2026-01-15T12:00:00Z', [all[0]])).toBe('placeLittleBear'));
   test('after 는 그다음부터, 끝에서 처음으로 돌아간다', () => {
     expect(next('2026-07-15T12:00:00Z', [], 'placeOrion')).toBe('placeLittleBear');
     expect(next('2026-07-15T12:00:00Z', [], 'pleiadesTwoViews')).toBe('placeOrion');
