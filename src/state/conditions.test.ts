@@ -253,3 +253,100 @@ describe('setAll', () => {
     expect(fn.mock.calls[0][1]).toEqual({ place: false, instant: false, equipment: false, target: true });
   });
 });
+
+describe('store fix round 1', () => {
+  const scope: Equipment = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-10mm' };
+  const make = () => createConditionStore(initialConditions(new Date('2026-11-20T03:00:00Z')));
+  test('setAll 은 순간의 사본을 저장한다', () => {
+    const store = make();
+    const d = new Date('2026-12-01T00:00:00Z');
+    store.setAll({ instant: d });
+    d.setTime(0);
+    expect(store.get().instant.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+  });
+  test('setInstant 도 사본을 저장한다', () => {
+    const store = make();
+    const d = new Date('2026-12-01T00:00:00Z');
+    store.setInstant(d);
+    d.setTime(0);
+    expect(store.get().instant.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+  });
+  test('잘못된 Date 는 순간을 그대로 둔다(setAll, setInstant)', () => {
+    const store = make();
+    const before = store.get().instant.getTime();
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setAll({ instant: new Date(NaN) });
+    store.setInstant(new Date(NaN));
+    expect(store.get().instant.getTime()).toBe(before);
+    expect(fn).not.toHaveBeenCalled();
+    store.setAll({ instant: new Date(NaN), targetId: 'moon' });
+    expect(store.get().instant.getTime()).toBe(before);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+  test('값이 같은 장소 객체는 바뀐 것이 아니다', () => {
+    const store = make();
+    store.setPlace(sydney);
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setAll({ place: { ...sydney } });
+    store.setPlace({ ...sydney });
+    expect(fn).not.toHaveBeenCalled();
+    expect(store.get().place).toBe(sydney);
+    store.setAll({ place: { ...sydney, nameKo: '다른 이름' } });
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+  test('setAll 과 낱개 setter 순서 적용이 300번의 무작위 부분 입력에서 같다', () => {
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+    const pick = <T,>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+    const places = [seoul, sydney, PLACES[3]];
+    const instants = [new Date('2026-11-20T12:00:00Z'), new Date('2200-01-01T00:00:00Z'), new Date('1800-01-01T00:00:00Z'), new Date('2030-06-01T00:00:00Z')];
+    const equips: Equipment[] = [NAKED_EYE, scope, { ...scope }, { kind: 'nope' } as unknown as Equipment];
+    const targets: (string | null)[] = [null, 'moon', 'sun', 'no-such', 'moon'];
+    const a = make();
+    const b = make();
+    let calls: Array<[unknown, Record<string, boolean>]> = [];
+    a.subscribe((c, ch) => void calls.push([c, ch]));
+    for (let i = 0; i < 300; i++) {
+      const next: Parameters<typeof a.setAll>[0] = {};
+      if (rnd() < 0.5) next.place = pick(places);
+      if (rnd() < 0.5) next.instant = new Date(pick(instants).getTime());
+      if (rnd() < 0.5) next.equipment = pick(equips);
+      if (rnd() < 0.5) next.targetId = pick(targets);
+      const before = a.get();
+      calls = [];
+      a.setAll(next);
+      if (next.place) b.setPlace(next.place);
+      if (next.instant) b.setInstant(next.instant);
+      if (next.equipment) b.setEquipment(next.equipment);
+      if (next.targetId !== undefined) b.setTarget(next.targetId);
+      const after = a.get();
+      expect(after.place.id).toBe(b.get().place.id);
+      expect(after.instant.getTime()).toBe(b.get().instant.getTime());
+      expect(after.equipment).toEqual(b.get().equipment);
+      expect(after.targetId).toBe(b.get().targetId);
+      const expected = {
+        place: before.place.id !== after.place.id,
+        instant: before.instant.getTime() !== after.instant.getTime(),
+        equipment: JSON.stringify(before.equipment) !== JSON.stringify(after.equipment),
+        target: before.targetId !== after.targetId,
+      };
+      const any = Object.values(expected).some(Boolean);
+      expect(calls.length).toBe(any ? 1 : 0);
+      if (any) expect(calls[0][1]).toEqual(expected);
+    }
+  });
+  test('구독자 안에서 setAll 을 다시 불러도 끝에는 일관된 상태', () => {
+    const store = make();
+    const seen: string[] = [];
+    store.subscribe((c) => {
+      seen.push(c.targetId ?? 'none');
+      if (c.targetId === 'moon') store.setAll({ targetId: null });
+    });
+    store.setAll({ targetId: 'moon' });
+    expect(store.get().targetId).toBeNull();
+    expect(seen[0]).toBe('moon');
+    expect(seen.at(-1)).toBe('none');
+  });
+});

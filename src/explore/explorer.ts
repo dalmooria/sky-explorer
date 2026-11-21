@@ -86,6 +86,18 @@ export function createExplorer(deps: Deps): Explorer {
     const v = { ...view };
     for (const l of viewListeners) l(v);
   };
+  /** 듣는 함수 하나가 던져도 프레임과 다음 듣는 함수는 계속된다. 부르는 중 해제해도 된다. */
+  const emitMove = () => {
+    const w = { x: walker.x, z: walker.z };
+    for (const l of [...moveListeners]) {
+      if (!moveListeners.has(l)) continue;
+      try {
+        l({ ...w });
+      } catch (e) {
+        console.error('Explorer.onMove listener failed', e);
+      }
+    }
+  };
   const totalMove = (): MoveInput => {
     let forward = 0;
     let strafe = 0;
@@ -171,10 +183,7 @@ export function createExplorer(deps: Deps): Explorer {
     apply();
     if (viewChanged) emitView();
     if (vm.mode !== prevMode || near !== prevNear) emitState();
-    if (walker.x !== prevWalker.x || walker.z !== prevWalker.z) {
-      const w = { x: walker.x, z: walker.z };
-      for (const l of [...moveListeners]) l(w);
-    }
+    if (walker.x !== prevWalker.x || walker.z !== prevWalker.z) emitMove();
   };
 
   const unsubscribeFrame = scene.onBeforeRender(frame);
@@ -224,15 +233,18 @@ export function createExplorer(deps: Deps): Explorer {
     },
     resetWalker() {
       const prevNear = near;
+      const prevWalker = walker;
       walker = siteCentre();
       near = nearTelescope(walker);
       apply();
       if (near !== prevNear) emitState();
+      if (walker.x !== prevWalker.x || walker.z !== prevWalker.z) emitMove();
     },
     setView(next, mode) {
+      if (!Number.isFinite(next.azDeg) || !Number.isFinite(next.altDeg) || !Number.isFinite(next.fovDeg)) return;
       const prevMode = vm.mode;
       vm = { mode, blend: mode === 'sky' ? 1 : 0 };
-      view = { ...next, altDeg: clampAlt(mode, next.altDeg) };
+      view = { ...next, azDeg: wrap360(next.azDeg), altDeg: clampAlt(mode, next.altDeg) };
       holdUntilRelease = false;
       apply();
       emitView();

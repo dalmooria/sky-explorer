@@ -339,3 +339,69 @@ describe('explorer hooks (setView, lockLook, setModeLocked, onMove)', () => {
     expect(moved).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('explorer hooks, fix round 1', () => {
+  test('setView 는 방위를 0~360 으로 접는다', () => {
+    const t = setup();
+    t.explorer.setView({ azDeg: 370, altDeg: 0, fovDeg: 70 }, 'walk');
+    expect(t.explorer.state().view.azDeg).toBeCloseTo(10);
+    t.explorer.setView({ azDeg: -10, altDeg: 0, fovDeg: 70 }, 'walk');
+    expect(t.explorer.state().view.azDeg).toBeCloseTo(350);
+    expect(t.poses.at(-1)!.view.azDeg).toBeCloseTo(350);
+  });
+  test.each([NaN, Infinity, -Infinity])('setView: %s 가 방위, 고도, 시야각 어디에 있어도 호출 전체를 무시한다', (bad) => {
+    for (const field of ['azDeg', 'altDeg', 'fovDeg'] as const) {
+      const t = setup();
+      const seen = vi.fn();
+      const sub = vi.fn();
+      t.explorer.onView(seen);
+      t.explorer.subscribe(sub);
+      const before = t.explorer.state();
+      const calls = t.scene.setCameraPose.mock.calls.length;
+      t.explorer.setView({ azDeg: 90, altDeg: 10, fovDeg: 60, [field]: bad }, 'sky');
+      expect(t.explorer.state()).toEqual(before);
+      expect(seen).not.toHaveBeenCalled();
+      expect(sub).not.toHaveBeenCalled();
+      expect(t.scene.setCameraPose.mock.calls.length).toBe(calls);
+    }
+  });
+  test('전환을 시작한 뒤 setView 하면 이후 프레임에 늦은 onView 와 subscribe 가 오지 않는다', () => {
+    const t = setup({ alt: 25 });
+    t.explorer.toggleMode();
+    t.frame(100);
+    t.explorer.setView({ azDeg: 0, altDeg: 10, fovDeg: 70 }, 'walk');
+    const seen = vi.fn();
+    const sub = vi.fn();
+    t.explorer.onView(seen);
+    t.explorer.subscribe(sub);
+    t.frame(100, 20);
+    expect(seen).not.toHaveBeenCalled();
+    expect(sub).not.toHaveBeenCalled();
+  });
+  test('onMove: 던지는 듣는 함수가 프레임과 다음 듣는 함수를 깨지 않고, 부르는 중 스스로 해제해도 된다', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    const later = vi.fn();
+    t.explorer.onMove(() => {
+      throw new Error('boom');
+    });
+    const off = t.explorer.onMove(() => off());
+    t.explorer.onMove(later);
+    expect(() => t.frame(250, 2)).not.toThrow();
+    expect(later).toHaveBeenCalledTimes(2);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+  test('resetWalker 는 자리가 실제로 바뀔 때만 onMove 를 부른다', () => {
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    const moved = vi.fn();
+    t.explorer.onMove(moved);
+    t.explorer.resetWalker();
+    expect(moved).not.toHaveBeenCalled();
+    t.frame(250, 2);
+    moved.mockClear();
+    t.explorer.resetWalker();
+    expect(moved).toHaveBeenCalledTimes(1);
+    expect(moved).toHaveBeenCalledWith({ x: SITE.x, z: SITE.z });
+  });
+});

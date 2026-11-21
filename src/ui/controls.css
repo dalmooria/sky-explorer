@@ -102,6 +102,7 @@
   touch-action: manipulation;
 }
 .ctl-select { background: #151b2e; }
+.ctl-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ctl-btn:active { background: rgba(255, 255, 255, 0.28); }
 .ctl-toggle[aria-pressed="true"], .ctl-action[aria-pressed="true"] { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; }
 .ctl-item { text-align: left; }
