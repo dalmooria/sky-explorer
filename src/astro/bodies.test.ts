@@ -56,23 +56,39 @@ describe('bodyState vs Horizons fixture', () => {
 
 describe('천왕성·해왕성 vs Horizons (horizons-phase3)', () => {
   test.runIf(CAPABILITIES.horizonsIceGiantDiameters)('각지름이 5% 이내, 등급이 0.3 이내 (2 행성 × 4곳 × 6시각)', () => {
-    expect(horizonsPhase3.iceGiants).toHaveLength(48);
-    const worst: Record<string, { diam: number; mag: number }> = { uranus: { diam: 0, mag: 0 }, neptune: { diam: 0, mag: 0 } };
-    for (const r of horizonsPhase3.iceGiants) {
-      const s = bodyState(r.body as BodyId, places[r.place], new Date(r.utc));
-      const label = `${r.body} ${r.place} ${r.utc}`;
-      const dDiam = Math.abs(s.angularDiameterArcsec / r.angDiamArcsec - 1);
-      const dMag = Math.abs(s.magnitude - r.mag);
-      expect(dDiam, label).toBeLessThanOrEqual(0.05);
-      expect(dMag, label).toBeLessThanOrEqual(0.3);
-      worst[r.body].diam = Math.max(worst[r.body].diam, dDiam);
-      worst[r.body].mag = Math.max(worst[r.body].mag, dMag);
-    }
+    const r = compareIceGiants(CAPABILITIES.horizonsIceGiantDiameters, () => horizonsPhase3.iceGiants);
+    if (!r.compared) throw new Error('compared');
+    expect(r.rows).toBe(48);
     console.info(
-      `Horizons 대조(천왕성·해왕성): ${Object.entries(worst).map(([b, w]) => `${b} max 각지름 차 ${(w.diam * 100).toFixed(3)}%, max 등급 차 ${w.mag.toFixed(3)}`).join('; ')}`,
+      `Horizons 대조(천왕성·해왕성): ${Object.entries(r.worst).map(([b, w]) => `${b} max 각지름 차 ${(w.diam * 100).toFixed(3)}%, max 등급 차 ${w.mag.toFixed(3)}`).join('; ')}`,
     );
   });
-  test.skipIf(CAPABILITIES.horizonsIceGiantDiameters)('대조하지 못함', () => {
-    expect(horizonsPhase3.iceGiants).toHaveLength(0);
+  test('기준값이 없으면(능력 거짓을 넣는다) Horizons 자료를 읽지 않고 "대조하지 못함"', () => {
+    const r = compareIceGiants(false, () => {
+      throw new Error('Horizons 자료를 읽으면 안 된다');
+    });
+    expect(r).toEqual({ compared: false, reason: '대조하지 못함' });
   });
 });
+
+type IceRow = (typeof horizonsPhase3.iceGiants)[number];
+/** capable 이 거짓이면 rows 를 부르지 않고 "대조하지 못함". */
+function compareIceGiants(
+  capable: boolean,
+  rows: () => readonly IceRow[],
+): { compared: false; reason: string } | { compared: true; rows: number; worst: Record<string, { diam: number; mag: number }> } {
+  if (!capable) return { compared: false, reason: '대조하지 못함' };
+  const list = rows();
+  const worst: Record<string, { diam: number; mag: number }> = { uranus: { diam: 0, mag: 0 }, neptune: { diam: 0, mag: 0 } };
+  for (const r of list) {
+    const s = bodyState(r.body as BodyId, places[r.place], new Date(r.utc));
+    const label = `${r.body} ${r.place} ${r.utc}`;
+    const dDiam = Math.abs(s.angularDiameterArcsec / r.angDiamArcsec - 1);
+    const dMag = Math.abs(s.magnitude - r.mag);
+    expect(dDiam, label).toBeLessThanOrEqual(0.05);
+    expect(dMag, label).toBeLessThanOrEqual(0.3);
+    worst[r.body].diam = Math.max(worst[r.body].diam, dDiam);
+    worst[r.body].mag = Math.max(worst[r.body].mag, dMag);
+  }
+  return { compared: true, rows: list.length, worst };
+}

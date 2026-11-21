@@ -15,7 +15,7 @@ import { drawCluster } from './draw-cluster';
 import { CANNOT_SPLIT_NOTE, drawDouble, outOfFieldNote, SMALLER_DOTS_NOTE } from './draw-double';
 import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
 import { drawPlanet } from './draw-planet';
-import { CASSINI_THINNER_NOTE, drawSaturn, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
+import { CASSINI_THINNER_NOTE, DOT_ENLARGED_NOTE, drawSaturn, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { createFakeContext, type Call, type Shape } from './fake-context';
 import { fieldStarsAtEpoch, starsInView } from './field-stars';
@@ -669,6 +669,50 @@ describe('그리기: 토성', () => {
   });
 });
 
+describe('토성: 확대하면 작아지지 않는다 (작업 14 고침 1)', () => {
+  /** 칠한 도형이 가운데에서 가장 멀리 간 거리와, 고리 방향에 수직인 폭의 절반. */
+  const extent = (calls: Call[], cx: number, cy: number) => {
+    let far = 0;
+    let minorHalf = 0;
+    for (const c of calls) {
+      for (const sh of c.shapes) {
+        far = Math.max(far, farthest(sh, cx, cy));
+        if (sh.type === 'arc') minorHalf = Math.max(minorHalf, sh.r);
+        if (sh.type === 'ellipse') minorHalf = Math.max(minorHalf, Math.min(sh.rx, sh.ry));
+      }
+    }
+    return { far, minorHalf };
+  };
+  it('12 조합 × 세 날(열림, 북쪽 면, 옆으로 섬) × 관측창 200/572px: 가장 먼 끝이 확대 1 ≤ 4 ≤ 16', () => {
+    const rows: string[] = [];
+    for (const v of [OPEN, OPEN_NORTH, EDGE]) {
+      for (const { e, label } of allEquipment().map((x) => ({ e: x, label: equipmentLabel(x) }))) {
+        for (const size of [SIZE, { width: 580, height: 580 }]) {
+          const fs = ([1, 4, 16] as const).map((z) => frameOf(e, z, 30, size));
+          const ex = fs.map((f) => extent(run((ctx) => drawSaturnView(ctx, f, v), f).draws, f.cx, f.cy));
+          const tag = `${label} ${size.width} ${v.when.toISOString().slice(0, 10)}: ${ex.map((x) => x.far.toFixed(2)).join(' → ')}`;
+          expect(ex[1].far, tag).toBeGreaterThanOrEqual(ex[0].far - 1e-9);
+          expect(ex[2].far, tag).toBeGreaterThanOrEqual(ex[1].far - 1e-9);
+          rows.push(tag);
+          expect(ex[1].minorHalf, tag).toBeGreaterThanOrEqual(ex[0].minorHalf - 1e-9);
+          expect(ex[2].minorHalf, tag).toBeGreaterThanOrEqual(ex[1].minorHalf - 1e-9);
+        }
+      }
+    }
+    expect(rows).toHaveLength(3 * 12 * 2);
+  });
+
+  it('귀(길쭉한 점) 모양을 실제보다 크게 그리면 "점은 실제 크기보다 크게 그렸어.", 실제 크기면 없다. 점 단계(맨눈)에는 없다', () => {
+    const fb = frameOf(BINO, 1);
+    const rb = run((ctx) => drawSaturnView(ctx, fb, OPEN), fb);
+    expect(rb.result.notes).toContainEqual({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
+    const fx = frameOf(XCEL8, 16);
+    expect(run((ctx) => drawSaturnView(ctx, fx, OPEN), fx).texts).not.toContain(DOT_ENLARGED_NOTE);
+    const fe = frameOf(EYE, 1);
+    expect(run((ctx) => drawSaturnView(ctx, fe, OPEN), fe).texts).not.toContain(DOT_ENLARGED_NOTE);
+  });
+});
+
 // ---------------------------------------------------------------- 알비레오
 const albireo = targetById('albireo')!;
 const WHEN = new Date('2026-08-01T13:00:00Z');
@@ -869,6 +913,14 @@ describe('그리기: 알비레오', () => {
     expect(r.result.notes).toContainEqual({ text: '짝별 Alcor는 시야 밖에 있어.', basis: 'calculated' });
     expect(r.texts).not.toContain('짝별 B는 시야 밖에 있어.');
     for (const c of filledCircles(r.draws)) expect(Math.hypot(c.cx - f.cx, c.cy - f.cy)).toBeLessThanOrEqual(f.radiusPx);
+  });
+
+  it('시야 밖 짝별 안내의 근거: 가정한 시야(70AZ·20mm)면 근사, 계산한 시야(8"·X-Cel)면 계산', () => {
+    const mizar = targetById('mizar')!;
+    const f = frameOf(S70, 16);
+    expect(f.optics.trueFovBasis).toBe('assumed');
+    const r = run((ctx) => drawDouble(ctx, f, input(mizar)), f);
+    expect(r.result.notes).toContainEqual({ text: '짝별 Alcor는 시야 밖에 있어.', basis: 'derived' });
   });
 });
 

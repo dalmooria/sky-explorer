@@ -47,7 +47,7 @@ const UNKNOWN_SIZE_RADIUS_DEG = 0.5;
 const EYE_SINGLE_OVERRIDES: readonly { targetId: string; label: string }[] = [{ targetId: 'epsilon-lyrae', label: 'ε² C' }];
 
 /** 시야에서 나온 계산의 근거: 시야가 계산(시야 조리개 식)이거나 출처가 있을 때만 계산이다. 가정한 시야에서 나오면 근사다. */
-function geometryBasis(o: OpticsResult): Basis {
+export function fieldGeometryBasis(o: OpticsResult): Basis {
   return o.trueFovBasis === 'calculated' || o.trueFovBasis === 'cited' ? 'calculated' : 'derived';
 }
 
@@ -63,7 +63,7 @@ export function moonDetail(angularDiameterDeg: number, o: OpticsResult, shownFie
         diskFraction > 1
           ? '달이 시야보다 커. 한 번에 다 들어오지 않아.'
           : `달은 보이는 시야의 ${fmt(diskFraction * 100, diskFraction < 0.1 ? 2 : 0)}%를 채워.`,
-      basis: geometryBasis(o),
+      basis: fieldGeometryBasis(o),
     },
   ];
   if (!CAPABILITIES.moonMap || !MOON_MAP) {

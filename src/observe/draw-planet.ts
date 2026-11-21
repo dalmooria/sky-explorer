@@ -11,8 +11,8 @@
 import { bodyState, brightLimbPaDeg } from '../astro/bodies';
 import { jupiterMoons, MOON_MAG_ASSUMED, MOON_NAME_KO, type JupiterMoon } from '../astro/jupiter-moons';
 import type { Place } from '../astro/types';
-import { planetDetail, planetHiddenReason, type PlanetDetail } from './detail';
-import { drawSaturn, PLANET_PENDING_NOTE } from './draw-saturn';
+import { fieldGeometryBasis, planetDetail, planetHiddenReason, type PlanetDetail } from './detail';
+import { DOT_ENLARGED_NOTE, drawSaturn, PLANET_PENDING_NOTE } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg } from './eyepiece-geometry';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame, type Zoom } from './frame';
 import { fillDot, starRadiusPx } from './star-dot';
@@ -39,6 +39,10 @@ export const EYE_TOO_FAINT_NOTE = '맨눈으로는 안 보여.';
 export const TOO_FAINT_NOTE = '이 장비로는 너무 어두워서 안 보여.';
 export const SKY_TOO_BRIGHT_NOTE = '하늘이 밝아서 안 보여.';
 export const moonsOutOfFieldNote = (names: string[]) => `위성 ${names.join(', ')}는 시야 밖에 있어.`;
+export { DOT_ENLARGED_NOTE };
+export const MOONS_TOO_CLOSE_NOTE = '위성이 목성에 너무 가까워서 이 화면에서는 따로 그릴 수 없어.';
+/** 화면에 그린 위성의 수. 따로 알아볼 수 있는 수(planetDetail)가 아니라 실제로 그린 점의 수다. */
+export const moonsCountNote = (n: number) => `목성 곁에 위성 ${n}개가 보여.`;
 export const moonsHiddenNote = (names: string[]) => `${names.join(', ')}는 지금 목성 앞이나 뒤에 있어서 안 보여.`;
 
 /** 원판이 화면에서 이보다 작으면(지름 px) 점으로 그린다. */
@@ -71,12 +75,22 @@ export function planetView(body: OtherPlanet, place: Place, when: Date): PlanetV
   };
 }
 
-/** 무엇을 그릴지: 단계와 화면의 지름(px)과 확대에서. hint 는 ZOOM_HINT 를 붙이는가. */
-export function planetShape(detail: PlanetDetail, diameterPx: number, zoom: Zoom): { shape: 'dot' | 'disk' | 'phase'; hint: boolean } {
-  if (detail.disk === 'point') return { shape: 'dot', hint: false };
-  const need = detail.phase ? MIN_PHASE_PX : MIN_DISK_PX;
-  if (!(diameterPx >= need)) return { shape: 'dot', hint: zoom < 16 };
-  return { shape: detail.phase ? 'phase' : 'disk', hint: false };
+/**
+ * 무엇을 그릴지: 단계, 화면의 지름(px), 확대, 같은 행성을 점으로 그릴 때의 지름(px)에서.
+ * 원판(위상)은 화면 지름이 max(2px(위상은 4px), 점의 지름) 이상일 때만 실제 크기로 그린다. 아니면 점이다.
+ * 그래서 그린 크기는 max(점, 실제)이고 확대할수록 작아지지 않는다.
+ * hint: ZOOM_HINT 를 붙이는가(원판 단계를 점으로 그렸고 확대 16 이 아닐 때). enlarged: 점이 실제 원판보다 큰가.
+ */
+export function planetShape(
+  detail: PlanetDetail,
+  diameterPx: number,
+  zoom: Zoom,
+  dotDiameterPx: number,
+): { shape: 'dot' | 'disk' | 'phase'; hint: boolean; enlarged: boolean } {
+  if (detail.disk === 'point') return { shape: 'dot', hint: false, enlarged: false };
+  const need = Math.max(detail.phase ? MIN_PHASE_PX : MIN_DISK_PX, dotDiameterPx);
+  if (!(diameterPx >= need)) return { shape: 'dot', hint: zoom < 16, enlarged: dotDiameterPx > diameterPx };
+  return { shape: detail.phase ? 'phase' : 'disk', hint: false, enlarged: false };
 }
 
 export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFrame, v: PlanetViewInput): DrawResult {
@@ -86,19 +100,24 @@ export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFram
   if (hidden === 'sky') return { notes: [{ text: SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }] };
 
   const detail = planetDetail({ ...v, limitingMag: frame.limitingMag }, frame.optics);
-  const notes: Note[] = detail.steps.map((s) => ({ text: s.textKo, basis: s.basis }));
+  // 위성의 수는 그린 점에서 센다(아래 drawMoons). 따로 알아볼 수 있는 위성이 있으면 단계의 수 문장은 화면에 쓰지 않는다.
+  const notes: Note[] = detail.steps
+    .filter((s) => !(s.id === 'planet-moons' && detail.moonsShown.length > 0))
+    .map((s) => ({ text: s.textKo, basis: s.basis }));
   const addNote = (n: Note) => {
     if (!notes.some((m) => m.text === n.text)) notes.push(n);
   };
   const { cx, cy } = frame;
   const color = PLANET_COLORS[v.body];
   const diameterPx = frame.px(v.angularDiameterArcsec / 3600);
-  const { shape, hint } = planetShape(detail, diameterPx, frame.zoom);
+  const dotR = starRadiusPx(v.magnitude, frame.limitingMag, frame.radiusPx);
+  const { shape, hint, enlarged } = planetShape(detail, diameterPx, frame.zoom, 2 * dotR);
+  if (enlarged) addNote({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
   if (hint) addNote({ text: ZOOM_HINT });
 
   let drawnR: number;
   if (shape === 'dot') {
-    drawnR = starRadiusPx(v.magnitude, frame.limitingMag, frame.radiusPx);
+    drawnR = dotR;
     fillDot(ctx, cx, cy, drawnR, color);
   } else {
     drawnR = diameterPx / 2;
@@ -145,6 +164,8 @@ function drawMoons(
   const orient = frame.optics.orientation;
   const r = starRadiusPx(MOON_MAG_ASSUMED, frame.limitingMag, frame.radiusPx);
   const outside: string[] = [];
+  const drawn: { x: number; y: number }[] = [];
+  let merged = 0;
   for (const m of moons) {
     if (!detail.moonsShown.includes(m.id)) continue;
     if (m.sepArcsec / 3600 > frame.shownFieldDeg / 2) {
@@ -155,12 +176,33 @@ function drawMoons(
     const x = frame.cx + frame.px(o.x);
     const y = frame.cy + frame.px(o.y);
     // 목성의 그린 가장자리와 1px 보다 가까우면 목성에 합친다(따로 그리지 않고 안내도 없다)
-    if (Math.hypot(x - frame.cx, y - frame.cy) - jupiterR - r < MOON_MIN_GAP_PX) continue;
+    if (Math.hypot(x - frame.cx, y - frame.cy) - jupiterR - r < MOON_MIN_GAP_PX) {
+      merged++;
+      continue;
+    }
     fillDot(ctx, x, y, r, MOON_COLOR);
+    drawn.push({ x, y });
   }
-  if (outside.length > 0) addNote({ text: moonsOutOfFieldNote(outside), basis: 'calculated' });
+  // 화면의 수는 그린 점의 수. 하나도 못 그렸으면 그 까닭(목성에 합쳐짐 / 시야 밖)만 말한다.
+  // 서로 1px 보다 가까이 붙은 점들은 화면에서 한 덩어리로 보이므로 하나로 센다.
+  const seen = visibleGroups(drawn, 2 * r + MOON_MIN_GAP_PX);
+  if (seen > 0) addNote({ text: moonsCountNote(seen), basis: 'assumed' });
+  else if (merged > 0) addNote(frame.zoom < 16 ? { text: ZOOM_HINT } : { text: MOONS_TOO_CLOSE_NOTE, basis: 'assumed' });
+  if (outside.length > 0) addNote({ text: moonsOutOfFieldNote(outside), basis: fieldGeometryBasis(frame.optics) });
   const hidden = moons.filter((m) => m.state !== 'visible').map((m) => MOON_NAME_KO[m.id]);
   if (hidden.length > 0) addNote({ text: moonsHiddenNote(hidden), basis: 'calculated' });
+}
+
+/** 점들을 가운데 사이가 linkPx 보다 가까운 것끼리 이어 묶었을 때 묶음의 수. */
+export function visibleGroups(points: readonly { x: number; y: number }[], linkPx: number): number {
+  const parent = points.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      if (Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y) < linkPx) parent[find(i)] = find(j);
+    }
+  }
+  return new Set(points.map((_, i) => find(i))).size;
 }
 
 const OTHER: ReadonlySet<string> = new Set<OtherPlanet>(['mercury', 'venus', 'mars', 'jupiter', 'uranus', 'neptune']);

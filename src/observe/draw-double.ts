@@ -7,7 +7,7 @@
 // 기준이 다른 짝별이면 그 짝별의 묶음에 합친다(거문고자리 엡실론의 D 는 C 에 합쳐지고 A 에 합쳐지지 않는다).
 // 둘레의 별은 starsInView 의 별(데이터에 있는 별)만 그린다.
 import { starAtEpoch } from '../astro/stars';
-import { doubleDetail } from './detail';
+import { doubleDetail, fieldGeometryBasis } from './detail';
 import { fieldOffsetDeg } from './eyepiece-geometry';
 import { componentOffsetsArcsec, starsInView } from './field-stars';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
@@ -177,7 +177,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   // 시야 밖의 짝별은 그리지 않는다(그 짝별이 홀로 묶음일 때)
   for (const c of comps) {
     const g = placed.get(find(c.label));
-    if (g && !g.inField) addNote({ text: outOfFieldNote(c.label), basis: 'calculated' });
+    if (g && !g.inField) addNote({ text: outOfFieldNote(c.label), basis: fieldGeometryBasis(frame.optics) });
   }
 
   // 둘레의 별, 그다음 이중성(어두운 것부터)

@@ -103,40 +103,54 @@ describe('jupiterMoons', () => {
   });
 
   it.runIf(CAPABILITIES.horizonsJupiterMoons)('Horizons 기준값: 간격이 5% 또는 2″ 이내, 방향각이 3° 이내(간격 10″ 넘는 위성) (4곳 × 6시각)', () => {
-    // 기준값은 Horizons 의 천체력 좌표(quantity 1: astrometric, ICRF, 관측자 기준)다. 목성과 위성 모두 같은 틀이라
-    // 간격과 방향각을 그 둘의 차이에서 바로 계산한다. 광행차는 둘에 같이 들어가 차이에서 거의 사라진다.
-    expect(horizons.jupiterMoons).toHaveLength(24);
-    const worst: Record<MoonId, { sep: number; pa: number }> = {
-      io: { sep: 0, pa: 0 },
-      europa: { sep: 0, pa: 0 },
-      ganymede: { sep: 0, pa: 0 },
-      callisto: { sep: 0, pa: 0 },
-    };
-    for (const r of horizons.jupiterMoons) {
-      const centre = { raHours: r.jupiter.raDeg / 15, decDeg: r.jupiter.decDeg };
-      const mine = jupiterMoons(place(r.place), new Date(r.utc));
-      for (const id of MOON_IDS) {
-        const m = r.moons[id];
-        const ref = offsetFromCentre(centre, { raHours: m.raDeg / 15, decDeg: m.decDeg });
-        const refSep = ref.sepDeg * 3600;
-        const got = byId(mine, id);
-        const label = `${r.place} ${r.utc} ${id}`;
-        const dSep = Math.abs(got.sepArcsec - refSep);
-        expect(dSep <= 2 || dSep <= 0.05 * refSep, `${label}: ${got.sepArcsec} vs ${refSep}`).toBe(true);
-        worst[id].sep = Math.max(worst[id].sep, dSep);
-        if (refSep > 10) {
-          const dPa = angleDiff(got.paDeg, ref.paDeg);
-          expect(dPa, label).toBeLessThan(3);
-          worst[id].pa = Math.max(worst[id].pa, dPa);
-        }
-      }
-    }
+    const r = compareWithHorizons(CAPABILITIES.horizonsJupiterMoons, () => horizons.jupiterMoons);
+    if (!r.compared) throw new Error('compared');
+    expect(r.rows).toBe(24);
     console.info(
-      `Horizons 대조(목성의 위성): ${MOON_IDS.map((id) => `${id} max Δ간격 ${worst[id].sep.toFixed(3)}″, max Δ방향각 ${worst[id].pa.toFixed(3)}°`).join('; ')}`,
+      `Horizons 대조(목성의 위성): ${MOON_IDS.map((id) => `${id} max Δ간격 ${r.worst[id].sep.toFixed(3)}″, max Δ방향각 ${r.worst[id].pa.toFixed(3)}°`).join('; ')}`,
     );
   });
 
-  it.skipIf(CAPABILITIES.horizonsJupiterMoons)('Horizons 기준값: 대조하지 못함', () => {
-    expect(horizons.jupiterMoons).toHaveLength(0);
+  it('기준값이 없으면(능력 거짓을 넣는다) Horizons 자료를 읽지 않고 "대조하지 못함"', () => {
+    const r = compareWithHorizons(false, () => {
+      throw new Error('Horizons 자료를 읽으면 안 된다');
+    });
+    expect(r).toEqual({ compared: false, reason: '대조하지 못함' });
   });
 });
+
+type MoonRow = (typeof horizons.jupiterMoons)[number];
+type Worst = Record<MoonId, { sep: number; pa: number }>;
+/**
+ * Horizons 기준값과 대조한다. 기준값은 Horizons 의 천체력 좌표(quantity 1: astrometric, ICRF, 관측자 기준)다.
+ * 목성과 위성 모두 같은 틀이라 간격과 방향각을 그 둘의 차이에서 바로 계산한다(광행차는 차이에서 거의 사라진다).
+ * capable 이 거짓이면 rows 를 부르지 않고 "대조하지 못함"을 돌려준다.
+ */
+function compareWithHorizons(
+  capable: boolean,
+  rows: () => readonly MoonRow[],
+): { compared: false; reason: string } | { compared: true; rows: number; worst: Worst } {
+  if (!capable) return { compared: false, reason: '대조하지 못함' };
+  const list = rows();
+  const worst: Worst = { io: { sep: 0, pa: 0 }, europa: { sep: 0, pa: 0 }, ganymede: { sep: 0, pa: 0 }, callisto: { sep: 0, pa: 0 } };
+  for (const r of list) {
+    const centre = { raHours: r.jupiter.raDeg / 15, decDeg: r.jupiter.decDeg };
+    const mine = jupiterMoons(place(r.place), new Date(r.utc));
+    for (const id of MOON_IDS) {
+      const m = r.moons[id];
+      const ref = offsetFromCentre(centre, { raHours: m.raDeg / 15, decDeg: m.decDeg });
+      const refSep = ref.sepDeg * 3600;
+      const got = byId(mine, id);
+      const label = `${r.place} ${r.utc} ${id}`;
+      const dSep = Math.abs(got.sepArcsec - refSep);
+      expect(dSep <= 2 || dSep <= 0.05 * refSep, `${label}: ${got.sepArcsec} vs ${refSep}`).toBe(true);
+      worst[id].sep = Math.max(worst[id].sep, dSep);
+      if (refSep > 10) {
+        const dPa = angleDiff(got.paDeg, ref.paDeg);
+        expect(dPa, label).toBeLessThan(3);
+        worst[id].pa = Math.max(worst[id].pa, dPa);
+      }
+    }
+  }
+  return { compared: true, rows: list.length, worst };
+}
