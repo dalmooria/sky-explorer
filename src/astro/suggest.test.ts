@@ -6,6 +6,7 @@ import { targetById, TARGETS, type Target } from '../targets/targets';
 import { observability, tooCloseToSun } from './observability';
 import { createSkyTable, suggest, suggestClearOfSun, type SkyTable } from './suggest';
 import type { Place } from './types';
+import suggestSrc from './suggest.ts?raw';
 
 const place = (id: string) => PLACES.find((q) => q.id === id)!;
 const target = (id: string): Target => targetById(id)!;
@@ -250,4 +251,17 @@ describe('돌려준 순간은 정확한 값으로도 맞다', () => {
     expect(clears).toBeGreaterThan(0);
     expect(bad).toEqual([]);
   }, 600_000);
+});
+
+describe('해 가까이 판정의 해 고도 기준은 한 곳에만 (재검토 N6)', () => {
+  it('tooCloseToSun 의 기준(해 고도 > −1°)을 suggest.ts 가 따로 적지 않는다', async () => {
+    const { SUN_PROXIMITY_SUN_ALT_DEG, sunHighEnoughForProximity } = await import('./observability');
+    expect(SUN_PROXIMITY_SUN_ALT_DEG).toBe(-1);
+    expect(sunHighEnoughForProximity(-1)).toBe(false);
+    expect(sunHighEnoughForProximity(-0.99)).toBe(true);
+    expect(tooCloseToSun({ sunAltDeg: -1, sunSeparationDeg: 1 }, 1)).toBe(false);
+    expect(tooCloseToSun({ sunAltDeg: -0.99, sunSeparationDeg: 1 }, 1)).toBe(true);
+    expect(suggestSrc).not.toMatch(/<=\s*-1\b/);
+    expect(suggestSrc).toMatch(/sunHighEnoughForProximity/);
+  });
 });

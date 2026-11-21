@@ -2,7 +2,7 @@ import { AstroTime, Rotation_EQJ_EQD, RotateVector, Vector } from 'astronomy-eng
 import { clampInstant } from '../time/zoned';
 import type { Target } from '../targets/targets';
 import { bodyState } from './bodies';
-import { classify, observability, skyClassOf, SUN_LIMIT_DEG, tooCloseToSun, type SkyClass } from './observability';
+import { classify, observability, skyClassOf, SUN_LIMIT_DEG, sunHighEnoughForProximity, tooCloseToSun, type SkyClass } from './observability';
 import { moonWash } from './sky-light';
 import { starAtEpoch } from './stars';
 import { separationDeg, targetHorizontal } from './target-position';
@@ -265,7 +265,7 @@ export function suggestClearOfSun(t: Target, place: Place, from: Date, shownFiel
     if (levelAt(c, ms) < 1) return false;
     const when = new Date(ms);
     const sunAltDeg = table.sunAlt(when);
-    if (sunAltDeg <= -1) return true; // tooCloseToSun 은 해 고도 > −1° 일 때만 참
+    if (!sunHighEnoughForProximity(sunAltDeg)) return true; // 해가 낮으면 tooCloseToSun 은 거짓이다(같은 기준)
     const sunHor = bodyState('sun', place, when).horizontal;
     return !tooCloseToSun({ sunAltDeg, sunSeparationDeg: separationDeg(targetHorizontal(t, place, when), sunHor) }, shownFieldDeg);
   };

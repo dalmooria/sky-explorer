@@ -68,9 +68,16 @@ export function observability(t: Target, place: Place, when: Date): Observabilit
   };
 }
 
+/** R22: 해 고도가 이 값보다 높을 때만 해 가까이를 따진다. */
+export const SUN_PROXIMITY_SUN_ALT_DEG = -1;
+/** 해가 R22 를 따질 만큼 높은가(해 가까이 판정의 첫 조건). 제안의 훑기가 해의 자리를 계산하기 전에 쓴다. */
+export function sunHighEnoughForProximity(sunAltDeg: number): boolean {
+  return sunAltDeg > SUN_PROXIMITY_SUN_ALT_DEG;
+}
+
 /** R22. */
 export function tooCloseToSun(info: Pick<ObservabilityInfo, 'sunAltDeg' | 'sunSeparationDeg'>, shownFieldDeg: number): boolean {
-  return info.sunAltDeg > -1 && info.sunSeparationDeg < Math.max(15, shownFieldDeg / 2 + 5);
+  return sunHighEnoughForProximity(info.sunAltDeg) && info.sunSeparationDeg < Math.max(15, shownFieldDeg / 2 + 5);
 }
 
 const LOSS_KNOTS: readonly (readonly [number, number])[] = [
