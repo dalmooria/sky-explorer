@@ -218,6 +218,7 @@ export function createEquipmentBag(deps: EquipmentBagDeps): EquipmentBag {
   /** 고르기 상태를 걷고 보통 방식의 겉모습으로 되돌린다. */
   function endSession(): void {
     session = null;
+    root.classList.remove('is-pick');
     titleEl.hidden = true;
     titleEl.textContent = '';
     confirmBtn.hidden = true;
@@ -241,6 +242,8 @@ export function createEquipmentBag(deps: EquipmentBagDeps): EquipmentBag {
       if (session === s) setNotice(result);
       return;
     }
+    // onPick 안에서 시트가 닫혔거나 새 고르기가 시작됐으면 그대로 둔다(확인한 고르기는 onPick 만 받는다).
+    if (session !== s) return;
     // 끝났다: 초점은 옮기지 않는다(onPick 이 연 화면이나 앱이 정한다).
     if (open) {
       endSession();
@@ -277,9 +280,11 @@ export function createEquipmentBag(deps: EquipmentBagDeps): EquipmentBag {
       if (session) {
         const first = session;
         endSession();
-        first.opts.onCancel();
+        // 확인 중(onPick 안)인 고르기는 onPick 을 받았으니 취소로 치지 않는다.
+        if (!first.confirming) first.opts.onCancel();
       }
       session = { opts, selection: opts.initial, confirming: false };
+      root.classList.add('is-pick');
       titleEl.textContent = opts.title;
       titleEl.hidden = false;
       confirmBtn.textContent = opts.confirmText;

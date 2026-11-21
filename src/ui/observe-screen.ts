@@ -760,7 +760,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     recordStatusEl.classList.toggle('has-text', text !== '');
     statusKey = text === '' ? null : key;
   }
-  /** 켜짐은 "방금 그린 장면이 있고 대상을 그렸을 때"뿐이다. 조건을 바꾼 직후(다시 그리기 전)에는 꺼진다. */
+  /** "장비 비교"는 방금 그린 장면이 있고 대상이 정해져 있을 때 켜진다(대상이 안 보여도 켜진다). */
   function syncCompare(): void {
     if (!compareBtn) return;
     const sn = currentSnapshot();
@@ -768,6 +768,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     if (enabled) compareBtn.removeAttribute('aria-disabled');
     else compareBtn.setAttribute('aria-disabled', 'true');
   }
+  /** 켜짐은 "방금 그린 장면이 있고 대상을 그렸을 때"뿐이다. 조건을 바꾼 직후(다시 그리기 전)에는 꺼진다. */
   function syncRecord(): void {
     syncCompare();
     if (!recordBtn || !recordHintEl) return;

@@ -401,6 +401,36 @@ describe('equipment bag: pick mode (task 15A)', () => {
     expect(store.get().equipment).toEqual({ kind: 'binocular', binocularId: 'cometron-7x50' });
   });
 
+  test('a pick started inside onPick is a proper new session: the confirmed one gets only onPick', () => {
+    const onPick2 = vi.fn<(e: Equipment) => string | void>();
+    const onCancel2 = vi.fn<() => void>();
+    onPick.mockImplementation(() => {
+      bag.pick({ initial: { kind: 'eye' }, title: '둘째', confirmText: '둘째 확인', onPick: onPick2, onCancel: onCancel2 });
+    });
+    startPick();
+    click(confirmBtn());
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(bag.isOpen()).toBe(true);
+    expect(root().textContent).toContain('둘째');
+    expect(confirmBtn().hidden).toBe(false);
+    expect(onCancel2).not.toHaveBeenCalled();
+    click(confirmBtn());
+    expect(onPick2).toHaveBeenCalledWith({ kind: 'eye' });
+    expect(onCancel2).not.toHaveBeenCalled();
+    expect(bag.isOpen()).toBe(false);
+  });
+
+  test('the pick sheet has the is-pick class only while picking', () => {
+    bag.open();
+    expect(root().classList.contains('is-pick')).toBe(false);
+    startPick();
+    expect(root().classList.contains('is-pick')).toBe(true);
+    escape();
+    bag.open();
+    expect(root().classList.contains('is-pick')).toBe(false);
+  });
+
   test('destroy while picking cancels once', () => {
     startPick();
     bag.destroy();

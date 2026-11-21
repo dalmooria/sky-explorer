@@ -28,6 +28,14 @@
 /* 고르기 방식: 제목, 알림(role=status), 확인 단추. 보통 방식에서는 모두 숨어 있다. */
 .eb-title { margin: 0; font-size: 15px; line-height: 1.2; font-weight: 600; flex: 0 0 auto; }
 .eb-title[hidden], .eb-confirm[hidden], .eb-notice[hidden] { display: none; }
-.eb-notice-wrap { flex: 0 0 auto; }
-.eb-notice { margin: 0; padding: 6px 8px; font-size: 14px; border: 1px solid #ffd479; border-radius: var(--ui-radius, 2px); }
+.eb-notice-wrap { flex: 0 0 auto; margin-top: -6px; } /* 비어 있을 때 flex gap 을 지운다(늘 그려 두어야 읽어 준다) */
+.eb-notice { margin: 6px 0 0; padding: 6px 8px; font-size: 14px; border: 1px solid #ffd479; border-radius: var(--ui-radius, 2px); }
 .eb-confirm { flex: 1 1 auto; }
+
+/* 낮은 화면의 고르기: 고르는 동안 조건이 바뀌지 않으니 위 왼쪽 판과 아래 판을 덮어도 된다. 보통 방식은 그대로. */
+@media (max-height: 480px) {
+  .ctl-panel.equipment-bag.is-pick {
+    top: calc(8px + env(safe-area-inset-top));
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
