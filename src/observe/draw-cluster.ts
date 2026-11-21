@@ -10,7 +10,9 @@ export function drawCluster(ctx: CanvasRenderingContext2D, frame: ObserveFrame, 
   const centre = t.position;
   if (!centre) return { notes: [] };
   const stars = fieldStarsAtEpoch(input);
-  const detail = clusterDetail(t, stars, frame.limitingMag, frame.shownFieldDeg, frame.optics.trueFovBasis);
+  const detail = clusterDetail(t, stars, frame.limitingMag, frame.shownFieldDeg, frame.optics.trueFovBasis, {
+    trueFovDeg: frame.optics.trueFovDeg,
+  });
   const notes: Note[] = detail.steps.map((s) => ({ text: s.textKo, basis: s.basis }));
   for (const s of inView(stars, centre, frame)) {
     fillDot(ctx, frame.cx + frame.px(s.x), frame.cy + frame.px(s.y), starRadiusPx(s.mag, frame.limitingMag, frame.radiusPx), starColor(s.ci));

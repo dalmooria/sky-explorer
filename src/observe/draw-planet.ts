@@ -34,7 +34,10 @@ export const MOON_COLOR = 'rgb(255, 255, 255)';
 
 export const JUPITER_BANDS_NOTE = '띠무늬는 이 화면에 그리지 않았어.';
 export const MARS_MARKINGS_NOTE = '표면의 무늬는 이 화면에 그리지 않았어.';
+/** 장비의 진짜 시야(optics.trueFovDeg ÷ 2) 밖의 위성. */
 export const moonsOutOfFieldNote = (names: string[]) => `위성 ${names.join(', ')}는 시야 밖에 있어.`;
+/** 진짜 시야 안이지만 확대한 화면(보이는 시야) 밖의 위성. */
+export const moonsOffScreenNote = (names: string[]) => `위성 ${names.join(', ')}는 확대한 화면 밖에 있어.`;
 export { DOT_ENLARGED_NOTE, EYE_TOO_FAINT_NOTE, SKY_TOO_BRIGHT_NOTE, TOO_FAINT_NOTE };
 /** 원판 단계(각지름 ≥ d)를 화면에서 점으로 그렸을 때. 원판·위상·둥근 모양의 단계 문장과 "점은 실제 크기보다…" 대신 이 한 문장. */
 export const DOT_FOR_DISK_NOTE = '이 장비로는 작은 원판으로 보이지만, 이 화면에서는 점으로 그렸어.';
@@ -168,12 +171,13 @@ function drawMoons(
   const orient = frame.optics.orientation;
   const r = starRadiusPx(MOON_MAG_ASSUMED, frame.limitingMag, frame.radiusPx);
   const outside: string[] = [];
+  const offScreen: string[] = [];
   const drawn: { x: number; y: number }[] = [];
   let merged = 0;
   for (const m of moons) {
     if (!detail.moonsShown.includes(m.id)) continue;
     if (m.sepArcsec / 3600 > frame.shownFieldDeg / 2) {
-      outside.push(MOON_NAME_KO[m.id]);
+      (m.sepArcsec / 3600 > frame.optics.trueFovDeg / 2 ? outside : offScreen).push(MOON_NAME_KO[m.id]);
       continue;
     }
     const o = fieldOffsetDeg(m.sepArcsec / 3600, m.paDeg, q, orient);
@@ -192,6 +196,7 @@ function drawMoons(
   const seen = visibleGroups(drawn, 2 * r + MOON_MIN_GAP_PX);
   if (seen > 0) addNote({ text: moonsCountNote(seen), basis: 'assumed' });
   else if (merged > 0) addNote(frame.zoom < 16 ? { text: ZOOM_HINT } : { text: MOONS_TOO_CLOSE_NOTE, basis: 'assumed' });
+  if (offScreen.length > 0) addNote({ text: moonsOffScreenNote(offScreen), basis: fieldGeometryBasis(frame.optics) });
   if (outside.length > 0) addNote({ text: moonsOutOfFieldNote(outside), basis: fieldGeometryBasis(frame.optics) });
   const hidden = moons.filter((m) => m.state !== 'visible').map((m) => MOON_NAME_KO[m.id]);
   if (hidden.length > 0) addNote({ text: moonsHiddenNote(hidden), basis: 'calculated' });

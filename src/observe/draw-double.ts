@@ -38,9 +38,13 @@ interface Group {
   mag: number;
   ci: number | null;
   inField: boolean;
+  inTrueField: boolean;
 }
 
+/** 장비의 진짜 시야(optics.trueFovDeg ÷ 2) 밖. */
 export const outOfFieldNote = (label: string) => `짝별 ${label}는 시야 밖에 있어.`;
+/** 진짜 시야 안이지만 확대한 화면(보이는 시야) 밖. */
+export const offScreenNote = (label: string) => `짝별 ${label}는 확대한 화면 밖에 있어.`;
 
 const flux = (mag: number) => Math.pow(10, -0.4 * mag);
 
@@ -80,10 +84,12 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   const groups = new Map<string, Group>();
   for (const m of members) {
     const root = find(m.label);
-    const inField = m.label === PRIMARY ? true : tierOf.get(m.label)?.inField ?? false;
+    const info = tierOf.get(m.label);
+    const inField = m.label === PRIMARY ? true : info?.inField ?? false;
+    const inTrueField = m.label === PRIMARY ? true : info?.inTrueField ?? false;
     const g = groups.get(root);
     if (!g) {
-      groups.set(root, { root, east: m.east, north: m.north, mag: m.mag, ci: m.ci, inField });
+      groups.set(root, { root, east: m.east, north: m.north, mag: m.mag, ci: m.ci, inField, inTrueField });
       continue;
     }
     const fa = flux(g.mag);
@@ -93,12 +99,13 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     if (m.mag < g.mag) g.ci = m.ci;
     g.mag = -2.5 * Math.log10(fa + fb);
     g.inField = g.inField || inField;
+    g.inTrueField = g.inTrueField || inTrueField;
   }
 
   // 화면 자리(px)와 반지름
   const placed = new Map<
     string,
-    { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean; mergedAway?: boolean; trueX?: number; trueY?: number; trueR?: number }
+    { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean; inTrueField: boolean; mergedAway?: boolean; trueX?: number; trueY?: number; trueR?: number }
   >();
   for (const g of groups.values()) {
     const sepDeg = Math.hypot(g.east, g.north) / 3600;
@@ -111,6 +118,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
       mag: g.mag,
       ci: g.ci,
       inField: g.inField,
+      inTrueField: g.inTrueField,
     });
   }
   // 겹친 두 점: 떨어져 보이면 밝기 중심을 지킨 채 당긴다
@@ -174,10 +182,11 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     b.r = Math.max(MIN_DOT_PX, Math.min(b.r, b.r * f));
     addNote({ text: SMALLER_DOTS_NOTE, basis: 'assumed' });
   }
-  // 시야 밖의 짝별은 그리지 않는다(그 짝별이 홀로 묶음일 때)
+  // 시야 밖의 짝별은 그리지 않는다(그 짝별이 홀로 묶음일 때). 장비의 진짜 시야 밖이면 "시야 밖", 진짜 시야 안인데
+  // 확대한 화면 밖이면 "확대한 화면 밖"이라고 한다. 둘 다 시야(가정이면 근사)에서 나온 계산이다.
   for (const c of comps) {
     const g = placed.get(find(c.label));
-    if (g && !g.inField) addNote({ text: outOfFieldNote(c.label), basis: fieldGeometryBasis(frame.optics) });
+    if (g && !g.inField) addNote({ text: g.inTrueField ? offScreenNote(c.label) : outOfFieldNote(c.label), basis: fieldGeometryBasis(frame.optics) });
   }
 
   // 둘레의 별, 그다음 이중성(어두운 것부터)

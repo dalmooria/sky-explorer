@@ -19,6 +19,7 @@ import {
   MOON_COLOR,
   moonsCountNote,
   moonsHiddenNote,
+  moonsOffScreenNote,
   moonsOutOfFieldNote,
   MOONS_TOO_CLOSE_NOTE,
   PLANET_COLORS,
@@ -283,7 +284,8 @@ describe('그리기: 목성과 위성', () => {
 
   it('시야 밖의 위성은 그리지 않고 한 문장으로, 목성 앞뒤의 위성은 "○○는 지금 목성 앞이나 뒤에 있어서 안 보여."', () => {
     const f = frameOf(XCEL8, 16);
-    const field = (f.shownFieldDeg * 3600) / 2;
+    // 시야 밖 = 진짜 시야(장비의 시야) 밖(전체 검토 고침 5). 확대한 화면 밖은 다른 문장이다(아래 시험).
+    const field = (f.optics.trueFovDeg * 3600) / 2;
     const moons: JupiterMoon[] = [
       { id: 'io', sepArcsec: 10, paDeg: 80, state: 'transit' },
       { id: 'europa', sepArcsec: 12, paDeg: 260, state: 'behind' },
@@ -535,12 +537,14 @@ describe('고침 1: 위성의 수는 그린 위성만 센다', () => {
     expect(r.texts).toContain(moonsCountNote(groups));
   });
 
-  it('70AZ·10mm 확대 16: 네 위성 모두 시야 밖이면 시야 밖 안내만(수의 문장 없음)', () => {
+  it('70AZ·10mm 확대 16: 네 위성 모두 확대한 화면 밖이면(진짜 시야 안) 화면 밖 안내만(수의 문장 없음)', () => {
     const f = frameOf(S70_10, 16, 25);
     const v = planetView('jupiter', seoul, new Date('2026-11-23T20:40:00Z'));
     const r = run((ctx) => drawPlanetView(ctx, f, v), f);
     expect(moonDots(r.draws)).toBe(0);
-    expect(r.texts.some((t) => t.startsWith('위성 ') && t.endsWith('시야 밖에 있어.'))).toBe(true);
+    for (const m of v.moons!) if (m.state === 'visible') expect(m.sepArcsec / 3600).toBeLessThan(f.optics.trueFovDeg / 2);
+    expect(r.texts.some((t) => t.startsWith('위성 ') && t.endsWith('는 확대한 화면 밖에 있어.'))).toBe(true);
+    expect(r.texts.some((t) => t.startsWith('위성 ') && t.endsWith('는 시야 밖에 있어.'))).toBe(false);
     expect(r.texts.some((t) => t.includes('목성 곁') || t.includes('알아볼 수'))).toBe(false);
     expect(r.texts).not.toContain(MOONS_TOO_CLOSE_NOTE);
   });
@@ -751,5 +755,27 @@ describe('전체 검토 고침 1: 토성도 하늘 밝기로 줄어든 한계 �
     const rb = run((ctx) => drawSaturnView(ctx, fb, { ...base, magnitude: 12 }), fb);
     expect(rb.draws).toEqual([]);
     expect(rb.result.notes).toEqual([{ text: TOO_FAINT_NOTE, basis: 'assumed' }]);
+  });
+});
+
+describe('전체 검토 고침 5: 목성의 위성 — 진짜 시야 밖과 확대한 화면 밖', () => {
+  it('8"·X-Cel 확대 16: 화면 밖이지만 진짜 시야 안이면 "위성 ○○는 확대한 화면 밖에 있어.", 진짜 시야 밖이면 "위성 ○○는 시야 밖에 있어."', () => {
+    const f = frameOf(XCEL8, 16);
+    const screen = (f.shownFieldDeg * 3600) / 2;
+    const field = (f.optics.trueFovDeg * 3600) / 2;
+    const moons: JupiterMoon[] = [
+      { id: 'ganymede', sepArcsec: screen + 30, paDeg: 80, state: 'visible' },
+      { id: 'callisto', sepArcsec: field + 100, paDeg: 260, state: 'visible' },
+    ];
+    const r = run((ctx) => drawPlanetView(ctx, f, sample({ body: 'jupiter', angularDiameterArcsec: 45, moons })), f);
+    expect(fullCircles(r.draws).filter((c) => c.fillStyle === MOON_COLOR)).toHaveLength(0);
+    expect(r.result.notes).toContainEqual({ text: '위성 가니메데는 확대한 화면 밖에 있어.', basis: 'calculated' });
+    expect(r.result.notes).toContainEqual({ text: '위성 칼리스토는 시야 밖에 있어.', basis: 'calculated' });
+    expect(moonsOffScreenNote(['가니메데'])).toBe('위성 가니메데는 확대한 화면 밖에 있어.');
+    // 확대 1 에서는 가니메데가 화면 안이라 그린다
+    const f1 = frameOf(XCEL8, 1);
+    const r1 = run((ctx) => drawPlanetView(ctx, f1, sample({ body: 'jupiter', angularDiameterArcsec: 45, moons })), f1);
+    expect(r1.texts).not.toContain('위성 가니메데는 확대한 화면 밖에 있어.');
+    expect(r1.texts).toContain('위성 칼리스토는 시야 밖에 있어.');
   });
 });

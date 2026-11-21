@@ -10,9 +10,9 @@ import { PLACES } from '../data/places';
 import { allEquipment, equipmentLabel, type Equipment } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
 import { HAS_WDS, TARGETS, targetById, type DoubleComponent, type Target } from '../targets/targets';
-import { clusterDetail, doubleDetail, saturnDetail } from './detail';
+import { clusterDetail, doubleDetail, fieldGeometryBasis, saturnDetail } from './detail';
 import { drawCluster } from './draw-cluster';
-import { CANNOT_SPLIT_NOTE, drawDouble, outOfFieldNote, SMALLER_DOTS_NOTE } from './draw-double';
+import { CANNOT_SPLIT_NOTE, drawDouble, offScreenNote, outOfFieldNote, SMALLER_DOTS_NOTE } from './draw-double';
 import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
 import { drawPlanet } from './draw-planet';
 import { CASSINI_THINNER_NOTE, DOT_ENLARGED_NOTE, drawSaturn, ENLARGED_SHAPE_NOTE, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
@@ -972,22 +972,23 @@ describe('그리기: 알비레오', () => {
     expect(dotsNearCentre(re.draws, fe, fe.px(240 / 3600) + 1)).toHaveLength(1);
   });
 
-  it('시야 밖의 짝별은 그리지 않고 "짝별 ○○는 시야 밖에 있어."', () => {
+  it('화면 밖의 짝별은 그리지 않고 "짝별 ○○는 확대한 화면 밖에 있어." (8"·X-Cel 확대 4: Alcor 는 진짜 시야 안, 전체 검토 고침 5)', () => {
     const mizar = targetById('mizar')!;
     const f = frameOf(XCEL8, 4);
     const r = run((ctx) => drawDouble(ctx, f, input(mizar)), f);
-    expect(r.texts).toContain('짝별 Alcor는 시야 밖에 있어.');
-    expect(r.result.notes).toContainEqual({ text: '짝별 Alcor는 시야 밖에 있어.', basis: 'calculated' });
-    expect(r.texts).not.toContain('짝별 B는 시야 밖에 있어.');
+    expect(r.texts).toContain('짝별 Alcor는 확대한 화면 밖에 있어.');
+    expect(r.result.notes).toContainEqual({ text: '짝별 Alcor는 확대한 화면 밖에 있어.', basis: 'calculated' });
+    expect(r.texts).not.toContain('짝별 Alcor는 시야 밖에 있어.');
+    expect(r.texts).not.toContain('짝별 B는 확대한 화면 밖에 있어.');
     for (const c of filledCircles(r.draws)) expect(Math.hypot(c.cx - f.cx, c.cy - f.cy)).toBeLessThanOrEqual(f.radiusPx);
   });
 
-  it('시야 밖 짝별 안내의 근거: 가정한 시야(70AZ·20mm)면 근사, 계산한 시야(8"·X-Cel)면 계산', () => {
+  it('화면 밖 짝별 안내의 근거: 가정한 시야(70AZ·20mm)면 근사, 계산한 시야(8"·X-Cel)면 계산', () => {
     const mizar = targetById('mizar')!;
     const f = frameOf(S70, 16);
     expect(f.optics.trueFovBasis).toBe('assumed');
     const r = run((ctx) => drawDouble(ctx, f, input(mizar)), f);
-    expect(r.result.notes).toContainEqual({ text: '짝별 Alcor는 시야 밖에 있어.', basis: 'derived' });
+    expect(r.result.notes).toContainEqual({ text: '짝별 Alcor는 확대한 화면 밖에 있어.', basis: 'derived' });
   });
 });
 
@@ -1119,6 +1120,7 @@ const SIZES = [SIZE, { width: 580, height: 580 }]; // 관측창 반지름 100, 2
 const DAY = { sunAltDeg: 5, moonAltDeg: -30, moonWash: 0 };
 const NO_BASIS_OK = new Set([ZOOM_HINT]); // 지시문이다(주장이 아니다)
 const OUT_NOTE = /^짝별 .+는 시야 밖에 있어\.$/;
+const OFF_SCREEN_NOTE = /^짝별 .+는 확대한 화면 밖에 있어\.$/;
 const ZERO_NOTES = ['자료 안에서는 보이는 별이 없어.', '이 장비로는 성단의 별이 보이지 않아.'];
 const flux = (mag: number) => 10 ** (-0.4 * mag);
 const magOfFlux = (f: number) => -2.5 * Math.log10(f);
@@ -1183,6 +1185,7 @@ interface DoubleModel {
   cannot: boolean;
   merged: string[];
   outOfField: string[];
+  offScreen: string[];
 }
 
 /** 이중성 그림의 기대값. 그리는 쪽의 코드를 쓰지 않고 doubleDetail 의 단계와 갈라짐 규칙(틈 ≥ 1px, 확대 16 에서 점 줄이기, 2px 아래면 한 점)만으로 짠다. */
@@ -1201,7 +1204,7 @@ function modelDouble(t: Target, f: ObserveFrame): DoubleModel {
   const parent = new Map(labels.map((l) => [l, l]));
   const root = (l: string): string => (parent.get(l) === l ? l : root(parent.get(l)!));
   for (const c of comps) if (tier.get(c.label)!.tier === 'single' && root(c.label) !== root(c.from)) parent.set(root(c.label), root(c.from));
-  interface G extends Dot { inField: boolean; away: boolean; partner?: G; tx?: number; ty?: number; tr?: number }
+  interface G extends Dot { inField: boolean; inTrue: boolean; away: boolean; partner?: G; tx?: number; ty?: number; tr?: number }
   const groups = new Map<string, G>();
   for (const r of new Set(labels.map(root))) {
     const ms = labels.filter((l) => root(l) === r);
@@ -1214,10 +1217,12 @@ function modelDouble(t: Target, f: ObserveFrame): DoubleModel {
     groups.set(r, {
       x: p.x, y: p.y, mag, r: starRadiusPx(mag, f.limitingMag, f.radiusPx),
       inField: ms.some((l) => l === 'primary' || tier.get(l)!.inField), away: false,
+      // 장비의 진짜 시야(반지름 = trueFovDeg ÷ 2) 안인가: 시험 안에서 따로 잰다
+      inTrue: ms.some((l) => l === 'primary' || Math.hypot(at(l).e, at(l).n) <= (f.optics.trueFovDeg * 3600) / 2),
     });
   }
   const G = (l: string) => groups.get(root(l))!;
-  const out: DoubleModel = { dots: [], drawn: new Map(), hint: false, smaller: false, cannot: false, merged: [], outOfField: [] };
+  const out: DoubleModel = { dots: [], drawn: new Map(), hint: false, smaller: false, cannot: false, merged: [], outOfField: [], offScreen: [] };
   // 겹친 두 점: 밝기 중심은 두고 가운데 사이를 0.8(r + r) 까지 당긴다
   for (const c of comps) {
     if (tier.get(c.label)!.tier !== 'elongated') continue;
@@ -1270,7 +1275,7 @@ function modelDouble(t: Target, f: ObserveFrame): DoubleModel {
     b.r = Math.max(0.5, Math.min(b.r, b.r * k));
     out.smaller = true;
   }
-  for (const c of comps) if (!G(c.label).inField) out.outOfField.push(c.label);
+  for (const c of comps) if (!G(c.label).inField) (G(c.label).inTrue ? out.offScreen : out.outOfField).push(c.label);
   out.dots = [...groups.values()].filter((g) => g.inField && !g.away && g.mag <= f.limitingMag);
   const isDrawn = (g: G): boolean => (g.away ? isDrawn(g.partner!) : g.inField && g.mag <= f.limitingMag);
   for (const c of comps) out.drawn.set(c.label, isDrawn(G(c.label)));
@@ -1352,8 +1357,10 @@ describe('전수: 모든 이중성 × 12가지 장비 × 확대 3단계 × 관�
               expect(r.texts.includes(CANNOT_SPLIT_NOTE), `${tag}: 갈라 그릴 수 없다는 안내`).toBe(m.cannot);
               const outTexts = r.texts.filter((x) => OUT_NOTE.test(x));
               expect(outTexts.sort(), `${tag}: 시야 밖 안내는 한 번씩`).toEqual(m.outOfField.map(outOfFieldNote).sort());
-              // 합쳐진 짝과 시야 밖의 짝별은 단계 문장을 말하지 않는다
-              const quiet = new Set([...m.merged, ...m.outOfField]);
+              const offTexts = r.texts.filter((x) => OFF_SCREEN_NOTE.test(x));
+              expect(offTexts.sort(), `${tag}: 확대한 화면 밖 안내는 한 번씩`).toEqual(m.offScreen.map(offScreenNote).sort());
+              // 합쳐진 짝과 시야(화면) 밖의 짝별은 단계 문장을 말하지 않는다
+              const quiet = new Set([...m.merged, ...m.outOfField, ...m.offScreen]);
               const labelOfStep = (id: string): string | null => {
                 if (id === 'double-alcor-cited') return 'Alcor';
                 if (id === 'double-epsilon-cited') return 'ε² C';
@@ -1368,7 +1375,7 @@ describe('전수: 모든 이중성 × 12가지 장비 × 확대 3단계 × 관�
               // 짝별마다 둘 중 하나: (단계 문장이 있고 점이나 합친 묶음이 그려져 있다) 또는 (시야 밖 안내)
               for (const c of t.double!.components) {
                 const stepShown = det.steps.some((st) => st.id === `double-${c.label}` && r.texts.includes(st.textKo));
-                const named = r.texts.includes(outOfFieldNote(c.label));
+                const named = r.texts.includes(outOfFieldNote(c.label)) || r.texts.includes(offScreenNote(c.label));
                 const drawnForIt = m.drawn.get(c.label)!;
                 expect(named !== (stepShown && drawnForIt), `${tag}: ${c.label} 은 둘 중 하나 (단계 ${stepShown}, 그림 ${drawnForIt}, 시야 밖 안내 ${named})`).toBe(true);
               }
@@ -1377,7 +1384,7 @@ describe('전수: 모든 이중성 × 12가지 장비 × 확대 3단계 × 관�
               seen.hint += m.hint ? 1 : 0;
               seen.smaller += m.smaller ? 1 : 0;
               seen.cannot += m.cannot ? 1 : 0;
-              seen.out += m.outOfField.length;
+              seen.out += m.outOfField.length + m.offScreen.length;
               seen.merged += m.merged.length;
             }
           }
@@ -1469,7 +1476,10 @@ describe('전수: 모든 산개성단 × 12가지 장비 × 확대 3단계 × �
               const fits = major / 60 <= f.shownFieldDeg;
               expect(det.fitsInField, `${tag}: fitsInField`).toBe(fits);
               expect(r.texts.includes('성단이 시야에 다 들어와.'), `${tag}: 시야에 다 들어옴 문장`).toBe(fits);
-              expect(r.texts.includes('성단이 시야보다 커서 일부만 보여.')).toBe(!fits);
+              // 시야 = 장비의 진짜 시야. 진짜 시야에는 들어오는데 확대한 화면보다 크면 화면의 문장(전체 검토 고침 5)
+              const fitsTrue = major / 60 <= f.optics.trueFovDeg;
+              expect(r.texts.includes('성단이 시야보다 커서 일부만 보여.'), `${tag}: 시야보다 큼`).toBe(!fitsTrue);
+              expect(r.texts.includes('성단이 확대한 화면보다 커서 일부만 보여.'), `${tag}: 화면보다 큼`).toBe(!fits && fitsTrue);
             }
           }
         }
@@ -1617,12 +1627,49 @@ describe('그리기: 미자르와 거문고자리 엡실론 (작업 15)', () => 
     }
   });
 
-  it.runIf(HAS_WDS)('엡실론: 확대해서 시야 밖으로 나간 짝별은 그리지 않고 한 번씩 안내한다', () => {
+  it.runIf(HAS_WDS)('엡실론: 확대해서 화면 밖으로 나간 짝별은 그리지 않고 한 번씩 "확대한 화면 밖"이라고 안내한다', () => {
     const f = frameOf(XCEL8, 16, 37, SIZES[1]);
     const r = run((ctx) => drawDouble(ctx, f, inp(eps)), f);
-    expect(r.texts.filter((x) => OUT_NOTE.test(x)).sort()).toEqual([outOfFieldNote('ε² C'), outOfFieldNote('ε² D')].sort());
-    expect(r.result.notes).toContainEqual({ text: outOfFieldNote('ε² C'), basis: 'calculated' });
+    expect(r.texts.filter((x) => OFF_SCREEN_NOTE.test(x)).sort()).toEqual([offScreenNote('ε² C'), offScreenNote('ε² D')].sort());
+    expect(r.texts.filter((x) => OUT_NOTE.test(x))).toEqual([]);
+    expect(r.result.notes).toContainEqual({ text: offScreenNote('ε² C'), basis: 'calculated' });
     const dots = dotsNearCentre(r.draws, f, f.radiusPx);
     for (const d of dots) expect(Math.hypot(d.cx - f.cx, d.cy - f.cy)).toBeLessThanOrEqual(f.radiusPx);
+  });
+});
+
+describe('전체 검토 고침 5: "시야 밖"은 진짜 시야로, 확대한 화면 밖은 따로 말한다', () => {
+  const T130_25: Equipment = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-25mm' };
+  it('미자르 130mm·25mm 확대 16: Alcor 는 "짝별 Alcor는 확대한 화면 밖에 있어." (진짜 시야 안)', () => {
+    const mizar = targetById('mizar')!;
+    const f = frameOf(T130_25, 16);
+    expect(715.5).toBeLessThan((f.optics.trueFovDeg * 3600) / 2);
+    expect(715.5).toBeGreaterThan((f.shownFieldDeg * 3600) / 2);
+    const r = run((ctx) => drawDouble(ctx, f, input(mizar)), f);
+    expect(r.result.notes).toContainEqual({ text: offScreenNote('Alcor'), basis: fieldGeometryBasis(f.optics) });
+    expect(offScreenNote('Alcor')).toBe('짝별 Alcor는 확대한 화면 밖에 있어.');
+    expect(r.texts).not.toContain(outOfFieldNote('Alcor'));
+    expect(r.texts.some((t) => t.startsWith('Alcor:'))).toBe(false);
+  });
+  it('70AZ·20mm(가정한 시야) 확대 16: 확대한 화면 밖 안내의 근거는 근사, 진짜 시야 밖(가짜 쌍)이면 "시야 밖에 있어."', () => {
+    const mizar = targetById('mizar')!;
+    const f = frameOf(S70, 16);
+    const r = run((ctx) => drawDouble(ctx, f, input(mizar)), f);
+    expect(r.result.notes).toContainEqual({ text: offScreenNote('Alcor'), basis: 'derived' });
+    // 진짜 시야 밖: 실제 짝별은 모든 장비의 진짜 시야 안이라 Alcor 를 멀리 옮긴 가짜 쌍으로 본다
+    const fx = frameOf(XCEL8, 1);
+    const far: Target = { ...mizar, double: { ...mizar.double!, components: mizar.double!.components.map((c) => (c.label === 'Alcor' ? { ...c, sepArcsec: (fx.optics.trueFovDeg * 3600) / 2 + 60 } : c)) } };
+    const rx = run((ctx) => drawDouble(ctx, fx, input(far)), fx);
+    expect(rx.result.notes).toContainEqual({ text: outOfFieldNote('Alcor'), basis: 'calculated' });
+    expect(rx.texts).not.toContain(offScreenNote('Alcor'));
+  });
+  it('산개성단: 플레이아데스 쌍안경 확대 4 는 "성단이 확대한 화면보다 커서 일부만 보여.", 확대 1 은 "성단이 시야에 다 들어와."', () => {
+    const p = targetById('pleiades')!;
+    const r4 = run((ctx) => drawCluster(ctx, frameOf(BINO, 4), input(p)), frameOf(BINO, 4));
+    expect(r4.texts).toContain('성단이 확대한 화면보다 커서 일부만 보여.');
+    const r1 = run((ctx) => drawCluster(ctx, frameOf(BINO, 1), input(p)), frameOf(BINO, 1));
+    expect(r1.texts).toContain('성단이 시야에 다 들어와.');
+    const r70 = run((ctx) => drawCluster(ctx, frameOf(S70, 4), input(p)), frameOf(S70, 4));
+    expect(r70.texts).toContain('성단이 시야보다 커서 일부만 보여.');
   });
 });

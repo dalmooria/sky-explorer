@@ -13,11 +13,16 @@ export interface MoonDetail { diskFraction: number; featureArcsec: number; mapLi
 export type RingTier = 'none' | 'ears' | 'ring' | 'cassini';
 export interface SaturnDetail { ring: RingTier; gapArcsec: number; cassiniArcsec: number; steps: DetailStep[] }
 export type SplitTier = 'single' | 'elongated' | 'split';
-export interface DoubleDetail { components: { label: string; tier: SplitTier; inField: boolean }[]; steps: DetailStep[] }
+/**
+ * inField: 보이는 시야(확대한 화면, 반지름 = shownFieldDeg ÷ 2) 안. 그릴지는 이것으로 정한다.
+ * inTrueField: 장비의 진짜 시야(반지름 = optics.trueFovDeg ÷ 2) 안. "시야 밖"과 "확대한 화면 밖"을 가르는 데 쓴다.
+ */
+export interface DoubleDetail { components: { label: string; tier: SplitTier; inField: boolean; inTrueField: boolean }[]; steps: DetailStep[] }
 /** visibleStars: 성단 안(중심에서 긴 축 ÷ 2 이내)이면서 보이는 시야 안이고 한계 등급 이내인 별의 수. 화면에는 성단 밖의 별도 함께 그려진다. */
 /** atLeast: 자료의 한계 때문에 visibleStars 가 "이 수 이상"인 경우(= dataLimited). 화면도 같은 말로 안내한다. */
 export interface PlanetDetail { disk: 'point' | 'disk'; phase: boolean; moonsShown: MoonId[]; steps: DetailStep[] }
-export interface ClusterDetail { visibleStars: number; fitsInField: boolean; dataLimited: boolean; atLeast: boolean; steps: DetailStep[] }
+/** fitsInField: 보이는 시야(확대한 화면)에 다 들어온다. fitsTrueField: 장비의 진짜 시야에 다 들어온다. */
+export interface ClusterDetail { visibleStars: number; fitsInField: boolean; fitsTrueField: boolean; dataLimited: boolean; atLeast: boolean; steps: DetailStep[] }
 
 /** 찾아본 안내 자료(2026-11-21 확인). 문서 docs/observing-reference.md 에 인용문을 적었다. */
 export const SOURCE_CELESTRON_SATURN = 'https://www.celestron.com/blogs/knowledgebase/the-ultimate-guide-to-observing-saturn';
@@ -193,6 +198,7 @@ export function doubleDetail(t: Target, o: OpticsResult, shownFieldDeg: number):
   const d = o.smallestDetailArcsec;
   const comps = t.double?.components ?? [];
   const radiusArcsec = (shownFieldDeg * 3600) / 2;
+  const trueRadiusArcsec = (o.trueFovDeg * 3600) / 2;
   const components: DoubleDetail['components'] = [];
   const steps: DetailStep[] = [];
   // 맨눈에서 한 별이라고 출처가 말한 쌍과, 그 쌍에서 잰 짝별
@@ -205,8 +211,11 @@ export function doubleDetail(t: Target, o: OpticsResult, shownFieldDeg: number):
     const overridden = eyeSingle.has(c.label);
     const tier: SplitTier = overridden ? 'single' : tierOf(c.sepArcsec, d);
     const p = positionOf(c.label, comps);
-    const inField = Math.hypot(p.east, p.north) <= radiusArcsec;
-    components.push({ label: c.label, tier, inField });
+    const sep = Math.hypot(p.east, p.north);
+    const inField = sep <= radiusArcsec;
+    // 진짜 시야는 보이는 시야보다 좁지 않다(확대 ≥ 1). 보이는 시야 안이면 진짜 시야 안으로 본다.
+    const inTrueField = inField || sep <= trueRadiusArcsec;
+    components.push({ label: c.label, tier, inField, inTrueField });
     const word = { split: '두 별로 갈라져 보여.', elongated: '길쭉하게 보여.', single: '한 별로 보여.' }[tier];
     if (overridden && EYE_SINGLE_OVERRIDES.some((ov) => ov.targetId === t.id && ov.label === c.label)) {
       steps.push({
@@ -256,6 +265,11 @@ export function clusterDetail(
   shownFieldDeg: number,
   /** 보이는 시야의 근거(optics.trueFovBasis). 모르면 가정으로 본다. */
   fieldBasis: Basis = 'assumed',
+  /**
+   * trueFovDeg: 장비의 진짜 시야(확대하기 전). 없으면 보이는 시야와 같다고 본다.
+   * instrumentLimitMag: 하늘 밝기를 빼기 전의 장비의 한계 등급. 없으면 limitingMag 와 같다고 본다(하늘 탓이 없다).
+   */
+  opts: { trueFovDeg?: number; instrumentLimitMag?: number } = {},
 ): ClusterDetail {
   const majorArcmin = t.sizeArcmin?.major ?? null;
   const sizeKnown = majorArcmin !== null;
@@ -263,7 +277,7 @@ export function clusterDetail(
   const steps: DetailStep[] = [];
   if (!Number.isFinite(limitingMag) || !Number.isFinite(shownFieldDeg)) {
     steps.push({ id: 'cluster-limit-unknown', textKo: '얼마나 어두운 별까지 보이는지 몰라서 별을 세지 않았어.', basis: 'assumed' });
-    return { visibleStars: 0, fitsInField: false, dataLimited: true, atLeast: true, steps };
+    return { visibleStars: 0, fitsInField: false, fitsTrueField: false, dataLimited: true, atLeast: true, steps };
   }
   const clusterRadiusDeg = sizeKnown ? majorArcmin / 60 / 2 : UNKNOWN_SIZE_RADIUS_DEG;
   const fieldRadiusDeg = shownFieldDeg / 2;
@@ -276,7 +290,9 @@ export function clusterDetail(
       if (sep <= clusterRadiusDeg && sep <= fieldRadiusDeg) visibleStars++;
     }
   }
+  const trueFovDeg = opts.trueFovDeg ?? shownFieldDeg;
   const fitsInField = sizeKnown && majorArcmin / 60 <= shownFieldDeg;
+  const fitsTrueField = fitsInField || (sizeKnown && majorArcmin / 60 <= trueFovDeg);
   const dataLimited = limitingMag > completeTo;
   steps.push({
     id: 'cluster-count',
@@ -286,7 +302,8 @@ export function clusterDetail(
   if (sizeKnown) {
     steps.push({
       id: 'cluster-fits',
-      textKo: fitsInField ? '성단이 시야에 다 들어와.' : '성단이 시야보다 커서 일부만 보여.',
+      // 시야 = 장비의 진짜 시야. 진짜 시야에는 들어오는데 확대한 화면보다 크면 그렇게 말한다.
+      textKo: fitsInField ? '성단이 시야에 다 들어와.' : fitsTrueField ? '성단이 확대한 화면보다 커서 일부만 보여.' : '성단이 시야보다 커서 일부만 보여.',
       // 시야가 계산이고 성단의 크기가 출처에서 온 것일 때만 계산이다.
       basis: (fieldBasis === 'calculated' || fieldBasis === 'cited') && t.sizeArcmin?.basis === 'cited' ? 'calculated' : 'derived',
     });
@@ -304,7 +321,7 @@ export function clusterDetail(
       basis: 'derived',
     });
   }
-  return { visibleStars, fitsInField, dataLimited, atLeast: dataLimited, steps };
+  return { visibleStars, fitsInField, fitsTrueField, dataLimited, atLeast: dataLimited, steps };
 }
 
 /** 그 단계의 세부가 이 틀에서 2px 이상으로 보이는가. 아니면 ZOOM_HINT 를 안내한다. */
@@ -389,6 +406,8 @@ export interface FuzzyDetail { visible: FuzzyVisibility; pointLike: boolean; fit
 /** 얼룩의 가장 진한 곳의 최대 진하기(가정). */
 export const FUZZY_MAX_OPACITY = 0.6;
 /** 진하기가 사출동공에 따라 줄어드는 정도(가정): 0.35 + 0.65 × min(1, 사출동공 ÷ 7mm). 눈동자 7mm 이상이면 눈이 빛을 다 받는다고 본다. */
+/** 긴 축이 진짜 시야의 이 배보다 크면 "훨씬 커서 가운데만"이라고 말한다(가정). */
+export const FUZZY_MUCH_LARGER_RATIO = 1.5;
 export const FUZZY_PUPIL_BASE = 0.35;
 export const FUZZY_PUPIL_SLOPE = 0.65;
 /** 흐리게(faint, unknown) 보이는 대상의 진하기에 곱하는 값(가정). */
@@ -403,7 +422,12 @@ export const FUZZY_TEXT = {
   unknown: '이 대상은 밝기 자료가 없어서 흐리게 그렸어.',
   point: '작은 점처럼 보여.',
   fits: '시야에 다 들어와.',
-  larger: '시야보다 훨씬 커서 가운데만 보여.',
+  /** 긴 축이 진짜 시야보다 크고 1.5배 이하. */
+  larger: '시야보다 커서 일부만 보여.',
+  /** 긴 축이 진짜 시야의 1.5배보다 크다. */
+  muchLarger: '시야보다 훨씬 커서 가운데만 보여.',
+  /** 진짜 시야에는 들어오는데 확대한 화면보다 크다(확대 4·16). */
+  largerThanScreen: '확대한 화면보다 커서 일부만 보여.',
   sizeUnknown: '크기를 몰라서 작은 점으로 그렸어.',
   grey: '사진과 달리 눈으로는 회색으로 보여.',
   blueBand: '밝기는 파란빛 기준의 값이야.',
@@ -438,9 +462,17 @@ export function fuzzyDetail(t: Target, o: OpticsResult, sky: { limitingMag: numb
   } else if (pointLike) {
     steps.push({ id: 'fuzzy-point', textKo: FUZZY_TEXT.point, basis: 'assumed' });
   } else {
+    // 시야 = 장비의 진짜 시야(확대하기 전). 진짜 시야에는 들어오는데 확대한 화면만 넘으면 화면의 문장이다.
+    const majorDeg = size.major / 60;
+    const which = fitsInField
+      ? { id: 'fuzzy-fits', textKo: FUZZY_TEXT.fits }
+      : majorDeg <= o.trueFovDeg
+        ? { id: 'fuzzy-larger-screen', textKo: FUZZY_TEXT.largerThanScreen }
+        : majorDeg > FUZZY_MUCH_LARGER_RATIO * o.trueFovDeg
+          ? { id: 'fuzzy-much-larger', textKo: FUZZY_TEXT.muchLarger }
+          : { id: 'fuzzy-larger', textKo: FUZZY_TEXT.larger };
     steps.push({
-      id: fitsInField ? 'fuzzy-fits' : 'fuzzy-larger',
-      textKo: fitsInField ? FUZZY_TEXT.fits : FUZZY_TEXT.larger,
+      ...which,
       // 시야가 계산이거나 출처가 있고 대상의 크기가 출처에서 온 것일 때만 계산이다(순수한 기하).
       basis: fieldGeometryBasis(o) === 'calculated' && size.basis === 'cited' ? 'calculated' : 'derived',
     });

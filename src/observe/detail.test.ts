@@ -819,7 +819,7 @@ describe('fuzzyDetail', () => {
         expect(new Set(d.steps.map((s) => s.id)).size).toBe(d.steps.length);
         expect(new Set(texts(d)).size).toBe(d.steps.length);
         for (const s of d.steps) {
-          if (s.id === 'fuzzy-fits' || s.id === 'fuzzy-larger') {
+          if (s.id === 'fuzzy-fits' || s.id === 'fuzzy-larger' || s.id === 'fuzzy-much-larger' || s.id === 'fuzzy-larger-screen') {
             const field = c.o.trueFovBasis === 'calculated' || c.o.trueFovBasis === 'cited';
             expect(s.basis, `${t.id} | ${c.label}`).toBe(field && t.sizeArcmin!.basis === 'cited' ? 'calculated' : 'derived');
           } else expect(s.basis, `${t.id} | ${c.label} | ${s.id}`).toBe('assumed');
@@ -828,7 +828,7 @@ describe('fuzzyDetail', () => {
         if (d.visible === 'none' || d.visible === 'unknown') expect(d.steps[0].id).toMatch(/^fuzzy-(none|unknown)/);
         // size sentence before the grey/band/orientation/R19 sentences
         const ids = d.steps.map((s) => s.id);
-        const order = ['fuzzy-point', 'fuzzy-fits', 'fuzzy-larger', 'fuzzy-grey', 'fuzzy-band-b', 'fuzzy-no-orientation', 'fuzzy-globular-stars'];
+        const order = ['fuzzy-point', 'fuzzy-fits', 'fuzzy-larger', 'fuzzy-much-larger', 'fuzzy-larger-screen', 'fuzzy-grey', 'fuzzy-band-b', 'fuzzy-no-orientation', 'fuzzy-globular-stars'];
         const idx = ids.map((i) => order.indexOf(i)).filter((i) => i >= 0);
         expect(idx).toEqual([...idx].sort((a, b) => a - b));
         if (d.visible === 'none') expect(ids.length).toBe(1);
@@ -847,5 +847,61 @@ describe('fuzzyDetail', () => {
     expect(d.pointLike).toBe(false);
     expect(d.fitsInField).toBe(false);
     expect(texts(d)).toContain('크기를 몰라서 작은 점으로 그렸어.');
+  });
+});
+
+describe('전체 검토 고침 5·6: 진짜 시야와 확대한 화면을 나눈다', () => {
+  it('doubleDetail: 미자르 130mm·25mm 확대 16 — Alcor(715.5″)는 진짜 시야 안, 확대한 화면 밖', () => {
+    const o = T130_25.o;
+    expect(715.5).toBeLessThan((o.trueFovDeg * 3600) / 2);
+    const a16 = doubleDetail(need('mizar'), o, o.trueFovDeg / 16).components.find((x) => x.label === 'Alcor')!;
+    expect(a16.inField).toBe(false);
+    expect(a16.inTrueField).toBe(true);
+    const a1 = doubleDetail(need('mizar'), o, o.trueFovDeg).components.find((x) => x.label === 'Alcor')!;
+    expect([a1.inField, a1.inTrueField]).toEqual([true, true]);
+    // 실제 이중성의 짝별은 모든 장비의 진짜 시야 안이다(가장 좁은 진짜 시야도 Alcor 715.5″ 보다 넓다). 진짜 시야 밖은 가짜 쌍으로.
+    for (const c of COMBOS) expect(doubleDetail(need('mizar'), c.o, c.o.trueFovDeg / 16).components.every((x) => x.inTrueField), c.label).toBe(true);
+    const far = (T8_X.o.trueFovDeg * 3600) / 2 + 50;
+    const x = doubleDetail(fakeDouble(far), T8_X.o, T8_X.o.trueFovDeg).components[0];
+    expect([x.inField, x.inTrueField]).toEqual([false, false]);
+  });
+
+  it('clusterDetail: 진짜 시야보다 크면 "성단이 시야보다 커서 일부만 보여.", 진짜 시야에는 들어오는데 확대한 화면보다 크면 "성단이 확대한 화면보다 커서 일부만 보여."', () => {
+    const p = need('pleiades');
+    const merged = mergedStarsFor(p);
+    const fits = (c: { o: OpticsResult }, zoom: number) => {
+      const r = clusterDetail(p, merged, c.o.limitingMag, c.o.trueFovDeg / zoom, c.o.trueFovBasis, { trueFovDeg: c.o.trueFovDeg });
+      return r.steps.find((s) => s.id === 'cluster-fits')!.textKo;
+    };
+    expect(p.sizeArcmin!.major / 60).toBeLessThanOrEqual(BINO.o.trueFovDeg);
+    expect(p.sizeArcmin!.major / 60).toBeGreaterThan(BINO.o.trueFovDeg / 4);
+    expect(fits(BINO, 1)).toBe('성단이 시야에 다 들어와.');
+    expect(fits(BINO, 4)).toBe('성단이 확대한 화면보다 커서 일부만 보여.');
+    expect(p.sizeArcmin!.major / 60).toBeGreaterThan(T70_20.o.trueFovDeg);
+    expect(fits(T70_20, 1)).toBe('성단이 시야보다 커서 일부만 보여.');
+    expect(fits(T70_20, 4)).toBe('성단이 시야보다 커서 일부만 보여.');
+    // 진짜 시야를 넘기지 않으면(예전 부르기) 보이는 시야를 진짜 시야로 본다
+    expect(clusterDetail(p, merged, BINO.o.limitingMag, BINO.o.trueFovDeg / 4).steps.find((s) => s.id === 'cluster-fits')!.textKo).toBe('성단이 시야보다 커서 일부만 보여.');
+  });
+
+  it('fuzzyDetail: "훨씬"은 긴 축 > 진짜 시야 × 1.5 일 때만, 그 아래는 "시야보다 커서 일부만 보여.", 확대한 화면만 넘으면 "확대한 화면보다 커서 일부만 보여."', () => {
+    const o = T70_20.o;
+    const fovArcmin = o.trueFovDeg * 60;
+    const fake = (major: number): Target => ({ ...need('m13'), sizeArcmin: { major, minor: null, paDeg: null, basis: 'cited' } });
+    const sizeText = (major: number, zoom: number) => {
+      const d = fuzzyDetail(fake(major), o, { limitingMag: o.limitingMag, skyBrightness: 0 }, o.trueFovDeg / zoom);
+      return d.steps.find((s) => s.id.startsWith('fuzzy-fits') || s.id.startsWith('fuzzy-larger') || s.id === 'fuzzy-much-larger')?.textKo;
+    };
+    expect(sizeText(fovArcmin * 0.9, 1)).toBe('시야에 다 들어와.');
+    expect(sizeText(fovArcmin * 1.01, 1)).toBe('시야보다 커서 일부만 보여.');
+    expect(sizeText(fovArcmin * 1.5, 1)).toBe('시야보다 커서 일부만 보여.');
+    expect(sizeText(fovArcmin * 1.51, 1)).toBe('시야보다 훨씬 커서 가운데만 보여.');
+    expect(sizeText(fovArcmin * 1.2, 4)).toBe('시야보다 커서 일부만 보여.');
+    expect(sizeText(fovArcmin * 0.9, 4)).toBe('확대한 화면보다 커서 일부만 보여.');
+    expect(sizeText(fovArcmin * 0.2, 4)).toBe('시야에 다 들어와.');
+    // 안드로메다는 70AZ·20mm 의 진짜 시야보다 1.5배 넘게 크다
+    const and = need('andromeda');
+    expect(and.sizeArcmin!.major).toBeGreaterThan(1.5 * fovArcmin);
+    expect(fuzzyDetail(and, o, { limitingMag: o.limitingMag, skyBrightness: 0 }, o.trueFovDeg).steps.map((s) => s.textKo)).toContain('시야보다 훨씬 커서 가운데만 보여.');
   });
 });

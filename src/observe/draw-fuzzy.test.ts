@@ -131,7 +131,9 @@ const T = {
   unknown: '이 대상은 밝기 자료가 없어서 흐리게 그렸어.',
   point: '작은 점처럼 보여.',
   fits: '시야에 다 들어와.',
-  larger: '시야보다 훨씬 커서 가운데만 보여.',
+  larger: '시야보다 커서 일부만 보여.',
+  muchLarger: '시야보다 훨씬 커서 가운데만 보여.',
+  largerScreen: '확대한 화면보다 커서 일부만 보여.',
   grey: '사진과 달리 눈으로는 회색으로 보여.',
   blue: '밝기는 파란빛 기준의 값이야.',
   noOri: '방향 자료가 없어서 가로로 그렸어.',
@@ -162,7 +164,12 @@ function expectedFor(t: Target, f: ObserveFrame): Expected {
   const notes: string[] = [];
   if (tier === 'unknown') notes.push(T.unknown);
   if (pointLike) notes.push(T.point);
-  else if (!dot) notes.push(sz.major / 60 <= f.shownFieldDeg ? T.fits : T.larger);
+  // 시야 = 장비의 진짜 시야. 1.5배를 넘으면 "훨씬", 진짜 시야에는 들고 확대한 화면만 넘으면 화면의 문장(전체 검토 고침 5·6)
+  else if (!dot) {
+    const m = sz.major / 60;
+    const fov = f.optics.trueFovDeg;
+    notes.push(m <= f.shownFieldDeg ? T.fits : m <= fov ? T.largerScreen : m > 1.5 * fov ? T.muchLarger : T.larger);
+  }
   if (t.kind === 'nebula' || t.kind === 'galaxy') notes.push(T.grey);
   if (t.magBand === 'B') notes.push(T.blue);
   if (!dot && sz.minor !== null && sz.minor !== sz.major && sz.paDeg === null) notes.push(T.noOri);
@@ -191,7 +198,7 @@ function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: n
   expect(new Set(r.texts).size, `${tag}: 같은 안내가 둘`).toBe(r.texts.length);
   for (const n of r.result.notes) expect(n.basis !== undefined || n.text === ZOOM_HINT, `${tag}: 근거 없는 안내 ${n.text}`).toBe(true);
   expect(r.texts, `${tag}: 안내`).toEqual(want.notes);
-  for (const n of r.result.notes) if (n.text !== ZOOM_HINT && !/시야에 다 들어와|시야보다 훨씬/.test(n.text)) expect(n.basis, `${tag}: ${n.text}`).toBe('assumed');
+  for (const n of r.result.notes) if (n.text !== ZOOM_HINT && !/시야에 다 들어와|시야보다 (훨씬 )?커서|확대한 화면보다 커서/.test(n.text)) expect(n.basis, `${tag}: ${n.text}`).toBe('assumed');
 
   // 주변의 별: starsInView 와 같고, 얼룩보다 나중에, 투명하지 않게
   const expectedStars = starsInView(input(t), t.position!, f);
@@ -282,7 +289,9 @@ function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: n
       hit(sz.paDeg === null ? 'ellipse:horizontal' : 'ellipse:pa');
     }
   } else hit('circle');
-  if (sz.major / 60 > f.shownFieldDeg) hit('larger');
+  if (sz.major / 60 > f.optics.trueFovDeg * 1.5) hit('muchLarger');
+  else if (sz.major / 60 > f.optics.trueFovDeg) hit('larger');
+  else if (sz.major / 60 > f.shownFieldDeg) hit('largerScreen');
   else hit('fits');
   return { drawnMajorPx: want.majorPx };
 }
@@ -358,7 +367,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
   it('안드로메다 은하를 8"·X-Cel 로 보면 시야보다 커서 가운데만 보인다는 안내가 있고, 바깥 타원은 관측창 밖으로 크게 나가 잘린다', () => {
     const f = frameOf(T8_X, 1, 10);
     const r = run(need('andromeda'), f);
-    expect(r.texts).toContain(T.larger);
+    expect(r.texts).toContain(T.muchLarger);
     const l = layersOf(r.calls);
     expect(l[0].rx).toBeCloseTo(f.radiusPx, 9); // 관측창을 덮는 바깥 겹들은 한 번의 원으로 접힌다
     for (const x of l) expect(Math.max(x.rx, x.ry)).toBeLessThanOrEqual(8 * f.radiusPx);
@@ -636,7 +645,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
     console.info(`얼룩 전수: ${cases}가지, ${(performance.now() - started).toFixed(0)}ms`, JSON.stringify([...hits.entries()].sort()));
     expect(cases).toBe(11 * 12 * 3 * (2 + 1 + 1 + 1));
     // 닿는 길이 모두 실제로 지나갔다
-    for (const k of ['tier:none', 'tier:faint', 'tier:clear', 'shape:none', 'shape:patch', 'patch:globular', 'patch:extended', 'ellipse:horizontal', 'ellipse:pa', 'circle', 'larger', 'fits', 'none-with-stars', 'shape:dot', 'folded']) {
+    for (const k of ['tier:none', 'tier:faint', 'tier:clear', 'shape:none', 'shape:patch', 'patch:globular', 'patch:extended', 'ellipse:horizontal', 'ellipse:pa', 'circle', 'muchLarger', 'larger', 'largerScreen', 'fits', 'none-with-stars', 'shape:dot', 'folded']) {
       expect(hits.get(k) ?? 0, `${k} 에 닿는 조합이 있다`).toBeGreaterThan(0);
     }
   }, 120000);
@@ -668,5 +677,25 @@ describe('구상성단, 성운, 은하 그리기', () => {
     };
     expect(centre(T8_25)).toBeCloseTo(0.4456, 3);
     expect(centre(T8_X)).toBeCloseTo(0.2948, 3);
+  });
+});
+
+describe('전체 검토 고침 5·6: 얼룩의 크기 문장', () => {
+  it('석호 성운(45′) 70AZ·20mm: 확대 1 은 진짜 시야와 견주고, 확대 4 에서 화면만 넘으면 "확대한 화면보다 커서 일부만 보여."', () => {
+    const S70_20: Equipment = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' };
+    const t = need('lagoon-nebula');
+    const f1 = frameOf(S70_20, 1);
+    const f4 = frameOf(S70_20, 4);
+    const major = t.sizeArcmin!.major / 60;
+    expect(major).toBeLessThanOrEqual(f1.optics.trueFovDeg);
+    expect(major).toBeGreaterThan(f4.shownFieldDeg);
+    expect(run(t, f1).texts).toContain('시야에 다 들어와.');
+    expect(run(t, f4).texts).toContain('확대한 화면보다 커서 일부만 보여.');
+    expect(run(t, f4).texts.some((x) => x.startsWith('시야보다'))).toBe(false);
+  });
+  it('안드로메다 70AZ·20mm(긴 축 > 시야 × 1.5): 확대 1·4 모두 "시야보다 훨씬 커서 가운데만 보여."', () => {
+    const S70_20: Equipment = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' };
+    const t = need('andromeda');
+    for (const z of [1, 4] as Zoom[]) expect(run(t, frameOf(S70_20, z)).texts).toContain('시야보다 훨씬 커서 가운데만 보여.');
   });
 });
