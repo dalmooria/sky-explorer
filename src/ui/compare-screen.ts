@@ -1,7 +1,9 @@
-import { describeDifference, toPlace, type DifferenceLine } from '../compare/difference';
+import { describeDifference, directionalParticle, toPlace, type DifferenceLine } from '../compare/difference';
 import type { SkyData, Star } from '../data/load';
 import type { SaveResult } from '../journal/journal-store';
 import type { SavedState } from '../journal/record';
+import { DOT_FOR_DISK_NOTE } from '../observe/draw-planet';
+import { DOT_ENLARGED_NOTE, ENLARGED_SHAPE_NOTE } from '../observe/draw-saturn';
 import { DRAWERS, ZOOM_STEPS, type DrawInput, type Note, type Zoom } from '../observe/frame';
 import { planEyepiece, renderEyepiece, type EyepieceInput, type EyepieceResult } from '../observe/render-eyepiece';
 import { equipmentLabel } from '../optics/equipment';
@@ -84,19 +86,43 @@ const GAP_PX = 6;
 /** 가로로 이만큼 넘게 밀면 넘긴다. */
 const SWIPE_PX = 40;
 
+/**
+ * 크기 문장 바로 뒤에 붙는 줄: 작은 대상은 보이도록 실제보다 크게 그려서(3단계의 최소 크기) 두 그림의 크기가 숫자와 다를 수 있다.
+ * 새 문구, 사용자 확인 필요.
+ */
+export const ENLARGED_PICTURE_LINE = '그림은 보이도록 크게 그린 거라서, 크기는 위의 숫자로 견줘 봐.';
+/** 그 줄의 근거: 그리기 규칙(최소 크기)은 앱이 정한 가정이다. 관측 화면이 "크게 그렸어" 안내에 다는 근거와 같다. */
+const ENLARGED_PICTURE_BASIS: Basis = 'assumed';
+/** 그리는 함수가 "실제보다 크게 그렸어"라고 말하는 안내(역할 enlarged 중 크기에 관한 것만). 글은 그리는 함수의 것을 그대로 쓴다. */
+const SIZE_ENLARGED_NOTES: ReadonlySet<string> = new Set([DOT_FOR_DISK_NOTE, ENLARGED_SHAPE_NOTE, DOT_ENLARGED_NOTE]);
+
 export interface ComposedLine {
   text: string;
   basis?: Basis;
-  kind: 'difference' | 'tier' | 'note';
+  kind: 'difference' | 'tier' | 'enlarged' | 'note';
 }
 
-/** 다른 점 문장, 쪽마다의 단계 문장, 메모를 여섯 줄 안에 넣는다. 넘치면 단계 문장을 뒤에서부터 먼저 뺀다. */
-export function composeLines(diff: readonly DifferenceLine[], tier: ReadonlyArray<{ text: string; basis?: Basis }>, note: string | null): ComposedLine[] {
+type SideLine = { text: string; basis?: Basis };
+
+/**
+ * 다른 점 문장(크기 문장과 그 뒤의 그림 안내 줄 포함), 쪽마다의 단계 문장, 쪽마다의 "크게 그렸어" 안내, 메모를 여섯 줄 안에 넣는다.
+ * 넘치면 "크게 그렸어" 안내를 뒤에서부터 먼저, 그다음 단계 문장을 뺀다. 다른 점 문장은 빼지 않는다(여섯 줄을 넘는 것만 자른다).
+ */
+export function composeLines(diff: readonly DifferenceLine[], tier: readonly SideLine[], note: string | null, enlarged: readonly SideLine[] = []): ComposedLine[] {
   const d: ComposedLine[] = diff.map((l) => ({ text: l.text, basis: l.basis, kind: 'difference' }));
   const t: ComposedLine[] = tier.map((l) => ({ text: l.text, basis: l.basis, kind: 'tier' }));
+  const e: ComposedLine[] = enlarged.map((l) => ({ text: l.text, basis: l.basis, kind: 'enlarged' }));
   const n: ComposedLine[] = note ? [{ text: note, kind: 'note' }] : [];
-  while (d.length + t.length + n.length > MAX_LINES && t.length > 0) t.pop();
-  return [...d, ...t, ...n].slice(0, MAX_LINES);
+  const total = () => d.length + t.length + e.length + n.length;
+  while (total() > MAX_LINES && e.length > 0) e.pop();
+  while (total() > MAX_LINES && t.length > 0) t.pop();
+  return [...d, ...t, ...e, ...n].slice(0, MAX_LINES);
+}
+
+/** 그 쪽의 "실제보다 크게 그렸어" 안내(그렸을 때만). */
+function enlargedNote(r: EyepieceResult | null): Note | null {
+  if (!r || r.blocked || r.failed || !r.drew) return null;
+  return r.notes.find((n) => n.role === 'enlarged' && SIZE_ENLARGED_NOTES.has(n.text)) ?? null;
 }
 
 /** 그 쪽의 단계 안내: 그리지 못했으면 보이지 않는 까닭(그리는 함수의 안내), 그렸으면 단계 문장. */
@@ -143,12 +169,12 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
   root.setAttribute('aria-label', '비교 화면');
   const body = div('cs-body');
 
+  // 이름 줄: 제목, (넘기기면) 두 탭, 닫기. 보통은 탭이 둘째 줄에 오고, 낮은 화면에서는 한 줄에 함께 놓는다(compare-screen.css).
   const head = div('cs-head');
   const nameEl = document.createElement('h2');
   nameEl.className = 'cs-name';
   nameEl.tabIndex = -1;
   const closeBtn = button('ctl-btn cs-close', '닫기');
-  head.append(nameEl, closeBtn);
 
   const warnEl = document.createElement('p');
   warnEl.className = 'cs-warn';
@@ -158,6 +184,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
   tablist.setAttribute('role', 'tablist');
   tablist.setAttribute('aria-label', '비교할 두 모습');
   tablist.hidden = true;
+  head.append(nameEl, tablist, closeBtn);
 
   const panesEl = div('cs-panes');
   const panes: Pane[] = [0, 1].map((i) => {
@@ -206,7 +233,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
   linesEl.className = 'cs-lines';
   linesEl.setAttribute('role', 'list');
 
-  body.append(head, warnEl, tablist, panesEl, buttons, linesEl);
+  body.append(head, warnEl, panesEl, buttons, linesEl);
   root.append(body);
   container.append(root);
 
@@ -238,7 +265,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     if (!W || !H) return null;
     const v = viewport();
     const paneExtra = Math.max(...panes.map((p) => p.el.offsetHeight - (p.canvas.parentElement as HTMLElement).offsetHeight));
-    const shown = [head, warnEl, tablist, buttons].filter((el) => !el.hidden);
+    const shown = [head, warnEl, buttons].filter((el) => !el.hidden); // 탭 줄은 이름 줄 안에 있다
     const fixed = shown.reduce((s, el) => s + el.offsetHeight, 0) + Math.max(0, paneExtra) + Math.min(linesEl.offsetHeight, LINES_RESERVE_PX);
     return { viewportW: v.w, viewportH: v.h, availW: W, availH: H, fixedRowsH: fixed + (shown.length + 1) * GAP_PX };
   }
@@ -270,7 +297,6 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
       }
     });
   }
-  const visibleIndices = (): number[] => (layoutState.mode === 'flip' ? [selected] : [0, 1]);
 
   // ---- 그리기
   const canvasSize = deps.canvasSize ?? (() => ({ width: layoutState.side, height: layoutState.side }));
@@ -335,7 +361,8 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     }
     const states = sideStates();
     const px = canvasSize();
-    for (const i of visibleIndices()) {
+    // 두 칸을 늘 함께 그린다(넘기기에서 숨은 칸도 같은 크기로): 보이는 문장이 넘기기 전에 다 갖춰지고, 저장한 비교는 두 쪽 모두 그려진 것이다.
+    for (const i of [0, 1]) {
       const p = panes[i];
       const context = px.width >= 1 && px.height >= 1 ? getContext(p) : null;
       if (!context) continue;
@@ -366,23 +393,32 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     setText(zoomBtn, ZOOM_BUTTON[zoom]);
 
     // 문장
+    const tier: SideLine[] = [];
+    const enlarged: SideLine[] = [];
+    if (!sun) {
+      states.forEach((s, i) => {
+        if (blocked[i]) return;
+        const n = tierNote(results[i]);
+        if (n) tier.push({ text: `${equipmentLabel(s.equipment)}: ${n.text}`, basis: n.basis });
+        const e = enlargedNote(results[i]);
+        if (e) enlarged.push({ text: `${equipmentLabel(s.equipment)}: ${e.text}`, basis: e.basis });
+      });
+    }
     let diff: DifferenceLine[] = [];
     if (pair.mode === 'equipment' && !sun && deps.sky) {
       const d = describeDifference(
         { subject: { type: 'target', id: pair.target.id }, varies: 'equipment', aim: null, a: { ...states[0], zoom }, b: { ...states[1], zoom } },
         deps.sky,
       );
-      if (d.blocked === null) diff = d.lines;
+      if (d.blocked === null) {
+        diff = [...d.lines];
+        // 크기 문장(첫 줄)이 크기가 다르다고 말하는데 어느 한 그림이라도 실제보다 크게 그려졌으면, 그림 대신 숫자로 견주라고 바로 뒤에 말한다.
+        if (d.findings.size !== undefined && d.findings.size !== 'sizeSame' && enlarged.length > 0) {
+          diff.splice(1, 0, { text: ENLARGED_PICTURE_LINE, basis: ENLARGED_PICTURE_BASIS });
+        }
+      }
     }
-    const tier: Array<{ text: string; basis?: Basis }> = [];
-    if (!sun) {
-      states.forEach((s, i) => {
-        if (blocked[i]) return;
-        const n = tierNote(results[i]);
-        if (n) tier.push({ text: `${equipmentLabel(s.equipment)}: ${n.text}`, basis: n.basis });
-      });
-    }
-    const composed = composeLines(diff, tier, pair.note ?? null);
+    const composed = composeLines(diff, tier, pair.note ?? null, enlarged);
     const sig = JSON.stringify(composed);
     if (linesEl.dataset.sig !== sig) {
       linesEl.dataset.sig = sig;
@@ -459,9 +495,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     const next = ((i % 2) + 2) % 2;
     if (next !== selected) {
       selected = next;
-      applyMode();
-      syncText();
-      markDirty();
+      applyMode(); // 두 칸은 이미 그려져 있다: 크기가 바뀌었으면 크기 감시가 다시 그린다
     }
     if (focusTab) panes[selected].tab.focus();
   }
@@ -509,7 +543,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
       const s = i === 0 ? next.a : next.b;
       const label = equipmentLabel(s.equipment);
       setText(p.caption, next.mode === 'records' ? `${s.place.nameKo} · ${localText(s)} · ${label}` : label);
-      p.canvas.setAttribute('aria-label', `${next.target.nameKo}, ${label}으로 본 모습(근사)`);
+      p.canvas.setAttribute('aria-label', `${next.target.nameKo}, ${label}${directionalParticle(label)} 본 모습(근사)`);
     });
     const wasOpen = isOpen;
     isOpen = true;
@@ -555,6 +589,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     if (typeof ResizeObserver === 'function' && !resizeObserver) {
       resizeObserver = new ResizeObserver(onResize);
       resizeObserver.observe(root);
+      resizeObserver.observe(body); // 아래 판의 높이가 바뀌면(낮은 화면에서 재생 줄을 숨김) 본문만 작아진다
     }
   }
   function stopObservers(): void {

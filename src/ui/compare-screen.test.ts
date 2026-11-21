@@ -4,6 +4,7 @@ import shippedConstellations from '../../public/data/constellations.v1.json';
 import shippedStars from '../../public/data/stars.v1.json';
 import { observability } from '../astro/observability';
 import * as differenceModule from '../compare/difference';
+import { directionalParticle } from '../compare/difference';
 import { loadSkyData, type SkyData, type Star } from '../data/load';
 import { PLACES } from '../data/places';
 import { DATA_VERSION, type SavedPlace, type SavedState } from '../journal/record';
@@ -270,16 +271,17 @@ describe('createCompareScreen: zoom (D8)', () => {
     expect(inputs().map((i) => i.zoom)).toEqual([16, 16]);
   });
 
-  test('in flip mode the zoom redraws only the visible pane', () => {
+  test('in flip mode the zoom redraws both panes too (the hidden one is drawn, still hidden)', () => {
     measure = FLIP_MEASURE;
     screen.open(equipmentPair('saturn', T_DARK));
     flush();
     render.mockClear();
     click(zoomBtn());
     flush();
-    expect(render).toHaveBeenCalledTimes(1);
-    expect(inputs()[0].equipment).toEqual(S70);
-    expect(inputs()[0].zoom).toBe(4);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(inputs().map((i) => i.equipment)).toEqual([S70, S203X]);
+    expect(inputs().map((i) => i.zoom)).toEqual([4, 4]);
+    expect(panes()[1].hidden).toBe(true);
   });
 });
 
@@ -288,11 +290,14 @@ describe('createCompareScreen: flip', () => {
     measure = FLIP_MEASURE;
   });
 
-  test('only the visible pane is drawn; tabs "처음" and "바꾼 뒤" control the panels', () => {
+  test('both panes are drawn (the hidden one at the same size); tabs "처음" and "바꾼 뒤" control the panels', () => {
     screen.open(equipmentPair('saturn', T_DARK));
     flush();
-    expect(render).toHaveBeenCalledTimes(1);
-    expect(inputs()[0].equipment).toEqual(S70);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(inputs().map((i) => i.equipment)).toEqual([S70, S203X]);
+    expect(render.mock.calls[1][0]).toBe(contexts.get(canvases()[1])!.ctx);
+    expect(render.mock.calls[1][1]).toEqual(render.mock.calls[0][1]);
+    expect(canvases()[1].width).toBe(canvases()[0].width);
     expect(tablist().hidden).toBe(false);
     expect(tabs().map((t) => t.textContent)).toEqual(['처음', '바꾼 뒤']);
     expect(tabs().map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false']);
@@ -307,7 +312,7 @@ describe('createCompareScreen: flip', () => {
     for (const t of tabs()) expect(t.className).toContain('ctl-btn');
   });
 
-  test('clicking the second tab shows and draws only that pane', () => {
+  test('clicking the second tab shows that pane without redrawing (it was already drawn)', () => {
     screen.open(equipmentPair('saturn', T_DARK));
     flush();
     render.mockClear();
@@ -317,9 +322,15 @@ describe('createCompareScreen: flip', () => {
     expect(tabs().map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true']);
     expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0]);
     flush();
-    expect(render).toHaveBeenCalledTimes(1);
-    expect(inputs()[0].equipment).toEqual(S203X);
-    expect(render.mock.calls[0][0]).toBe(contexts.get(canvases()[1])!.ctx);
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  test('the hidden side\'s "하늘이 밝아서 안 보여." is in the list while "처음" is selected', () => {
+    resultByAperture.set(203, { notes: [{ text: '하늘이 밝아서 안 보여.', basis: 'assumed', role: 'visibility' }], drew: false });
+    screen.open(equipmentPair('saturn', T_DARK));
+    expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
+    expect(panes()[1].hidden).toBe(true);
+    expect(lines().map((l) => l.textContent)).toContain(`${equipmentLabel(S203X)}: 하늘이 밝아서 안 보여. 가정`);
   });
 
   test('Left and Right arrows on a focused tab switch and move the focus; arrows elsewhere do nothing', () => {
@@ -355,8 +366,8 @@ describe('createCompareScreen: flip', () => {
     swipe(area, 60, -5);
     expect(panes()[0].hidden).toBe(false);
     flush();
-    // 넘긴 뒤 보이는 칸만 그렸다
-    expect(inputs().map((i) => i.equipment)).toEqual([S70, S203X, S70]);
+    // 두 칸은 열 때 모두 그렸고, 넘기기는 다시 그리지 않는다
+    expect(inputs().map((i) => i.equipment)).toEqual([S70, S203X]);
   });
 
   test('a swipe does nothing in side mode', () => {
@@ -675,5 +686,90 @@ describe('createCompareScreen: closing', () => {
       screen.close();
     }
     expect(onClosed).toHaveBeenCalled();
+  });
+});
+
+describe('createCompareScreen: pictures drawn larger than true (fix round 1)', () => {
+  const LINE_B = '그림은 보이도록 크게 그린 거라서, 크기는 위의 숫자로 견줘 봐.';
+  function openReal(pair: EyepiecePair, zoomClicks = 0) {
+    screen.destroy();
+    overlays.destroy();
+    container.remove();
+    container = document.createElement('div');
+    document.body.append(container);
+    overlays = createOverlays({ container, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+    screen = createCompareScreen({
+      container, overlays, sky, skyStars: sky.stars, onSave, onClosed,
+      canvasSize: () => ({ width: 300, height: 300 }), createContext: () => createFakeContext().ctx,
+      requestFrame: (cb) => rafQueue.push(cb), cancelFrame: () => {}, measure: () => SIDE_MEASURE,
+    });
+    screen.open(pair);
+    for (let i = 0; i < zoomClicks; i++) {
+      click(container.querySelector('.cs-zoom-btn')!);
+      flush();
+    }
+    return [...container.querySelectorAll<HTMLElement>('.cs-lines > li')].map((l) => l.textContent);
+  }
+
+  test('Saturn 70mm·20mm vs 203mm·X-Cel at zoom 1: both enlarged notes per side and the new line right after the size sentence', () => {
+    const texts = openReal(equipmentPair('saturn', T_DARK));
+    expect(texts[0]).toMatch(/^토성의 원판은 /);
+    expect(texts[1]).toBe(`${LINE_B} 가정`);
+    expect(texts).toContain(`${equipmentLabel(S70)}: 실제 크기보다 크게 그렸어. 가정`);
+    expect(texts).toContain(`${equipmentLabel(S203X)}: 실제 크기보다 크게 그렸어. 가정`);
+    expect(texts.length).toBeLessThanOrEqual(6);
+  });
+
+  test('Saturn at zoom 16: not enlarged, no new line', () => {
+    const texts = openReal(equipmentPair('saturn', T_DARK), 2);
+    expect(texts.some((t) => t!.startsWith(LINE_B))).toBe(false);
+    expect(texts.some((t) => t!.includes('실제 크기보다 크게 그렸어.'))).toBe(false);
+  });
+
+  test('Neptune at zoom 16, 70mm·20mm vs 130mm·X-Cel: the 130mm picture is still drawn larger than true, so the line is there', () => {
+    expect(observability(targetById('neptune')!, SEOUL, new Date(T_DARK)).state).not.toBe('below');
+    const S130X: Equipment = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'xcel-lx-9mm' };
+    const texts = openReal(equipmentPair('neptune', T_DARK, S70, S130X), 2);
+    expect(texts[1]).toBe(`${LINE_B} 가정`);
+    expect(texts).toContain(`${equipmentLabel(S130X)}: 이 장비로는 작은 원판으로 보이지만, 이 화면에서는 점으로 그렸어. 가정`);
+  });
+
+  test('Neptune at zoom 16, 70mm·20mm vs 203mm·X-Cel: neither drawer says "drawn larger", so no line (the rule follows the drawers\' notes)', () => {
+    const texts = openReal(equipmentPair('neptune', T_DARK), 2);
+    expect(texts.some((t) => t!.startsWith(LINE_B))).toBe(false);
+  });
+
+  test('the Moon (never enlarged) and the Pleiades (no enlarged note) have no new line', () => {
+    expect(openReal(equipmentPair('moon', T_DARK)).some((t) => t!.startsWith(LINE_B))).toBe(false);
+    const bino: Equipment = { kind: 'binocular', binocularId: 'cometron-7x50' };
+    expect(openReal(equipmentPair('pleiades', T_DARK, bino, S203X)).some((t) => t!.startsWith(LINE_B))).toBe(false);
+  });
+
+  test('composeLines drops enlarged notes first, then tier notes, never the difference lines', () => {
+    const d = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `d${i}`, basis: 'calculated' as const }));
+    const t = [{ text: 't0' }, { text: 't1' }];
+    const e = [{ text: 'e0' }, { text: 'e1' }];
+    expect(composeLines(d(2), t, null, e).map((l) => l.text)).toEqual(['d0', 'd1', 't0', 't1', 'e0', 'e1']);
+    expect(composeLines(d(3), t, null, e).map((l) => l.text)).toEqual(['d0', 'd1', 'd2', 't0', 't1', 'e0']);
+    expect(composeLines(d(5), t, null, e).map((l) => l.text)).toEqual(['d0', 'd1', 'd2', 'd3', 'd4', 't0']);
+  });
+});
+
+describe('createCompareScreen: canvas label particle', () => {
+  test('"…20mm로", "…9mm로", "쌍안경 7x50으로", "맨눈으로"', () => {
+    const bino: Equipment = { kind: 'binocular', binocularId: 'cometron-7x50' };
+    screen.open(equipmentPair('saturn', T_DARK, S70, S203X));
+    expect(canvases()[0].getAttribute('aria-label')).toBe('토성, 70mm 굴절 망원경 · 20mm로 본 모습(근사)');
+    expect(canvases()[1].getAttribute('aria-label')).toBe('토성, 203mm 반사 망원경 · X-Cel LX 9mm로 본 모습(근사)');
+    screen.close();
+    screen.open(equipmentPair('saturn', T_DARK, bino, { kind: 'eye' }));
+    expect(canvases()[0].getAttribute('aria-label')).toBe('토성, 쌍안경 7x50으로 본 모습(근사)');
+    expect(canvases()[1].getAttribute('aria-label')).toBe('토성, 맨눈으로 본 모습(근사)');
+  });
+
+  test.each([
+    ['서울', '로'], ['달', '로'], ['맨눈', '으로'], ['20mm', '로'], ['7x50', '으로'], ['7x51', '로'], ['13', '으로'], ['16', '으로'], ['100', '으로'], ['LX', '로'], ['NGC', '로'], ['M', '으로'], ['L', '로'],
+  ])('directionalParticle(%s) = %s', (w, p) => {
+    expect(directionalParticle(w)).toBe(p);
   });
 });

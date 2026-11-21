@@ -533,9 +533,11 @@ export function createApp(deps: AppDeps): App {
     store.subscribe((_c, changed) => {
       if (compareMode !== 'equipment' || !compareScreen.isOpen()) return;
       if (!(changed.place || changed.instant || changed.equipment || changed.target)) return;
+      // 초점이 비교 화면 안에 있었을 때만 하늘 캔버스로 옮긴다(숨은 화면에 남지 않게). 시각 막대 같은 곳에 있었으면 그대로 둔다.
+      const focusInside = container.querySelector('.compare-screen')?.contains(document.activeElement) ?? false;
       compareScreen.close('parent');
       toast.show(COMPARE_CLOSED_TEXT);
-      canvas.focus(); // 숨은 비교 화면에 초점이 남지 않게
+      if (focusInside) canvas.focus();
     }),
   );
   /** 같은 대상·장소·순간·확대로 두 장비를 나란히 그리는 비교 화면을 연다. 조건은 바꾸지 않는다. */

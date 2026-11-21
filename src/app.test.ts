@@ -1874,6 +1874,23 @@ describe('createApp: 장비 비교 화면 (task 15B)', () => {
     expect(lockSpy).toHaveBeenCalledWith(false);
   });
 
+  test('closing on a condition change leaves the focus on the time slider when it was there', () => {
+    openComparison();
+    const slider = q<HTMLInputElement>('.ctl-slider');
+    slider.focus();
+    expect(document.activeElement).toBe(slider);
+    app.store.setInstant(new Date(NOW.getTime() + 3600_000));
+    expect(app.compareScreen.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(slider);
+  });
+
+  test('closing on a condition change moves the focus to the sky canvas when it was inside the comparison', () => {
+    openComparison();
+    expect(cs().contains(document.activeElement)).toBe(true);
+    app.store.setInstant(new Date(NOW.getTime() + 3600_000));
+    expect(document.activeElement).toBe(canvas);
+  });
+
   test('after it closed, condition changes do nothing more', () => {
     openComparison();
     click(byText('닫기', cs()));

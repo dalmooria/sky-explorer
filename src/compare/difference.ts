@@ -65,6 +65,28 @@ function hasFinalConsonant(word: string): boolean {
   if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
   return CONSONANT_ENDINGS.has(last.toUpperCase());
 }
+/**
+ * 방향의 조사 "로/으로": 받침이 없거나 ㄹ 받침이면 "로", 그 밖의 받침이면 "으로". 숫자와 로마자는 읽는 소리로 본다.
+ * "mm"는 "밀리미터"로 읽는다(20mm로). 숫자는 끝자리를 읽고, 0 으로 끝나면 십·백·천·만(받침이 ㄹ 이 아님)이라 "으로".
+ * 로마자는 엠·엔만 ㄹ 이 아닌 받침(엘·알은 ㄹ). 그 밖에는 "로".
+ */
+export function directionalParticle(word: string): '로' | '으로' {
+  const s = word.trim();
+  if (s === '') return '로';
+  if (/mm$/i.test(s)) return '로';
+  const last = s[s.length - 1];
+  const code = last.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const jong = (code - 0xac00) % 28;
+    return jong === 0 || jong === 8 ? '로' : '으로';
+  }
+  const digits = /(\d+)$/.exec(s)?.[1];
+  if (digits) {
+    if (digits.endsWith('0')) return '으로'; // 영, 십, 백, 천, 만
+    return '36'.includes(digits[digits.length - 1]) ? '으로' : '로'; // 삼, 육 / 일 칠 팔(ㄹ), 이 사 오 구
+  }
+  return 'MN'.includes(last.toUpperCase()) ? '으로' : '로';
+}
 const topic = (name: string) => `${name}${hasFinalConsonant(name) ? '은' : '는'}`;
 const and = (name: string) => `${name}${hasFinalConsonant(name) ? '과' : '와'}`;
 
