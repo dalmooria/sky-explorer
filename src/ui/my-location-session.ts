@@ -19,7 +19,7 @@ export function createMyLocationSession(deps: {
   const overlay = deps.overlays.register(
     'my-location',
     'modal',
-    () => dialog?.close(),
+    () => dialog?.close(), // 어떤 이유로든 밖에서 닫는 것은 그냥 닫기(고른 장소를 받지 않는다)
     // 시간대 알림에서 Escape 는 "알겠어"와 같다. 지도가 닫혀서 끝나는 것은 그냥 닫기다.
     { onEscape: () => dialog?.escape() },
   );

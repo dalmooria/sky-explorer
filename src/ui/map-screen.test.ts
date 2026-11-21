@@ -89,7 +89,7 @@ describe('map screen', () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
     overlays.closeTop(); // Escape 가 부르는 것: 조율자가 지도의 close 를 부른다
     expect(root().hidden).toBe(true);
-    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, 'user');
     screen.open();
     click(byText('닫기'));
     expect(root().hidden).toBe(true);
@@ -113,14 +113,15 @@ describe('map screen', () => {
     other.opened();
     expect(screen.isOpen()).toBe(false);
     expect(root().hidden).toBe(true);
-    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, 'replaced'); // 밀려난 것은 사용자가 닫은 것이 아니다
   });
 
   test('the map no longer listens for Escape itself', () => {
-    screen.open();
-    overlays.destroy(); // 조율자가 없으면 아무도 Escape 를 듣지 않는다
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    expect(screen.isOpen()).toBe(true);
+    screen.destroy();
+    const spy = vi.spyOn(document, 'addEventListener');
+    screen = createMapScreen({ container: document.body, store, places: PLACES, overlays: makeOverlays(), onMyLocation: () => {}, onTravel: () => {}, createContext: () => null });
+    expect(spy.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1); // makeOverlays 의 조율자 하나뿐
+    spy.mockRestore();
   });
 
   test('the card and candidates sit in a non-scrolling area apart from the scrolling city list', () => {
@@ -174,7 +175,7 @@ describe('map screen', () => {
     click(byText('여기로 이동'));
     expect(onTravel).toHaveBeenCalledWith(place('sydney'));
     expect(screen.isOpen()).toBe(false);
-    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, 'user');
 
     screen.open();
     click(inList('서울'));

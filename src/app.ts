@@ -107,7 +107,7 @@ export function createApp(deps: AppDeps): App {
     cancelFrame: deps.cancelFrame,
     onToggleMap: () => (mapScreen?.isOpen() ? mapScreen.close() : mapScreen?.open()),
     mapOpen: () => mapScreen?.isOpen() ?? false,
-    suppressGuidance: () => overlays?.isOpen() ?? false,
+    suppressGuidance: () => (overlays?.anyScreenOpen() || overlays?.anyModalOpen()) ?? false,
   });
   disposers.push(() => controls.destroy());
 
@@ -170,18 +170,14 @@ export function createApp(deps: AppDeps): App {
     settings,
     onSettings: (s) => saveSettings(s, deps.storage),
     touch: touchQuery?.matches ?? false,
-    inputEnabled: () => !(overlays?.isOpen() ?? false),
+    inputEnabled: () => !(overlays?.inputPaused() ?? false),
   });
   disposers.push(() => hud.destroy());
 
   // 화면 조율자: 어느 화면이 열려 있는지, 3D 그리기와 걷기·시점 입력을 멈추는 때, inert, Escape 를 한 곳에서 맡는다.
   const ov = createOverlays({
     container,
-    setSceneActive: (active) => {
-      scene.setRendering(active);
-      keyboard.setEnabled(active);
-      zones.setEnabled(active);
-    },
+    setSceneActive: (active) => scene.setRendering(active), // 그리기만. 입력은 모두 setInputActive 가 정한다.
     setInputActive: (active) => {
       keyboard.setEnabled(active);
       zones.setEnabled(active);
@@ -221,8 +217,9 @@ export function createApp(deps: AppDeps): App {
     overlays: ov,
     onMyLocation: () => locationSession.open(),
     onTravel: (place) => travelTo(place, { controls, store }),
-    onOpenChange: (open) => {
-      if (!open) container.querySelector<HTMLElement>('.ctl-place')?.focus();
+    onOpenChange: (open, reason) => {
+      // 다른 화면에 밀려 닫힌 것이면 초점을 도시 버튼(이제 새 화면 뒤)으로 돌리지 않는다.
+      if (!open && reason === 'user' && !ov.anyScreenOpen()) container.querySelector<HTMLElement>('.ctl-place')?.focus();
     },
   });
   mapScreen = map;

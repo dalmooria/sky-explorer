@@ -1,5 +1,23 @@
+/**
+ * 화면 조율자: 어느 화면이 열려 있는지, 3D 그리기와 걷기 입력을 멈추는 때, inert, Escape 를 한 곳에서 맡는다.
+ *
+ * 규약
+ * - screen: 3D 를 덮는 화면. 한 번에 하나만 열린다(둘째가 열리면 첫째는 'replaced' 로 닫힌다).
+ * - sheet: 3D 나 화면 위에 뜨는 것. modal: 뒤의 모든 것을 막는 대화 상자.
+ * - sheet 와 modal 은 열릴 때 밑에 있던 바탕(3D, 또는 그때 열려 있던 화면)에 속한다.
+ *   열린 화면이 바뀌면(화면이 열리거나 닫히거나 갈아 끼워지면) 열려 있는 sheet 와 modal 은 모두 'parent' 로 닫힌다.
+ * - 그리기(setSceneActive)는 화면이 하나라도 열려 있으면 멈춘다.
+ *   걷기 입력(setInputActive)은 입력을 멈추는 것이 하나라도 열려 있으면 멈춘다:
+ *   화면과 modal 은 늘, sheet 는 pausesInput 이 false 가 아닐 때. 두 콜백은 값이 실제로 바뀔 때만 불린다.
+ * - 조율자가 닫을 때(Escape, 갈아 끼움, 부모가 닫힘, destroy)는 close 콜백을 부른 뒤 스스로도 닫힌 것으로 센다:
+ *   콜백이 handle.closed() 를 잊어도, 던져도 상태는 맞다. 던진 오류는 console.error 로 남기고 나머지를 계속 닫는다.
+ * - Escape 는 modal → sheet → screen 순으로 하나만 닫는다. 이미 처리된(defaultPrevented) Escape 와 한글 조합 중인 Escape 는 무시한다.
+ */
 /** screen: 3D 를 덮는 화면(한 번에 하나만 열린다). sheet: 화면이나 3D 위에 뜨는 것(장비 가방, 대상 시트). modal: 뒤의 모든 것을 막는 대화 상자. */
 export type OverlayKind = 'screen' | 'sheet' | 'modal';
+
+/** user: 사용자가 닫았다(Escape 포함). replaced: 다른 화면이 열려 밀려났다. parent: 속해 있던 바탕이 바뀌었거나 조율자가 끝났다. */
+export type CloseReason = 'user' | 'replaced' | 'parent';
 
 export interface OverlayHandle {
   opened(): void;
@@ -9,21 +27,26 @@ export interface OverlayHandle {
 export interface OverlayOptions {
   /** 이것이 열려 있는 동안 아래 판의 날짜 넘기기 줄을 접는다. */
   compactBottom?: boolean;
-  /** 걷기 입력을 멈추는가. 기본은 true(화면은 늘 멈춘다). */
+  /** sheet 가 걷기 입력을 멈추는가. 기본은 true. 화면과 modal 은 늘 멈춘다. */
   pausesInput?: boolean;
-  /** Escape 로 닫을 때만 부른다. 없으면 close. (예: 시간대 알림에서 Escape 는 "알겠어"와 같다.) */
+  /** Escape 로 닫을 때만 부른다. 없으면 close('user'). (예: 시간대 알림에서 Escape 는 "알겠어"와 같다.) 부른 뒤에는 닫힌 것으로 센다. */
   onEscape?: () => void;
 }
 
 export interface Overlays {
-  register(id: string, kind: OverlayKind, close: () => void, options?: OverlayOptions): OverlayHandle;
+  /** 같은 id 를 두 번 등록하면 오류. */
+  register(id: string, kind: OverlayKind, close: (reason: CloseReason) => void, options?: OverlayOptions): OverlayHandle;
   isOpen(id?: string): boolean; // id 가 없으면 무엇이든
   anyScreenOpen(): boolean;
-  /** 열려 있는 화면이 compactBottom 인가. 앱이 subscribe 로 듣고 controls.setCompact 를 부른다. */
+  anyModalOpen(): boolean;
+  /** 걷기 입력이 멈춰 있어야 하는가(setInputActive 와 같은 식). */
+  inputPaused(): boolean;
+  /** 열려 있는 것이 compactBottom 인가. 앱이 subscribe 로 듣고 controls.setCompact 를 부른다. */
   needsCompactBottom(): boolean;
   /** 가장 위의 것 하나를 닫는다(modal → sheet → screen). 닫았으면 true. Escape 가 부른다. */
   closeTop(): boolean;
   subscribe(listener: () => void): () => void;
+  /** 열려 있는 것을 모두 닫고('parent'), 붙인 inert 를 떼고, 그리기와 입력을 되돌리고, 듣는 것을 끊는다. */
   destroy(): void;
 }
 
@@ -41,17 +64,14 @@ export interface OverlaysDeps {
 interface Entry {
   id: string;
   kind: OverlayKind;
-  close: () => void;
+  close: (reason: CloseReason) => void;
   options: OverlayOptions;
   open: boolean;
 }
 
 const KIND_ORDER: OverlayKind[] = ['modal', 'sheet', 'screen'];
 
-/**
- * 어느 화면이 열려 있는지, 3D 그리기와 걷기 입력을 언제 멈추는지, 무엇이 inert 인지, Escape 가 무엇을 닫는지를 한 곳에서 맡는다.
- * 주의: 문서의 Escape 는 날짜 고르기(controls)가 먼저 받아야 하므로 createControls 가 createOverlays 보다 먼저 와야 한다.
- */
+/** 주의: 문서의 Escape 는 날짜 고르기(controls)가 먼저 받아야 하므로 createControls 가 createOverlays 보다 먼저 와야 한다. */
 export function createOverlays(deps: OverlaysDeps): Overlays {
   const entries = new Map<string, Entry>();
   /** 연 순서(오래된 것이 앞). */
@@ -65,13 +85,14 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
   let destroyed = false;
 
   const openOf = (kind: OverlayKind) => order.filter((e) => e.kind === kind);
+  const pausesInput = (e: Entry) => e.kind !== 'sheet' || e.options.pausesInput !== false;
+  const inputPaused = () => order.some(pausesInput);
 
   function apply(): void {
     const screens = openOf('screen');
     const modals = openOf('modal');
     const wantScene = screens.length === 0;
-    const anyPausing = order.some((e) => e.options.pausesInput !== false);
-    const input = wantScene && !anyPausing;
+    const wantInput = !inputPaused();
 
     const desired = new Set<HTMLElement>();
     if (screens.length || modals.length) for (const el of deps.coveredByScreen()) desired.add(el);
@@ -93,40 +114,40 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
       sceneActive = wantScene;
       deps.setSceneActive(wantScene);
     }
-    if (input !== inputActive) {
-      inputActive = input;
-      deps.setInputActive(input);
+    if (wantInput !== inputActive) {
+      inputActive = wantInput;
+      deps.setInputActive(wantInput);
     }
     for (const l of [...listeners]) l();
   }
 
-  /** 바깥 콜백이 다시 들어와 열고 닫아도 상태는 가장 바깥에서 한 번만 적용한다. */
+  /** 바깥 콜백이 다시 들어와 열고 닫아도, 어떤 콜백이 던져도, 상태는 가장 바깥에서 한 번 적용한다. */
   function batch(fn: () => void): void {
     depth++;
     try {
       fn();
     } finally {
       depth--;
+      if (depth === 0 && !destroyed) apply();
     }
-    if (depth === 0 && !destroyed) apply();
   }
 
-  /** 콜백이 closed() 를 부르지 않았어도 닫힌 것으로 센다. */
-  function forceClose(e: Entry): void {
+  /** 닫힌 것으로 먼저 표시하고 콜백을 부른다: 콜백이 closed() 를 잊거나 던져도 상태는 맞다. */
+  function end(e: Entry, reason: CloseReason, call?: () => void): void {
     if (!e.open) return;
-    e.open = false; // 되돌아오는 closed() 가 다시 정리하지 않게 먼저 표시한다.
+    e.open = false;
     order = order.filter((x) => x !== e);
-    e.close();
+    try {
+      (call ?? (() => e.close(reason)))();
+    } catch (err) {
+      console.error(`overlay "${e.id}" close failed`, err);
+    }
+    if (e.kind === 'screen') closeDependents();
   }
 
-  function closedEntry(e: Entry): void {
-    if (!e.open) return;
-    batch(() => {
-      e.open = false;
-      order = order.filter((x) => x !== e);
-      // 화면이 닫히면 그 위의 대화 상자도 함께 끝난다.
-      if (e.kind === 'screen') for (const m of openOf('modal')) forceClose(m);
-    });
+  /** 열린 화면이 바뀌었으니 그 바탕에 속했던 sheet 와 modal 은 끝난다. */
+  function closeDependents(): void {
+    for (const x of [...order].reverse()) if (x.kind !== 'screen') end(x, 'parent');
   }
 
   function openedEntry(e: Entry): void {
@@ -135,37 +156,53 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
       e.open = true;
       order.push(e);
       // 먼저 표시한 뒤 다른 화면을 닫아, 갈아 끼우는 동안 3D 가 잠깐 켜지지 않게 한다.
-      if (e.kind === 'screen') for (const other of openOf('screen')) if (other !== e) forceClose(other);
-      if (e.kind === 'screen') for (const m of openOf('modal')) if (m !== e) forceClose(m);
+      if (e.kind === 'screen') {
+        for (const other of openOf('screen')) if (other !== e) end(other, 'replaced');
+        closeDependents();
+      }
     });
   }
 
-  const onKey = (ev: KeyboardEvent) => {
-    // 날짜 고르기나 다른 곳이 먼저 받은 Escape 는 닫지 않는다.
-    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
-    if (closeTop()) ev.preventDefault();
-  };
-  const doc = deps.container.ownerDocument;
-  doc.addEventListener('keydown', onKey);
+  function closedEntry(e: Entry): void {
+    if (!e.open) return;
+    batch(() => {
+      e.open = false;
+      order = order.filter((x) => x !== e);
+      if (e.kind === 'screen') closeDependents();
+    });
+  }
 
   function closeTop(): boolean {
     for (const kind of KIND_ORDER) {
       const e = openOf(kind).at(-1);
       if (!e) continue;
-      batch(() => (e.options.onEscape ?? e.close)());
+      const escape = e.options.onEscape;
+      batch(() => end(e, 'user', escape));
       return true;
     }
     return false;
   }
 
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+    // 한글 조합을 취소하는 Escape 는 닫지 않는다.
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (closeTop()) ev.preventDefault();
+  };
+  const doc = deps.container.ownerDocument;
+  doc.addEventListener('keydown', onKey);
+
   return {
     register(id, kind, close, options = {}) {
+      if (entries.has(id)) throw new Error(`overlay "${id}" is already registered`);
       const e: Entry = { id, kind, close, options, open: false };
       entries.set(id, e);
       return { opened: () => openedEntry(e), closed: () => closedEntry(e) };
     },
     isOpen: (id) => (id === undefined ? order.length > 0 : entries.get(id)?.open === true),
     anyScreenOpen: () => openOf('screen').length > 0,
+    anyModalOpen: () => openOf('modal').length > 0,
+    inputPaused,
     needsCompactBottom: () => order.some((e) => e.options.compactBottom === true),
     closeTop,
     subscribe(listener) {
@@ -174,6 +211,9 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
     },
     destroy() {
       if (destroyed) return;
+      batch(() => {
+        for (const e of [...order].reverse()) end(e, 'parent');
+      });
       destroyed = true;
       doc.removeEventListener('keydown', onKey);
       for (const el of owned) el.removeAttribute('inert');

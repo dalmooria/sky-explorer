@@ -6,7 +6,7 @@ import { fitMap, type MapRect } from '../map/projection';
 import type { ConditionStore } from '../state/conditions';
 import { instantToLocal } from '../time/zoned';
 import { button, div, pad2 } from './dom';
-import type { Overlays } from './overlays';
+import type { CloseReason, Overlays } from './overlays';
 
 /** P18: 순간이 이만큼 넘게 바뀌어야 지도를 다시 그린다. */
 export const MAP_REDRAW_MS = 60_000;
@@ -31,7 +31,7 @@ export interface MapScreenDeps {
   /** 화면 조율자. 그리기·입력 멈춤, inert, Escape, 한 번에 한 화면은 모두 조율자가 맡는다. */
   overlays: Pick<Overlays, 'register'>;
   /** 열림이 바뀐 뒤(조율자에 알린 다음) 불린다. 닫힌 뒤 초점을 돌려주는 데 쓴다. */
-  onOpenChange?: (open: boolean) => void;
+  onOpenChange?: (open: boolean, reason?: CloseReason) => void;
   /** 지도 캔버스가 쓸 수 있는 CSS 크기. 기본은 캔버스 부모의 clientWidth/clientHeight. */
   mapArea?: () => { width: number; height: number };
   createContext?: (canvas: HTMLCanvasElement) => CanvasRenderingContext2D | null;
@@ -70,7 +70,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
   const myBtn = button('ctl-btn map-mine-btn', '내 위치');
   myBtn.addEventListener('click', () => deps.onMyLocation());
   const closeBtn = button('ctl-btn map-close', '닫기');
-  closeBtn.addEventListener('click', () => close());
+  closeBtn.addEventListener('click', () => close('user'));
   head.append(title, myBtn, closeBtn);
 
   const body = div('map-body');
@@ -270,7 +270,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
   });
 
   // ---- 열고 닫기
-  const overlay = deps.overlays.register('map', 'screen', () => close());
+  const overlay = deps.overlays.register('map', 'screen', (reason) => close(reason));
   function open(): void {
     if (isOpen) return;
     isOpen = true;
@@ -283,12 +283,12 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     overlay.opened();
     deps.onOpenChange?.(true);
   }
-  function close(): void {
+  function close(reason: CloseReason = 'user'): void {
     if (!isOpen) return;
     isOpen = false;
     root.hidden = true;
     overlay.closed();
-    deps.onOpenChange?.(false);
+    deps.onOpenChange?.(false, reason);
   }
 
   const onResize = () => {
@@ -315,7 +315,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   return {
     open,
-    close,
+    close: () => close('user'),
     isOpen: () => isOpen,
     setMyPlace(p) {
       const old = mine;

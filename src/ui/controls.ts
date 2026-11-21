@@ -127,11 +127,12 @@ export function createControls(deps: ControlsDeps): Controls {
   });
   dateBtn.addEventListener('click', () => setOpen(open === 'date' ? null : 'date'));
   const onKey = (e: KeyboardEvent) => {
-    // 다른 대화 상자(내 위치)가 이미 처리한 Escape 는 받지 않는다.
-    if (e.key === 'Escape' && open && !e.defaultPrevented) {
+    // 이미 처리된 Escape 는 받지 않는다. 대화 상자(내 위치)가 위 왼쪽 판을 막고(inert) 있으면 그 Escape 는 대화 상자의 것이다:
+    // 화면 조율자가 modal → sheet → screen 순으로 닫도록 둔다.
+    if (e.key === 'Escape' && open && !e.defaultPrevented && !topLeft.closest('[inert]')) {
       setOpen(null);
       dateBtn.focus();
-      // 지도 화면이 같은 Escape 로 닫히지 않게 처리했음을 알린다.
+      // 화면 조율자가 같은 Escape 로 화면을 닫지 않게 처리했음을 알린다.
       e.preventDefault();
     }
   };

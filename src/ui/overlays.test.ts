@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createOverlays, type OverlayHandle, type OverlayKind, type Overlays } from './overlays';
+import { createOverlays, type CloseReason, type OverlayHandle, type OverlayKind, type Overlays } from './overlays';
 
 let overlays: Overlays;
 let setSceneActive: ReturnType<typeof vi.fn<(a: boolean) => void>>;
@@ -29,8 +29,8 @@ function setup() {
 
 /** 닫기 콜백이 곧바로 handle.closed() 를 부르는, 실제 화면과 같은 가짜. */
 function reg(id: string, kind: OverlayKind, options?: { compactBottom?: boolean; pausesInput?: boolean; onEscape?: () => void }) {
-  const state: { handle: OverlayHandle; close: ReturnType<typeof vi.fn<() => void>> } = {} as never;
-  state.close = vi.fn(() => state.handle.closed());
+  const state: { handle: OverlayHandle; close: ReturnType<typeof vi.fn<(r: CloseReason) => void>> } = {} as never;
+  state.close = vi.fn((_r: CloseReason) => state.handle.closed());
   state.handle = overlays.register(id, kind, state.close, options);
   return state;
 }
@@ -169,7 +169,7 @@ describe('overlays: inert', () => {
     expect(e.tr.hasAttribute('inert')).toBe(true); // 화면은 아직 열려 있다
   });
 
-  test('closing the modal leaves a screen-covered element inert; closing the screen first keeps modal marks until the modal is gone', () => {
+  test('closing the screen closes the modal too, so every mark is lifted', () => {
     const e = setup();
     const s = reg('map', 'screen');
     const m = reg('dialog', 'modal');
@@ -239,14 +239,19 @@ describe('overlays: Escape', () => {
     expect(overlays.isOpen('map')).toBe(true);
   });
 
-  test('with nothing open Escape is not marked handled; after destroy it is ignored', () => {
+  test('with nothing open Escape is not marked handled', () => {
     setup();
     expect(esc().defaultPrevented).toBe(false);
-    const s = reg('map', 'screen');
-    s.handle.opened();
-    overlays.destroy();
-    expect(esc().defaultPrevented).toBe(false);
-    expect(overlays.isOpen('map')).toBe(true);
+  });
+
+  test('Escape during IME composition closes nothing', () => {
+    setup();
+    reg('map', 'screen').handle.opened();
+    const composing = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, isComposing: true });
+    document.dispatchEvent(composing);
+    const legacy = new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true, cancelable: true });
+    document.dispatchEvent(legacy);
+    expect([composing.defaultPrevented, legacy.defaultPrevented, overlays.isOpen('map')]).toEqual([false, false, true]);
   });
 });
 
@@ -281,5 +286,226 @@ describe('overlays: queries and subscription', () => {
     off();
     b.handle.closed();
     expect(l).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('overlays: force close and reasons', () => {
+  test.each(['screen', 'sheet', 'modal'] as const)('closeTop closes a %s whose close never calls closed(), and later Escapes reach the next one', (kind) => {
+    setup();
+    const stuck = overlays.register('stuck', kind, () => {});
+    const below = reg('below', kind === 'screen' ? 'screen' : 'sheet');
+    if (kind === 'screen') {
+      stuck.opened();
+      expect(overlays.closeTop()).toBe(true);
+      expect(overlays.isOpen()).toBe(false);
+      expect(setSceneActive).toHaveBeenLastCalledWith(true);
+      return;
+    }
+    below.handle.opened();
+    stuck.opened();
+    expect(overlays.closeTop()).toBe(true);
+    expect(overlays.isOpen('stuck')).toBe(false);
+    expect(overlays.closeTop()).toBe(true);
+    expect(below.close).toHaveBeenCalledTimes(1);
+    expect(overlays.closeTop()).toBe(false);
+    expect(setInputActive).toHaveBeenLastCalledWith(true);
+    expect(esc().defaultPrevented).toBe(false); // Escape 가 더는 삼켜지지 않는다
+  });
+
+  test('onEscape that forgets closed() is also counted as closed', () => {
+    setup();
+    const m = overlays.register('dialog', 'modal', () => {}, { onEscape: () => {} });
+    m.opened();
+    overlays.closeTop();
+    expect(overlays.isOpen()).toBe(false);
+    expect(setInputActive).toHaveBeenLastCalledWith(true);
+  });
+
+  test('a close callback that throws is logged, and scene, input and inert are still consistent', () => {
+    const e = setup();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const s = overlays.register('map', 'screen', () => {
+      throw new Error('boom');
+    });
+    s.opened();
+    expect(() => overlays.closeTop()).not.toThrow();
+    expect(log).toHaveBeenCalled();
+    expect(overlays.isOpen()).toBe(false);
+    expect(setSceneActive).toHaveBeenLastCalledWith(true);
+    expect(setInputActive).toHaveBeenLastCalledWith(true);
+    expect(e.tr.hasAttribute('inert')).toBe(false);
+    log.mockRestore();
+  });
+
+  test('a throwing close does not stop the other overlays from closing', () => {
+    setup();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const s = reg('map', 'screen');
+    const bad = overlays.register('bad', 'sheet', () => {
+      throw new Error('boom');
+    });
+    const good = reg('good', 'modal');
+    s.handle.opened();
+    bad.opened();
+    good.handle.opened();
+    s.handle.closed();
+    expect(good.close).toHaveBeenCalledTimes(1);
+    expect(overlays.isOpen()).toBe(false);
+    log.mockRestore();
+  });
+
+  test('close reasons: Escape is user, a swap is replaced, a parent change is parent', () => {
+    setup();
+    const a = reg('a', 'screen');
+    a.handle.opened();
+    overlays.closeTop();
+    expect(a.close).toHaveBeenLastCalledWith('user');
+    a.handle.opened();
+    const b = reg('b', 'screen');
+    b.handle.opened();
+    expect(a.close).toHaveBeenLastCalledWith('replaced');
+    const m = reg('m', 'modal');
+    m.handle.opened();
+    b.handle.closed();
+    expect(m.close).toHaveBeenLastCalledWith('parent');
+  });
+});
+
+describe('overlays: input state (single source)', () => {
+  test('sheet then screen then screen closed: input stays paused until the sheet is gone (the sheet is closed with its base)', () => {
+    setup();
+    const sh = reg('bag', 'sheet');
+    const s = reg('map', 'screen');
+    sh.handle.opened();
+    s.handle.opened(); // 3D 위의 sheet 는 화면이 열리면 닫힌다
+    expect(sh.close).toHaveBeenCalledWith('parent');
+    expect(setSceneActive).toHaveBeenLastCalledWith(false);
+    s.handle.closed();
+    expect(setInputActive).toHaveBeenLastCalledWith(true);
+    expect(overlays.inputPaused()).toBe(false);
+  });
+
+  test('inputPaused follows screens, modals and pausing sheets, not pausesInput:false sheets', () => {
+    setup();
+    expect(overlays.inputPaused()).toBe(false);
+    const quiet = reg('hud', 'sheet', { pausesInput: false });
+    quiet.handle.opened();
+    expect(overlays.inputPaused()).toBe(false);
+    const sh = reg('bag', 'sheet');
+    sh.handle.opened();
+    expect(overlays.inputPaused()).toBe(true);
+    sh.handle.closed();
+    const m = reg('dlg', 'modal', { pausesInput: false });
+    m.handle.opened();
+    expect(overlays.inputPaused()).toBe(true); // modal 은 늘 멈춘다
+  });
+
+  test('callbacks are sent only when the value changes', () => {
+    setup();
+    const a = reg('a', 'screen');
+    const sh = reg('bag', 'sheet');
+    sh.handle.opened();
+    a.handle.opened(); // sheet 는 닫히고 화면이 연다
+    expect(setInputActive.mock.calls).toEqual([[false]]);
+    expect(setSceneActive.mock.calls).toEqual([[false]]);
+  });
+});
+
+describe('overlays: sheets and modals belong to their base', () => {
+  test.each(['sheet', 'modal'] as const)('a %s opened over the 3D view closes when a screen opens', (kind) => {
+    setup();
+    const x = reg('x', kind);
+    x.handle.opened();
+    reg('map', 'screen').handle.opened();
+    expect(x.close).toHaveBeenCalledWith('parent');
+    expect(overlays.isOpen('x')).toBe(false);
+  });
+
+  test.each(['sheet', 'modal'] as const)('a %s opened over a screen closes when that screen closes', (kind) => {
+    setup();
+    const s = reg('map', 'screen');
+    const x = reg('x', kind);
+    s.handle.opened();
+    x.handle.opened();
+    s.handle.closed();
+    expect(x.close).toHaveBeenCalledWith('parent');
+    expect(overlays.isOpen()).toBe(false);
+    expect(setSceneActive).toHaveBeenLastCalledWith(true);
+    expect(setInputActive).toHaveBeenLastCalledWith(true);
+  });
+
+  test.each(['sheet', 'modal'] as const)('a %s opened over a screen closes when that screen is replaced', (kind) => {
+    setup();
+    const a = reg('a', 'screen');
+    const x = reg('x', kind);
+    const b = reg('b', 'screen');
+    a.handle.opened();
+    x.handle.opened();
+    b.handle.opened();
+    expect(x.close).toHaveBeenCalledWith('parent');
+    expect(overlays.isOpen('x')).toBe(false);
+    expect(overlays.isOpen('b')).toBe(true);
+    expect(setSceneActive.mock.calls).toEqual([[false]]);
+  });
+
+  test('a sheet opened after a screen can still be closed by itself while the screen stays', () => {
+    setup();
+    const s = reg('map', 'screen');
+    const sh = reg('sheet', 'sheet');
+    s.handle.opened();
+    sh.handle.opened();
+    sh.handle.closed();
+    expect(overlays.isOpen('map')).toBe(true);
+    expect(setSceneActive).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('overlays: guards, destroy and inert edge cases', () => {
+  test('registering the same id twice throws', () => {
+    setup();
+    reg('x', 'screen');
+    expect(() => overlays.register('x', 'sheet', () => {})).toThrow(/already registered/);
+  });
+
+  test('destroy closes everything (parent), lifts inert it added, restores scene and input, and detaches', () => {
+    const e = setup();
+    e.dock.setAttribute('inert', ''); // 이미 있던 것
+    const s = reg('map', 'screen');
+    const m = reg('dlg', 'modal');
+    s.handle.opened();
+    m.handle.opened();
+    overlays.destroy();
+    expect(s.close).toHaveBeenCalledWith('parent');
+    expect(m.close).toHaveBeenCalledWith('parent');
+    expect(overlays.isOpen()).toBe(false);
+    expect(setSceneActive).toHaveBeenLastCalledWith(true);
+    expect(setInputActive).toHaveBeenLastCalledWith(true);
+    for (const x of [e.tr, e.hint, e.tl]) expect(x.hasAttribute('inert')).toBe(false);
+    expect(e.dock.hasAttribute('inert')).toBe(true);
+    expect(esc().defaultPrevented).toBe(false);
+  });
+
+  test('an element covered for two reasons stays inert until both end', () => {
+    const e = html();
+    setSceneActive = vi.fn();
+    setInputActive = vi.fn();
+    overlays = createOverlays({ container: document.body, setSceneActive, setInputActive, coveredByScreen: () => [e.tr], coveredByModal: () => [e.tr] });
+    const s = reg('map', 'screen');
+    const m = reg('dlg', 'modal');
+    s.handle.opened();
+    m.handle.opened();
+    m.handle.closed();
+    expect(e.tr.hasAttribute('inert')).toBe(true); // 화면이 아직 덮고 있다
+    s.handle.closed();
+    expect(e.tr.hasAttribute('inert')).toBe(false);
+  });
+
+  test('a covered element removed from the DOM between open and close does not break closing', () => {
+    const e = setup();
+    const s = reg('map', 'screen');
+    s.handle.opened();
+    e.tr.remove();
+    expect(() => s.handle.closed()).not.toThrow();
+    expect(e.tr.hasAttribute('inert')).toBe(false);
   });
 });

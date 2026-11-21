@@ -240,6 +240,94 @@ describe('createApp: overlay coordinator', () => {
     expect(g.hidden).toBe(false);
   });
 
+  test('replacing the map by another screen does not move focus to the city button behind it; a user close does', () => {
+    click(q('.ctl-place'));
+    const other = app.overlays.register('other', 'screen', () => {});
+    const btn = document.createElement('button');
+    document.body.append(btn);
+    other.opened();
+    btn.focus();
+    expect(app.mapScreen.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(btn);
+    other.closed();
+
+    click(q('.ctl-place'));
+    click(byText('닫기', q('.map-head')));
+    expect(document.activeElement).toBe(q('.ctl-place'));
+    click(q('.ctl-place'));
+    (q('.ctl-place') as HTMLElement).blur();
+    escape();
+    expect(document.activeElement).toBe(q('.ctl-place'));
+  });
+
+  test('walking stays off under a sheet when a screen opens and closes (the sheet ends with its base), and under a screen when a sheet over it closes', () => {
+    const pressW = () => {
+      const before = walker();
+      key('keydown', 'KeyW');
+      fake.frame(250);
+      key('keyup', 'KeyW');
+      return walker().z !== before.z;
+    };
+    // 3D 위의 sheet → 지도: sheet 는 지도가 열릴 때 닫힌다. 지도를 닫으면 걷는다.
+    const sheet = app.overlays.register('sheet', 'sheet', () => {});
+    sheet.opened();
+    click(q('.ctl-place'));
+    expect(app.overlays.isOpen('sheet')).toBe(false);
+    expect(pressW()).toBe(false);
+    click(byText('닫기', q('.map-head')));
+    expect(pressW()).toBe(true);
+    // 지도 → 그 위의 sheet → sheet 만 닫기: 지도가 아직 있으니 걷지 않는다.
+    click(q('.ctl-place'));
+    const sheet2 = app.overlays.register('sheet2', 'sheet', () => {});
+    sheet2.opened();
+    sheet2.closed();
+    expect(pressW()).toBe(false);
+    click(byText('닫기', q('.map-head')));
+    expect(pressW()).toBe(true);
+  });
+
+  test('the HUD hint follows the real input state', () => {
+    const hint = () => q('.explore-hint');
+    const sheet = app.overlays.register('sheet', 'sheet', () => {});
+    sheet.opened();
+    key('keydown', 'KeyW');
+    expect(hint().hidden).toBe(false); // 입력이 멈춘 동안의 키는 안내를 없애지 않는다
+    key('keyup', 'KeyW');
+    sheet.closed();
+    key('keydown', 'KeyW');
+    expect(hint().hidden).toBe(true);
+  });
+
+  test('the daytime guidance is hidden for a screen or a modal, not for a sheet', () => {
+    app.store.setInstant(new Date('2026-11-20T03:00:00Z'));
+    const g = q('.ctl-guidance');
+    const sheet = app.overlays.register('sheet', 'sheet', () => {}, { pausesInput: false });
+    sheet.opened();
+    app.controls.syncMap();
+    expect(g.hidden).toBe(false);
+    sheet.closed();
+    const modal = app.overlays.register('modal', 'modal', () => {});
+    modal.opened();
+    app.controls.syncMap();
+    expect(g.hidden).toBe(true);
+  });
+
+  test('map, date picker, "내 위치": the first Escape closes the dialog, the second the picker, the third the map', () => {
+    click(q('.ctl-place'));
+    click(q('.ctl-date'));
+    click(q('.map-mine-btn'));
+    expect(document.querySelector('.loc-dialog')).not.toBeNull();
+    escape();
+    expect(document.querySelector('.loc-dialog')).toBeNull();
+    expect(q('.ctl-date').getAttribute('aria-expanded')).toBe('true');
+    expect(app.mapScreen.isOpen()).toBe(true);
+    escape();
+    expect(q('.ctl-date').getAttribute('aria-expanded')).toBe('false');
+    expect(app.mapScreen.isOpen()).toBe(true);
+    escape();
+    expect(app.mapScreen.isOpen()).toBe(false);
+  });
+
   test('a sheet alone stops walking but not rendering', () => {
     const sheet = app.overlays.register('sheet', 'sheet', () => {});
     sheet.opened();
