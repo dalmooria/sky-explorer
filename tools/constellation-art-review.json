@@ -1,0 +1,516 @@
+{
+ "reviewed": "2026-11-22",
+ "criterion": "사람이나 사람 모습의 가슴, 엉덩이, 성기가 옷이나 다른 것에 가려지지 않고 드러나 있으면 뺀다. 남자의 맨 가슴도 센다. 애매하면 뺀다.",
+ "items": [
+  {
+   "file": "andromeda.webp",
+   "iau": "And",
+   "include": false,
+   "reason": "설계의 조사가 상반신 노출을 확인했다고 적어 이 검토와 다르다. 사용자 확인 전에는 뺀다"
+  },
+  {
+   "file": "antlia.webp",
+   "iau": "Ant",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "apus.webp",
+   "iau": "Aps",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "aquarius.webp",
+   "iau": "Aqr",
+   "include": false,
+   "reason": "남자의 맨 가슴이 드러나 있다"
+  },
+  {
+   "file": "aquila.webp",
+   "iau": "Aql",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "ara.webp",
+   "iau": "Ara",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "argonavis.webp",
+   "iau": "Car",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "aries.webp",
+   "iau": "Ari",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "auriga.webp",
+   "iau": "Aur",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "bootes.webp",
+   "iau": "Boo",
+   "include": false,
+   "reason": "남자의 맨 가슴이 드러나 있다"
+  },
+  {
+   "file": "caelum.webp",
+   "iau": "Cae",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "camelopardalis.webp",
+   "iau": "Cam",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "cancer.webp",
+   "iau": "Cnc",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "canes-venatici.webp",
+   "iau": "CVn",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "canis-major.webp",
+   "iau": "CMa",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "canis-minor.webp",
+   "iau": "CMi",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "capricornus.webp",
+   "iau": "Cap",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "cassiopeia.webp",
+   "iau": "Cas",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "centaurus.webp",
+   "iau": "Cen",
+   "include": false,
+   "reason": "사람 모습의 윗몸이 옷 없이 드러나 있다"
+  },
+  {
+   "file": "cepheus.webp",
+   "iau": "Cep",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "cetus.webp",
+   "iau": "Cet",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "chamaeleon.webp",
+   "iau": "Cha",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "circinus.webp",
+   "iau": "Cir",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "columba.webp",
+   "iau": "Col",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "coma-berenices.webp",
+   "iau": "Com",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "corona-australis.webp",
+   "iau": "CrA",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "corona-borealis.webp",
+   "iau": "CrB",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "corvus.webp",
+   "iau": "Crv",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "crater.webp",
+   "iau": "Crt",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "crux.webp",
+   "iau": "Cru",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "cygnus.webp",
+   "iau": "Cyg",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "delphinus.webp",
+   "iau": "Del",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "dorado.webp",
+   "iau": "Dor",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "draco.webp",
+   "iau": "Dra",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "equuleus.webp",
+   "iau": "Equ",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "eridanus.webp",
+   "iau": "Eri",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "fornax.webp",
+   "iau": "For",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "gemini.webp",
+   "iau": "Gem",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "grus.webp",
+   "iau": "Gru",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "hercules.webp",
+   "iau": "Her",
+   "include": false,
+   "reason": "남자의 맨 가슴이 드러나 있다"
+  },
+  {
+   "file": "horlogium.webp",
+   "iau": "Hor",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "hydra.webp",
+   "iau": "Hya",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "hydrus.webp",
+   "iau": "Hyi",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "indus.webp",
+   "iau": "Ind",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "lacerta.webp",
+   "iau": "Lac",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "leo-minor.webp",
+   "iau": "LMi",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "leo.webp",
+   "iau": "Leo",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "lepus.webp",
+   "iau": "Lep",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "libra.webp",
+   "iau": "Lib",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "lupus.webp",
+   "iau": "Lup",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "lynx.webp",
+   "iau": "Lyn",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "lyra.webp",
+   "iau": "Lyr",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "mensa.webp",
+   "iau": "Men",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "microscopium.webp",
+   "iau": "Mic",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "monoceros.webp",
+   "iau": "Mon",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "musca.webp",
+   "iau": "Mus",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "norma.webp",
+   "iau": "Nor",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "octans.webp",
+   "iau": "Oct",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "ophiuchus.webp",
+   "iau": "Oph",
+   "include": false,
+   "reason": "남자의 맨 가슴이 드러나 있다"
+  },
+  {
+   "file": "orion.webp",
+   "iau": "Ori",
+   "include": false,
+   "reason": "남자의 맨 가슴이 드러나 있다"
+  },
+  {
+   "file": "pavo.webp",
+   "iau": "Pav",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "pegasus.webp",
+   "iau": "Peg",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "perseus.webp",
+   "iau": "Per",
+   "include": false,
+   "reason": "노출 기준 밖: 잘린 머리를 들고 있어 어린이에게 맞지 않을 수 있다. 사용자 확인 전에는 뺀다"
+  },
+  {
+   "file": "phoenix.webp",
+   "iau": "Phe",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "pictor.webp",
+   "iau": "Pic",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "pisces.webp",
+   "iau": "Psc",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "piscis-austrinus.webp",
+   "iau": "PsA",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "pyxis.webp",
+   "iau": "Pyx",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "reticulum.webp",
+   "iau": "Ret",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "sagitta.webp",
+   "iau": "Sge",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "sagittarius.webp",
+   "iau": "Sgr",
+   "include": false,
+   "reason": "사람 모습의 윗몸이 옷 없이 드러나 있다"
+  },
+  {
+   "file": "scorpius.webp",
+   "iau": "Sco",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "sculptor.webp",
+   "iau": "Scl",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "scutum.webp",
+   "iau": "Sct",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "sextans.webp",
+   "iau": "Sex",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "taurus.webp",
+   "iau": "Tau",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "telescopium.webp",
+   "iau": "Tel",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "triangulum-australe.webp",
+   "iau": "TrA",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "triangulum.webp",
+   "iau": "Tri",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "tucana.webp",
+   "iau": "Tuc",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "ursa-major.webp",
+   "iau": "UMa",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "ursa-minor.webp",
+   "iau": "UMi",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "virgo.webp",
+   "iau": "Vir",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "volans.webp",
+   "iau": "Vol",
+   "include": true,
+   "reason": ""
+  },
+  {
+   "file": "vulpecula.webp",
+   "iau": "Vul",
+   "include": true,
+   "reason": ""
+  }
+ ]
+}
