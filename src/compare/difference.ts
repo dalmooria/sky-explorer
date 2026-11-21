@@ -43,6 +43,9 @@ const SIZE_RATIO = 1.2;
 /** 관측창 지름의 이 퍼센트보다 작으면 "점처럼 아주 작게"(0.00% 를 적지 않는다). */
 const TINY_PERCENT = 0.01;
 
+/** 확대한 장비 비교에서 "한눈에 들어오는가" 문장 앞에 붙는 말. 새 문구, 사용자 확인 필요. */
+export const BEFORE_ZOOM_PREFIX = '확대하기 전에는 ';
+
 const UNKNOWN_TEXT = {
   unknownTarget: '이 기록의 대상은 지금 자료에 없어.',
   unknownConstellation: '이 기록의 별자리는 지금 자료에 없어.',
@@ -161,9 +164,10 @@ function skyDifference(pair: PairInput, data: SkyData): Difference {
   }
   findings.visible = sees[0] && sees[1] ? 'bothUp' : sees[0] ? 'onlyA' : sees[1] ? 'onlyB' : 'neitherUp';
 
-  // 높이: below 인 쪽이 가장 낮다
-  if (below[0] && below[1]) findings.height = 'heightSame';
-  else if (below[0]) findings.height = 'higherInB';
+  // 높이: below 인 쪽이 가장 낮다. 두 쪽 모두 below 면 견줄 수 없다(height 없음: 미션은 "답을 확인할 수 없었어")
+  if (below[0] && below[1]) {
+    // 높이를 말하지 않는다
+  } else if (below[0]) findings.height = 'higherInB';
   else if (below[1]) findings.height = 'lowerInB';
   else {
     const dAlt = s[1].h.altDeg - s[0].h.altDeg;
@@ -290,6 +294,7 @@ function equipmentDifference(pair: PairInput): Difference {
   lines.push({ text: prefix + sizeText, basis });
 
   // 한눈에 들어오는가: 확대하기 전의 실제 시야로. 행성은 늘 작아서 만들지 않는다.
+  // 확대했으면(> 1) 위의 크기 문장(보이는 시야)과 엇갈리지 않게 "확대하기 전에는 "을 앞에 붙인다. 판정(findings)은 그대로(미션이 쓴다).
   if (t.kind !== 'planet') {
     const fa = size.deg <= oa.trueFovDeg;
     const fb = size.deg <= ob.trueFovDeg;
@@ -298,7 +303,7 @@ function equipmentDifference(pair: PairInput): Difference {
       : fa ? `${na}에서는 한눈에 다 들어오고, ${nb}에서는 일부만 보여.`
         : fb ? `${na}에서는 일부만 보이고, ${nb}에서는 한눈에 다 들어와.`
           : '두 장비 모두 일부만 보여.';
-    lines.push({ text, basis });
+    lines.push({ text: zoom > 1 ? `${BEFORE_ZOOM_PREFIX}${text}` : text, basis });
   }
 
   return { findings, lines, blocked: null };

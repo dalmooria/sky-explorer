@@ -225,11 +225,11 @@ describe('하늘 비교: 별자리', () => {
     expect(t[t.length - 1]).toBe('처음에는 하늘이 밝아서 별을 찾기 어려워.');
   });
 
-  test('둘 다 땅 아래면 neitherUp, heightSame, "두 곳 모두" / "두 때 모두"', () => {
+  test('둘 다 땅 아래면 neitherUp, 높이 없음, "두 곳 모두" / "두 때 모두"', () => {
     // 작은곰자리는 우수아이아와 시드니에서 늘 땅 아래
     const d = describeDifference(placePair(UMI, 'ushuaia', 'sydney', T_JAN), data);
     expect(d.findings.visible).toBe('neitherUp');
-    expect(d.findings.height).toBe('heightSame');
+    expect(d.findings.height).toBeUndefined(); // 두 쪽 모두 땅 아래면 높이를 견줄 수 없다(고칠 차례 B)
     expect(texts(d)[0]).toBe('두 곳 모두 땅 아래에 있어.');
     const di = describeDifference(instantPair(UMI, 'sydney', T_JAN, '2026-01-15T18:00:00.000Z'), data);
     expect(di.findings.visible).toBe('neitherUp');
@@ -703,5 +703,80 @@ describe('훑기', () => {
         }
       }
     }
+  });
+});
+
+describe('고칠 차례 B: 두 쪽 모두 땅 아래', () => {
+  test('작은곰자리가 두 남쪽 도시 모두에서 땅 아래: height 가 없고(답할 수 없다) 미션은 "답을 확인할 수 없었어"로 간다', async () => {
+    const { MISSIONS, judge, orderForMission } = await import('../missions/missions');
+    const known = { constellations: new Set(data.constellations.map((c) => c.iau)) as ReadonlySet<string> };
+    const m = MISSIONS.find((x) => x.id === 'placeLittleBear')!;
+    // 나이로비(-1.28°)와 케이프타운(-33.92°): 30° 넘게 떨어져 있다. 두 곳 모두 땅 아래인 시각을 찾는다(외워 둔 값이 아니다).
+    let found: ComparisonRecord | null = null;
+    for (let h = 0; h < 24 && !found; h++) {
+      const iso = new Date(Date.UTC(2026, 0, 15, h)).toISOString();
+      const sa = subjectSky(UMI, place('nairobi'), new Date(iso), data);
+      const sb = subjectSky(UMI, place('capetown'), new Date(iso), data);
+      if (sa.visibility === 'below' && sb.visibility === 'below') found = placePair(UMI, 'nairobi', 'capetown', iso);
+    }
+    expect(found).not.toBeNull();
+    const r = found!;
+    expect(judge(m, r, known).done).toBe(true); // 미션을 끝내는 기록이다
+    const d = describeDifference(orderForMission(m, r), data);
+    expect(texts(d)[0]).toBe('두 곳 모두 땅 아래에 있어.');
+    expect(d.findings.height).toBeUndefined();
+    expect(d.findings.visible).toBe('neitherUp');
+    expect(d.findings.tilt).toBeUndefined();
+    // 미션 패널의 판정 규칙(f === undefined → unknown): 어떤 보기도 맞았다/틀렸다로 갈리지 않는다
+    for (const c of m.choices) expect(c.findings.includes(d.findings.height as never)).toBe(false);
+  });
+
+  test('순간 비교에서 두 때 모두 땅 아래: height·moved·tilt 모두 없고 visible 은 neitherUp', () => {
+    const di = describeDifference(instantPair(UMI, 'sydney', T_JAN, '2026-01-15T18:00:00.000Z'), data);
+    expect(di.findings.height).toBeUndefined();
+    expect(di.findings.moved).toBeUndefined();
+    expect(di.findings.tilt).toBeUndefined();
+    expect(di.findings.visible).toBe('neitherUp');
+  });
+
+  test('대상 주제도 두 쪽 모두 땅 아래면 height 가 없다', () => {
+    // 토성: 서울 2026-07-15 05:00 UTC(낮 14시) 근처에서 땅 아래인지 계산으로 고른다
+    let r: ComparisonRecord | null = null;
+    for (let h = 0; h < 24 && !r; h++) {
+      const iso = new Date(Date.UTC(2026, 6, 15, h)).toISOString();
+      const s = { type: 'target', id: 'saturn' } as const;
+      const a = subjectSky(s, place('seoul'), new Date(iso), data);
+      const b = subjectSky(s, place('tokyo'), new Date(iso), data);
+      if (a.visibility === 'below' && b.visibility === 'below') r = placePair(s, 'seoul', 'tokyo', iso);
+    }
+    expect(r).not.toBeNull();
+    const d = describeDifference(r!, data);
+    expect(d.findings.height).toBeUndefined();
+    expect(d.findings.visible).toBe('neitherUp');
+  });
+});
+
+describe('고칠 차례 B: 확대했을 때 한눈에 들어오는가 문장', () => {
+  const FITS_A = '쌍안경에서는 한눈에 다 들어오고, 203mm에서는 일부만 보여.';
+  test('확대 1 에서는 그대로, 4·16 에서는 "확대하기 전에는 " 이 앞에 붙는다. 판정(findings)은 같다', () => {
+    const z1 = describeDifference(equipmentPair('pleiades', BINO, S203_X, T_SAT, 1), data);
+    expect(texts(z1)[1]).toBe(FITS_A);
+    for (const zoom of [4, 16] as const) {
+      const z = describeDifference(equipmentPair('pleiades', BINO, S203_X, T_SAT, zoom), data);
+      expect(z.findings.fits).toBe('fitsOnlyA');
+      expect(z.findings.fits).toBe(z1.findings.fits);
+      expect(texts(z)[1]).toBe(`확대하기 전에는 ${FITS_A}`);
+      expect(z.lines[1].basis).toBe(z1.lines[1].basis);
+    }
+    const z16 = describeDifference(equipmentPair('pleiades', BINO, S203_X, T_SAT, 16), data);
+    expect(texts(z16)).toEqual(['두 장비 모두 관측창보다 커.', `확대하기 전에는 ${FITS_A}`]);
+  });
+
+  test('두 장비 모두 들어오는 경우도 확대하면 앞에 붙는다', () => {
+    const z1 = describeDifference(equipmentPair('m13', BINO, S203_25, '2026-07-01T14:00:00.000Z', 1), data);
+    expect(texts(z1)).toContain('두 장비 모두 한눈에 다 들어와.');
+    const z4 = describeDifference(equipmentPair('m13', BINO, S203_25, '2026-07-01T14:00:00.000Z', 4), data);
+    expect(texts(z4)).toContain('확대하기 전에는 두 장비 모두 한눈에 다 들어와.');
+    expect(z4.findings.fits).toBe('fitsBoth');
   });
 });
