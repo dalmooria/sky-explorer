@@ -147,6 +147,33 @@ describe('overlays: drawing and input', () => {
 });
 
 describe('overlays: inert', () => {
+  test('inside the close callback of a screen (Escape), the regions it covered are already not inert, so focus can move back', () => {
+    const e = setup();
+    const seen: boolean[] = [];
+    const s = reg('s', 'screen');
+    s.close.mockImplementation(() => {
+      seen.push(e.tr.hasAttribute('inert') || e.hint.hasAttribute('inert'));
+      s.handle.closed();
+    });
+    s.handle.opened();
+    expect(e.tr.hasAttribute('inert')).toBe(true);
+    esc();
+    expect(seen).toEqual([false]);
+  });
+
+  test('a screen replaced by another keeps the regions inert inside the first one\'s close callback', () => {
+    const e = setup();
+    const seen: boolean[] = [];
+    const a = reg('a', 'screen');
+    a.close.mockImplementation(() => {
+      seen.push(e.tr.hasAttribute('inert'));
+      a.handle.closed();
+    });
+    a.handle.opened();
+    reg('b', 'screen').handle.opened();
+    expect(seen).toEqual([true]);
+  });
+
   test('a screen makes the screen-covered elements inert and lifts it on close', () => {
     const e = setup();
     const s = reg('map', 'screen');

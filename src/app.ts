@@ -424,8 +424,7 @@ export function createApp(deps: AppDeps): App {
     toast,
     now: deps.now,
     win,
-    // Escape 로 닫힐 때는 조율자가 위 오른쪽 판의 inert 를 떼기 전에 불린다(inert 인 단추는 초점을 받지 못한다): 한 박자 뒤에 옮긴다.
-    returnFocus: () => queueMicrotask(() => hud.menuButton.focus()),
+    returnFocus: () => hud.menuButton.focus(),
   });
   disposers.push(() => journalScreen.destroy());
   const openJournal = () => journalScreen.open();

@@ -222,7 +222,6 @@ describe('cells and rows', () => {
     const b = cmp('instant', { type: 'sky' }, '2026-11-03T00:00:00.000Z');
     build({ records: [a, b, obs('saturn')] });
     screen.open();
-    expect(cells().every((c) => !c.textContent!.includes('기록'))).toBe(false); // 토성 칸만 있다
     expect(cell('토성').textContent).toContain('기록 1개');
     expect(cells().filter((c) => c.textContent!.includes('기록')).length).toBe(1);
     click(btn('하늘 비교'));
@@ -230,11 +229,15 @@ describe('cells and rows', () => {
     expect(scrollText()).not.toContain('아직 기록이 없어.');
   });
 
-  test('pressing a cell with records focuses nothing odd and a cell without records does nothing', () => {
+  test('pressing a cell with records keeps focus on that cell; a cell without records does nothing', () => {
     build({ records: [obs('saturn')] });
     screen.open();
     click(cell('달'));
     expect(rows().length).toBe(0);
+    cell('토성').focus();
+    click(cell('토성'));
+    expect(rows().length).toBe(1);
+    expect(document.activeElement).toBe(cell('토성'));
   });
 });
 
@@ -458,7 +461,6 @@ describe('import', () => {
   const choose = async (f: File) => {
     Object.defineProperty(input(), 'files', { value: [f], configurable: true });
     input().dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(true).toBe(true));
     await new Promise((r) => setTimeout(r, 0));
   };
   const text = (records: unknown[], over: Record<string, unknown> = {}) => JSON.stringify({ app: 'sky-explorer', kind: 'journal', v: 1, exportedAt: NOW.toISOString(), records, ...over });
@@ -539,13 +541,15 @@ describe('import', () => {
     expect(last()).toBe('가져올 기록이 없었어.');
   });
 
-  test('full journal: "도감이 가득 차서 N개는 넣지 못했어."', async () => {
-    build();
+  test('full journal (a real store filled to the limit): "도감이 가득 차서 N개는 넣지 못했어."', async () => {
+    const stored: JournalRecord[] = [];
+    for (let k = 0; k < 395; k++) stored.push(obs('saturn', {}, new Date(Date.UTC(2026, 0, 1) + k * 1000).toISOString()));
+    build({ records: stored });
     screen.open();
-    vi.spyOn(journal, 'addMany').mockReturnValue({ added: 1, skippedDuplicate: 0, skippedFull: 5, result: { ok: true } });
-    readFile.mockResolvedValue(text([obs('moon')]));
+    readFile.mockResolvedValue(text([obs('moon'), obs('moon'), obs('moon'), obs('moon'), obs('moon'), obs('moon'), obs('moon'), obs('moon'), obs('moon'), obs('moon')]));
     await choose(file());
-    expect(last()).toBe('기록 1개를 가져왔어. 도감이 가득 차서 5개는 넣지 못했어.');
+    expect(journal.all().length).toBe(400);
+    expect(last()).toBe('기록 5개를 가져왔어. 도감이 가득 차서 5개는 넣지 못했어.');
   });
 
   test('a storage failure on import: "지금은 저장할 수 없어. 기록이 남지 않아."', async () => {
@@ -613,13 +617,21 @@ describe('re-render, other tabs, many records', () => {
 
   test('a store change while closed is not rendered until opened, and closing unsubscribes', () => {
     build();
-    const spy = vi.spyOn(journal, 'subscribe');
+    const unsubs: ReturnType<typeof vi.fn<() => void>>[] = [];
+    const real = journal.subscribe.bind(journal);
+    vi.spyOn(journal, 'subscribe').mockImplementation((l) => {
+      const u = vi.fn(real(l));
+      unsubs.push(u);
+      return u;
+    });
     screen.open();
     screen.close();
+    expect(unsubs.length).toBe(1);
+    expect(unsubs[0]).toHaveBeenCalledTimes(1);
     journal.add(obs('saturn'));
     screen.open();
     expect(cell('토성').textContent).toContain('기록 1개');
-    expect(spy).toHaveBeenCalled();
+    expect(unsubs.length).toBe(2);
   });
 
   test('storage event for JOURNAL_KEY calls reload; other keys do not; destroy detaches it', () => {
@@ -681,10 +693,11 @@ describe('overlay behaviour', () => {
   test('a screen opened over it replaces it without moving focus', () => {
     build();
     screen.open();
+    const focus = vi.spyOn(trigger, 'focus');
     const other = overlays.register('other', 'screen', () => {});
     other.opened();
     expect(screen.isOpen()).toBe(false);
-    expect(document.activeElement).not.toBe(trigger);
+    expect(focus).not.toHaveBeenCalled();
   });
   test('destroy removes the screen', () => {
     build();
@@ -694,10 +707,10 @@ describe('overlay behaviour', () => {
   });
 });
 
-// vitest は .css の import を空にするので、本文は fs で読む(@types/node が無いので名前を式にして型を any にする)。
+// Vitest turns .css imports into empty strings, so read the text with fs (there is no @types/node: the module name is an expression and the type is declared by hand).
 const nodeFs = 'node:fs';
 const { readFileSync } = (await import(/* @vite-ignore */ nodeFs)) as { readFileSync(path: string, enc: 'utf8'): string };
-const cssSrc = readFileSync('src/ui/journal-screen.css', 'utf8') // vitest は repo の根で動く;
+const cssSrc = readFileSync('src/ui/journal-screen.css', 'utf8'); // Vitest runs from the repo root
 describe('layout rules (CSS)', () => {
   test('the css text was loaded', () => expect(cssSrc.length).toBeGreaterThan(500));
   const rule = (sel: string) => {
@@ -720,5 +733,184 @@ describe('layout rules (CSS)', () => {
     const r = rule('.js-file');
     expect(r).toContain('position: absolute');
     expect(r).not.toMatch(/display:\s*none/);
+  });
+});
+
+describe('focus after delete and "더 보기"', () => {
+  const del = (r: HTMLElement) => btn('지우기', r)!;
+  const confirmDelete = (r: HTMLElement) => {
+    click(del(r));
+    click(btn('지우기', rows().find((x) => x.dataset.id === r.dataset.id)!));
+  };
+  const three = () => [obs('saturn', {}, '2026-11-01T00:00:00.000Z'), obs('saturn', {}, '2026-11-02T00:00:00.000Z'), obs('saturn', {}, '2026-11-03T00:00:00.000Z')];
+
+  test('after a confirmed delete focus goes to the next row\'s "지우기"', () => {
+    const rs = three();
+    build({ records: rs });
+    screen.open();
+    click(cell('토성'));
+    const [first, second] = rows(); // newest first: rs[2], rs[1], rs[0]
+    confirmDelete(first);
+    expect(rows().length).toBe(2);
+    expect(document.activeElement).toBe(del(rows()[0]));
+    expect(rows()[0].dataset.id).toBe(second.dataset.id);
+  });
+
+  test('deleting the last row focuses the previous row\'s "지우기"', () => {
+    build({ records: three() });
+    screen.open();
+    click(cell('토성'));
+    confirmDelete(rows()[2]);
+    expect(document.activeElement).toBe(del(rows()[1]));
+  });
+
+  test('deleting the only row focuses the screen title when the cell stops being a button', () => {
+    build({ records: [obs('saturn')] });
+    screen.open();
+    click(cell('토성'));
+    confirmDelete(rows()[0]);
+    expect(document.activeElement).toBe(root().querySelector('h2'));
+  });
+
+  test('after "더 보기" focus is on the first newly added row\'s first button', () => {
+    const recs: JournalRecord[] = [];
+    for (let i = 0; i < 120; i++) recs.push(obs('saturn', {}, new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString()));
+    build({ records: recs });
+    screen.open();
+    click(cell('토성'));
+    const idAt50 = [...recs].reverse()[50].id;
+    btn('더 보기')!.focus();
+    click(btn('더 보기'));
+    expect(rows().length).toBe(100);
+    const row = rows()[50];
+    expect(row.dataset.id).toBe(idAt50);
+    expect(document.activeElement).toBe(row.querySelector('button'));
+  });
+});
+
+describe('import overlap', () => {
+  const input = () => root().querySelector<HTMLInputElement>('input[type="file"]')!;
+  const pick = (name: string) => {
+    Object.defineProperty(input(), 'files', { value: [new File(['x'], name)], configurable: true });
+    input().dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const text = (records: unknown[]) => JSON.stringify({ app: 'sky-explorer', kind: 'journal', v: 1, exportedAt: NOW.toISOString(), records });
+
+  test('while a read is pending "가져오기" is aria-disabled and ignored; a second file is ignored; it is re-enabled afterwards', async () => {
+    build();
+    screen.open();
+    let finish: (s: string) => void = () => {};
+    readFile.mockReturnValueOnce(new Promise<string>((res) => (finish = res)));
+    pick('one.json');
+    expect(btn('가져오기')!.getAttribute('aria-disabled')).toBe('true');
+    const click2 = vi.spyOn(input(), 'click');
+    click(btn('가져오기'));
+    expect(click2).not.toHaveBeenCalled();
+    readFile.mockResolvedValue(text([obs('jupiter')]));
+    pick('two.json');
+    expect(readFile).toHaveBeenCalledTimes(1);
+    finish(text([obs('moon')]));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(journal.all().map((r) => (r.kind === 'observation' ? r.targetId : ''))).toEqual(['moon']);
+    expect(toast.show).toHaveBeenCalledTimes(1);
+    expect(btn('가져오기')!.getAttribute('aria-disabled')).not.toBe('true');
+    click(btn('가져오기'));
+    expect(click2).toHaveBeenCalled();
+  });
+
+  test('re-enabled after a read failure and after a too-big file', async () => {
+    build();
+    screen.open();
+    readFile.mockRejectedValueOnce(new Error('x'));
+    pick('a.json');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(btn('가져오기')!.getAttribute('aria-disabled')).not.toBe('true');
+    const big = new File(['x'], 'big.json');
+    Object.defineProperty(big, 'size', { value: IMPORT_MAX_BYTES + 1 });
+    Object.defineProperty(input(), 'files', { value: [big], configurable: true });
+    input().dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(btn('가져오기')!.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  test('a result that arrives after close and reopen is dropped', async () => {
+    build();
+    screen.open();
+    let finish: (s: string) => void = () => {};
+    readFile.mockReturnValueOnce(new Promise<string>((res) => (finish = res)));
+    pick('one.json');
+    screen.close();
+    screen.open();
+    expect(btn('가져오기')!.getAttribute('aria-disabled')).not.toBe('true');
+    finish(text([obs('moon')]));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(journal.all().length).toBe(0);
+  });
+});
+
+describe('tabs accessibility', () => {
+  test('each tab controls the panel, the panel is labelled by the selected tab, Home and End select the first and last', () => {
+    build();
+    screen.open();
+    const tabs = [...root().querySelectorAll<HTMLElement>('[role="tab"]')];
+    const panel = root().querySelector<HTMLElement>('[role="tabpanel"]')!;
+    expect(panel.id).not.toBe('');
+    for (const t of tabs) {
+      expect(t.id).not.toBe('');
+      expect(t.getAttribute('aria-controls')).toBe(panel.id);
+    }
+    expect(panel.getAttribute('aria-labelledby')).toBe(tabs[0].id);
+    const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    key(tabs[0], 'End');
+    expect(tabs[2].getAttribute('aria-selected')).toBe('true');
+    expect(panel.getAttribute('aria-labelledby')).toBe(tabs[2].id);
+    expect(document.activeElement).toBe(tabs[2]);
+    key(tabs[2], 'Home');
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[0]);
+  });
+});
+
+describe('export reads the clock once', () => {
+  test('the file name and exportedAt come from one now() call', () => {
+    build({ records: [obs('saturn')] });
+    const calls = vi.fn(() => NOW);
+    screen.destroy();
+    overlays.destroy();
+    document.body.replaceChildren();
+    document.body.append(trigger);
+    overlays = createOverlays({ container: document.body, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+    screen = createJournalScreen({ container: document.body, journal, overlays, constellations: CONSTS, toast, download, readFile, now: calls, win });
+    screen.open();
+    calls.mockClear();
+    click(btn('내보내기'));
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('short screens (CSS)', () => {
+  const media = (cond: string) => {
+    const i = cssSrc.indexOf(`@media (${cond})`);
+    if (i < 0) return '';
+    let depth = 0;
+    for (let k = cssSrc.indexOf('{', i); k < cssSrc.length; k++) {
+      if (cssSrc[k] === '{') depth++;
+      if (cssSrc[k] === '}' && --depth === 0) return cssSrc.slice(i, k + 1);
+    }
+    return '';
+  };
+  test('at max-height 340px the outer notice is hidden, the inline copy inside the scroll area is shown, and the 8px padding stays', () => {
+    const m = media('max-height: 340px');
+    expect(m).toMatch(/\.js-notice\s*\{[^}]*display:\s*none/);
+    expect(m).toMatch(/\.js-notice-inline\s*\{[^}]*display:\s*block/);
+    expect(m).not.toMatch(/padding/); // the 8px padding keeps the box clear of the two panels (measured at 568x320)
+    expect(cssSrc).toMatch(/\.js-notice-inline\s*\{[^}]*display:\s*none/); // taller screens keep the notice outside the scroll area
+  });
+  test('the inline notice is the first item inside the scroll area, with the same text', () => {
+    build();
+    screen.open();
+    const first = root().querySelector('.js-scroll')!.firstElementChild!;
+    expect(first.classList.contains('js-notice-inline')).toBe(true);
+    expect(first.textContent).toBe(root().querySelector('.js-notice')!.textContent);
   });
 });

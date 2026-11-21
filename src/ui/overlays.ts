@@ -90,12 +90,10 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
   const pausesInput = (e: Entry) => e.kind !== 'sheet' || e.options.pausesInput !== false;
   const inputPaused = () => order.some(pausesInput);
 
-  function apply(): void {
+  /** inert 만 맞춘다. 닫기 콜백이 불리기 전에도 불러, 콜백 안에서 초점을 옮길 수 있게 한다(inert 인 요소는 초점을 받지 못한다). */
+  function applyInert(): void {
     const screens = openOf('screen');
     const modals = openOf('modal');
-    const wantScene = screens.length === 0;
-    const wantInput = !inputPaused();
-
     const desired = new Set<HTMLElement>();
     if (screens.length || modals.length) for (const el of deps.coveredByScreen()) desired.add(el);
     if (modals.length) for (const el of deps.coveredByModal()) desired.add(el);
@@ -111,6 +109,13 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
         owned.add(el);
       }
     }
+  }
+
+  function apply(): void {
+    const screens = openOf('screen');
+    const wantScene = screens.length === 0;
+    const wantInput = !inputPaused();
+    applyInert();
 
     if (wantScene !== sceneActive) {
       sceneActive = wantScene;
@@ -139,6 +144,7 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
     if (!e.open) return;
     e.open = false;
     order = order.filter((x) => x !== e);
+    if (!destroyed) applyInert();
     try {
       (call ?? (() => e.close(reason)))();
     } catch (err) {

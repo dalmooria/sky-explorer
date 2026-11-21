@@ -382,3 +382,24 @@ describe('고침 1차: 빠졌던 시험', () => {
     expect(sameEquipment({ kind: 'scope', scopeId: 'a', eyepieceId: 'b' }, { kind: 'scope', scopeId: 'z', eyepieceId: 'b' })).toBe(false);
   });
 });
+
+describe('parseRecord: control and bidi characters in free text', () => {
+  const p = state().place;
+  const withPlace = (o: Record<string, unknown>) => parseRecord(obs({ state: state({ place: { ...p, ...o } }) }));
+  const BAD = ['\u0000', '\u001F', '\n', '\t', '\u007F', '\u0085', '\u009F', '؜', '‎', '‏', '‪', '‮', '⁦', '⁩'];
+  it.each(BAD)('a place name containing U+%s is rejected', (ch) => {
+    expect(withPlace({ nameKo: `서${ch}울` })).toBeNull();
+    expect(withPlace({ id: `a${ch}b` })).toBeNull();
+  });
+  it('other free text is checked too: equipment ids and target ids', () => {
+    expect(parseRecord(obs({ state: state({ equipment: { kind: 'binocular', binocularId: 'x‮y' } }) }))).toBeNull();
+    expect(parseRecord(obs({ targetId: 'mo\u0000on', state: state({ targetId: 'mo\u0000on' }) }))).toBeNull();
+  });
+  it('comparison places are checked', () => {
+    expect(parseRecord(cmp({ b: state({ instantIso: '2026-11-22T12:00:00.000Z', place: { ...p, nameKo: '서‮울' } }) }))).toBeNull();
+  });
+  it('legit names with spaces, Hangul, Latin and punctuation stay valid', () => {
+    for (const n of ['서울', '내 위치', 'New York', "Côte d'Ivoire", '가-나 (다)']) expect(withPlace({ nameKo: n })).not.toBeNull();
+    expect(withPlace({ nameKo: '​서울' })).not.toBeNull(); // zero-width space is not in the rejected set
+  });
+});

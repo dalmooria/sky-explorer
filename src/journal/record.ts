@@ -49,7 +49,9 @@ const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFin
 /** -0 을 0 으로. */
 const nz = (x: number): number => x + 0;
 const inRange = (x: unknown, lo: number, hi: number): x is number => isNum(x) && x >= lo && x <= hi;
-const isStr = (x: unknown, min: number, max: number): x is string => typeof x === 'string' && x.length >= min && x.length <= max;
+/** C0/C1 제어 문자와 방향 제어 문자(글자 순서를 뒤집어 보이게 하는 것)는 자유 글에 넣을 수 없다. */
+const CONTROL_OR_BIDI = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+const isStr = (x: unknown, min: number, max: number): x is string => typeof x === 'string' && x.length >= min && x.length <= max && !CONTROL_OR_BIDI.test(x);
 const DANGEROUS = ['__proto__', 'constructor', 'prototype'];
 
 /** 어느 깊이에서든 위험한 키가 하나라도 있으면 true. 순환이나 너무 깊은 입력도 true(거절). */

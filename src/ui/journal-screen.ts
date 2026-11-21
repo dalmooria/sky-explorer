@@ -112,6 +112,8 @@ function newestFirst<T extends JournalRecord>(records: readonly T[]): T[] {
   return records.map((r, i) => ({ r, i })).sort((x, y) => (x.r.savedAt < y.r.savedAt ? 1 : x.r.savedAt > y.r.savedAt ? -1 : y.i - x.i)).map((x) => x.r);
 }
 
+let instanceCount = 0;
+
 export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
   const { journal, toast } = deps;
   const win = deps.win ?? window;
@@ -134,6 +136,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
   title.tabIndex = -1;
   const closeBtn = button('ctl-btn js-close', '닫기');
   head.append(title, closeBtn);
+  const uid = `js${++instanceCount}`;
   const tabs = div('js-tabs');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', '도감의 부분');
@@ -141,13 +144,19 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     const b = button('ctl-btn js-tab', s.label);
     b.setAttribute('role', 'tab');
     b.dataset.section = s.id;
+    b.id = `${uid}-tab-${s.id}`;
+    b.setAttribute('aria-controls', `${uid}-panel`);
     return b;
   });
   tabs.append(...tabBtns);
   const notice = document.createElement('p');
   notice.className = 'js-notice';
+  // 아주 낮은 화면에서는 안내가 스크롤 안의 첫 줄이 된다(CSS 가 둘 중 하나만 보인다).
+  const inlineNotice = document.createElement('p');
+  inlineNotice.className = 'js-notice-inline';
   const scroll = div('js-scroll');
   scroll.setAttribute('role', 'tabpanel');
+  scroll.id = `${uid}-panel`; // 각 탭의 aria-controls 가 가리킨다
   const fileInput = document.createElement('input');
   fileInput.type = 'file';
   fileInput.accept = 'application/json,.json';
@@ -169,7 +178,10 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
   let announcedBroken = false;
   let generation = 0; // 열고 닫을 때마다 올린다: 닫힌 뒤에 끝난 읽기를 알아본다
   let unsubscribe: (() => void) | null = null;
-  let pendingFocus: string | null = null;
+  /** 다시 그린 뒤 초점을 받을 후보(앞에서부터). 하나도 없으면 도감 제목이 받는다. */
+  let pendingFocus: string[] | null = null;
+  let importing = false;
+  let importSeq = 0; // 읽기가 끝났을 때 아직 그 읽기의 차례인지 알아본다
 
   // ---- 계산
   function split(): { valid: JournalRecord[]; unknown: JournalRecord[] } {
@@ -222,7 +234,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       const no = fk(button('ctl-btn', '취소'), `cancel:${r.id}`);
       no.addEventListener('click', () => {
         confirming = null;
-        pendingFocus = `del:${r.id}`;
+        pendingFocus = [`del:${r.id}`];
         render();
       });
       actions.append(yes, no);
@@ -231,20 +243,40 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       del.disabled = !writable;
       del.addEventListener('click', () => {
         confirming = r.id;
-        pendingFocus = `del:${r.id}`;
+        pendingFocus = [`del:${r.id}`];
         render();
       });
       actions.append(del);
     }
+    const firstBtn = actions.querySelector('button');
+    if (firstBtn && !firstBtn.dataset.fk) firstBtn.dataset.fk = `first:${r.id}`;
     li.append(body, actions);
     return li;
   }
 
+  /** 지운 뒤 초점: 다음 줄의 "지우기", 없으면 앞 줄의 것, 없으면 칸 단추, 없으면 제목. */
+  function focusAfterRemoving(id: string): string[] {
+    const row = [...scroll.querySelectorAll<HTMLElement>('.js-row')].find((el) => el.dataset.id === id);
+    if (!row) return [];
+    const out: string[] = [];
+    const next = row.nextElementSibling as HTMLElement | null;
+    const prev = row.previousElementSibling as HTMLElement | null;
+    if (next?.dataset.id) out.push(`del:${next.dataset.id}`);
+    if (prev?.dataset.id) out.push(`del:${prev.dataset.id}`);
+    if (expanded !== null && row.closest('.js-records')) out.push(`cell:${expanded}`);
+    return out;
+  }
+
   function removeRecord(id: string): void {
+    const after = focusAfterRemoving(id);
     const res = journal.remove(id);
     confirming = null;
-    if (!res.ok) toast.show('지우지 못했어.');
-    pendingFocus = null;
+    if (!res.ok) {
+      toast.show('지우지 못했어.');
+      pendingFocus = [`del:${id}`];
+    } else {
+      pendingFocus = after;
+    }
     render();
   }
 
@@ -270,7 +302,8 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       const more = fk(button('ctl-btn js-more', '더 보기'), `more:${listKey}`);
       more.addEventListener('click', () => {
         shown.set(listKey, limit + PAGE);
-        pendingFocus = `more:${listKey}`;
+        const firstNew = sorted[limit]?.id;
+        pendingFocus = firstNew ? [`first:${firstNew}`, `del:${firstNew}`, `more:${listKey}`] : [`more:${listKey}`];
         render();
       });
       wrap.append(more);
@@ -300,7 +333,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
         expanded = expanded === key ? null : key;
         shown.delete(key);
         confirming = null;
-        pendingFocus = `cell:${key}`;
+        pendingFocus = [`cell:${key}`];
         render();
       });
       grid.append(b);
@@ -368,7 +401,11 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     exportBtn.addEventListener('click', onExport);
     const importBtn = fk(button('ctl-btn', '가져오기'), 'import');
     importBtn.disabled = !journal.status().writable;
-    importBtn.addEventListener('click', () => fileInput.click());
+    if (importing) importBtn.setAttribute('aria-disabled', 'true');
+    importBtn.addEventListener('click', () => {
+      if (importing) return;
+      fileInput.click();
+    });
     row.append(exportBtn, importBtn);
     wrap.append(row);
     if (exportWarn) wrap.append(text('p', 'js-warn', MY_LOCATION_NOTICE));
@@ -379,7 +416,9 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     if (!isOpen) return;
     const top = scroll.scrollTop;
     const active = document.activeElement;
-    const want = pendingFocus ?? (active instanceof HTMLElement && root.contains(active) ? (active.dataset.fk ?? null) : null);
+    const kept = active instanceof HTMLElement && root.contains(active) && active.dataset.fk ? [active.dataset.fk] : null;
+    const pendingWasSet = pendingFocus !== null;
+    const want = pendingFocus ?? kept;
     pendingFocus = null;
     const { valid, unknown } = split();
     if (exportWarn && !hasMyLocation(journal.all())) exportWarn = false;
@@ -388,10 +427,22 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       tabBtns[i].setAttribute('aria-selected', String(on));
       tabBtns[i].tabIndex = on ? 0 : -1;
     });
-    notice.textContent = journal.status().writable ? KEPT_NOTICE : NOT_WRITABLE_NOTICE;
-    scroll.replaceChildren(sectionEl(valid, unknown), stampsEl(valid), fileEl());
+    const noticeText = journal.status().writable ? KEPT_NOTICE : NOT_WRITABLE_NOTICE;
+    notice.textContent = noticeText;
+    inlineNotice.textContent = noticeText;
+    panelLabel();
+    scroll.replaceChildren(inlineNotice, sectionEl(valid, unknown), stampsEl(valid), fileEl());
     scroll.scrollTop = top;
-    if (want !== null) [...scroll.querySelectorAll<HTMLElement>('[data-fk]')].find((el) => el.dataset.fk === want)?.focus({ preventScroll: true });
+    if (want !== null) {
+      const els = [...scroll.querySelectorAll<HTMLElement>('[data-fk]')];
+      const hit = want.map((k) => els.find((el) => el.dataset.fk === k)).find((el) => el !== undefined);
+      if (hit) hit.focus({ preventScroll: true });
+      else if (pendingWasSet) title.focus();
+    }
+  }
+
+  function panelLabel(): void {
+    scroll.setAttribute('aria-labelledby', `${uid}-tab-${section}`);
   }
 
   function select(next: JournalSection): void {
@@ -411,17 +462,18 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     if (records.length === 0) return;
     if (!exportWarn && hasMyLocation(records)) {
       exportWarn = true;
-      pendingFocus = 'export';
+      pendingFocus = ['export'];
       render();
       return;
     }
+    const at = now();
     try {
-      download(exportFileName(now()), encodeJournal(records, now()));
+      download(exportFileName(at), encodeJournal(records, at));
     } catch {
       toast.show('내보내지 못했어.');
     }
     exportWarn = false;
-    pendingFocus = 'export';
+    pendingFocus = ['export'];
     render();
   }
 
@@ -436,8 +488,6 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
 
   async function onFileChosen(): Promise<void> {
     const file = fileInput.files?.[0];
-    const mine = generation;
-    const live = () => isOpen && !destroyed && mine === generation;
     const reset = () => {
       try {
         fileInput.value = '';
@@ -445,7 +495,8 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
         // 비울 수 없는 환경이면 그대로 둔다.
       }
     };
-    if (!file) {
+    // 읽는 중에 고른 둘째 파일은 무시한다.
+    if (importing || !file) {
       reset();
       return;
     }
@@ -454,19 +505,30 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       toast.show('파일이 너무 커.');
       return;
     }
-    let content: string;
+    const seq = ++importSeq;
+    const mine = generation;
+    const live = () => isOpen && !destroyed && seq === importSeq && mine === generation;
+    importing = true;
+    render();
+    let content = '';
+    let failed = false;
     try {
       content = await readFile(file);
     } catch {
-      reset();
-      if (live()) toast.show('파일을 읽지 못했어.');
-      return;
+      failed = true;
     }
     reset();
+    if (seq === importSeq) importing = false;
     if (!live()) return;
+    if (failed) {
+      toast.show('파일을 읽지 못했어.');
+      render();
+      return;
+    }
     const outcome = decodeJournal(content, known);
     if (!outcome.ok) {
       toast.show(outcome.reason === 'newerVersion' ? '더 새로운 앱에서 만든 파일이야.' : outcome.reason === 'tooBig' ? '파일이 너무 커.' : '도감 파일이 아니야.');
+      render();
       return;
     }
     let added = 0;
@@ -500,9 +562,9 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     b.addEventListener('click', () => select(SECTIONS[i].id));
     b.addEventListener('keydown', (ev) => {
       const step = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : 0;
-      if (step === 0) return;
+      if (step === 0 && ev.key !== 'Home' && ev.key !== 'End') return;
       ev.preventDefault();
-      const j = (i + step + SECTIONS.length) % SECTIONS.length;
+      const j = ev.key === 'Home' ? 0 : ev.key === 'End' ? SECTIONS.length - 1 : (i + step + SECTIONS.length) % SECTIONS.length;
       select(SECTIONS[j].id);
       tabBtns[j].focus();
     });
@@ -533,6 +595,8 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     if (!isOpen) return;
     isOpen = false;
     generation++;
+    importSeq++;
+    importing = false;
     unsubscribe?.();
     unsubscribe = null;
     root.hidden = true;

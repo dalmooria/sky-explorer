@@ -1275,7 +1275,7 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(app.journal.all()).toEqual([]);
     openMenu();
     click(inMenu('도감'));
-    expect(q('.journal-screen .js-notice').textContent).toContain('저장');
+    expect(q('.journal-screen .js-notice').textContent).toBe('이 기록은 이 기기의 브라우저에만 저장돼. 브라우저 데이터를 지우면 사라질 수 있어.');
   });
 
   test('opening the menu closes the target sheet, and a sky tap on a target closes the menu', () => {

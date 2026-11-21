@@ -47,7 +47,9 @@
 .js-tabs { display: flex; gap: 4px; }
 .js-tab { flex: 1 1 0; min-width: 0; padding-left: 4px; padding-right: 4px; }
 .js-tab[aria-selected="true"] { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; }
-.js-notice { margin: 0; font-size: 13px; opacity: 0.85; }
+.js-notice, .js-notice-inline { margin: 0; font-size: 13px; opacity: 0.85; }
+/* 낮은 화면(아래 @media)에서만 스크롤 안의 안내를 쓴다. */
+.js-notice-inline { display: none; }
 
 .js-scroll {
   min-height: 0;
@@ -96,4 +98,14 @@
   .js-notice { grid-column: 1 / -1; grid-row: 2; font-size: 12px; }
   .js-box > .js-scroll { grid-column: 1 / -1; grid-row: 3; align-self: stretch; }
   .js-title { font-size: 16px; }
+}
+
+/*
+ * 아주 낮은 화면(높이 340px 이하): 저장 안내를 스크롤 안의 첫 줄로 옮겨 목록에 자리를 더 준다.
+ * 안쪽 위아래 여백(8px)은 줄이지 않는다: 위 왼쪽 판과 아래 판이 화면 가장자리에서 8px 떨어져 있어서, 4px 로 줄이면 상자가 두 판과 겹친다(568×320 에서 쟀다).
+ * 더 높은 화면에서는 안내가 스크롤 밖에 늘 보인다.
+ */
+@media (max-height: 340px) {
+  .js-notice { display: none; }
+  .js-notice-inline { display: block; }
 }
