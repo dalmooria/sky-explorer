@@ -52,6 +52,11 @@ export interface Controls {
   syncMap(): void;
   /** 아래 판의 "◀ 하루 … 계절 ▶" 줄을 접거나 편다. 시각 막대, "지금", 흘려보내기 단추는 그대로다. */
   setCompact(on: boolean): void;
+  /**
+   * 받침(dock) 안, 낮 안내("밤으로 가기")와 아래 판 사이의 줄. "망원경 보기" 단추가 여기 들어간다:
+   * 받침은 세로로 쌓으므로 배치가 두 단추를 떼어 놓는다(좌표로 맞추지 않는다).
+   */
+  dockRow: HTMLElement;
   destroy(): void;
 }
 
@@ -282,7 +287,8 @@ export function createControls(deps: ControlsDeps): Controls {
   // 안내는 흐려지는 아래 판 밖에 둔다: 밝은 낮하늘에서 흐려지면 안 보인다.
   // 아래 판과 함께 흐려지지 않는 받침(dock)에 넣어 아래 판 바로 위에 쌓는다. 아래 판의 높이를 짐작하지 않는다.
   const dock = div('ctl-dock');
-  dock.append(guidance, bottom);
+  const dockRow = div('ctl-dock-row');
+  dock.append(guidance, dockRow, bottom);
   container.append(topLeft, topRight, dock);
 
   // ---- 그리기
@@ -401,6 +407,7 @@ export function createControls(deps: ControlsDeps): Controls {
     stopPlayback,
     syncMap,
     setCompact,
+    dockRow,
     destroy() {
       stopPlayback();
       unsubscribe();

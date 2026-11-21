@@ -327,7 +327,7 @@ export function createApp(deps: AppDeps): App {
   };
   // 망원경 보기 단추(작업 9): 망원경 2.5 m 안, 걷기 시점에서만 나타난다.
   const prompt = createTelescopePrompt({
-    container,
+    container: controls.dockRow, // 낮 안내와 아래 판 사이의 줄: "밤으로 가기"와 겹치지 않는다
     explorer: exp,
     store,
     suppressed: () => ov.isOpen(), // 화면, 대상 시트, 장비 가방, 대화 상자 어느 것이든 열려 있으면 숨긴다

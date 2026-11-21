@@ -389,7 +389,9 @@ describe('daytime guidance', () => {
     const dock = guidance.parentElement!;
     expect(dock.classList.contains('ctl-dock')).toBe(true);
     expect(bottom.parentElement).toBe(dock);
-    expect(guidance.nextElementSibling).toBe(bottom);
+    // 사이에는 "망원경 보기"가 들어가는 줄 하나만 있다(비어 있으면 CSS 가 숨긴다)
+    expect(guidance.nextElementSibling!.classList.contains('ctl-dock-row')).toBe(true);
+    expect(guidance.nextElementSibling!.nextElementSibling).toBe(bottom);
     for (const el of document.querySelectorAll('.idle-fade')) expect(el.contains(guidance)).toBe(false);
     expect(dock.closest('.idle-fade')).toBeNull();
   });

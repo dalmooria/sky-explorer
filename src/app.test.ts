@@ -864,6 +864,60 @@ describe('createApp: return path and focus of the target list (whole-phase revie
   });
 });
 
+describe('createApp: the telescope prompt and "밤으로 가기" never overlap (dispatcher browser check)', () => {
+  beforeEach(() => start());
+  function walkToTelescope() {
+    key('keydown', 'KeyW');
+    for (let i = 0; i < 120 && !app.explorer.state().nearTelescope; i++) fake.frame(16);
+    key('keyup', 'KeyW');
+    fake.frame(16);
+    expect(app.explorer.state().nearTelescope).toBe(true);
+  }
+  const visible = (el: Element) => el.closest('[hidden]') === null && el.closest('[inert]') === null;
+
+  test('in daytime near the telescope both buttons are visible, and layout (one flex column of the dock) keeps them apart', () => {
+    app.store.setInstant(new Date('2026-12-20T03:00:00Z')); // 서울 낮 12시
+    walkToTelescope();
+    const promptBtn = q('.telescope-prompt');
+    const night = byText('밤으로 가기', q('.ctl-guidance'));
+    expect(visible(promptBtn)).toBe(true);
+    expect(visible(night)).toBe(true);
+    // 구조: 단추는 받침(dock) 안의 자기 줄에 있다. 받침은 세로로 쌓는 flex 라서 낮 안내(밤으로 가기)와 아래 판 사이에 놓인다.
+    const row = promptBtn.parentElement!;
+    expect(row.classList.contains('ctl-dock-row')).toBe(true);
+    const dock = q('.ctl-dock');
+    expect(row.parentElement).toBe(dock);
+    const kids = [...dock.children];
+    expect(kids.indexOf(q('.ctl-guidance'))).toBeLessThan(kids.indexOf(row));
+    expect(kids.indexOf(row)).toBeLessThan(kids.indexOf(q('.ctl-bottom')));
+    expect(promptBtn.classList.contains('ctl-btn')).toBe(true);
+  });
+
+  test('the prompt is no longer placed by coordinates over the dock: no absolute position or bottom offset in its CSS', async () => {
+    // Vitest 는 CSS 를 빈 글로 바꾸므로 파일을 직접 읽는다(@types/node 가 없어 이름을 글로 넘긴다).
+    const fs = (await import(/* @vite-ignore */ 'node:fs' as string)) as { readFileSync(p: string, enc: string): string };
+    const controlsCss = fs.readFileSync('src/ui/controls.css', 'utf8'); // 시험은 저장소 맨 위에서 돈다
+    const targetListCss = fs.readFileSync('src/ui/target-list.css', 'utf8');
+    const rule = /\.telescope-prompt\s*\{([^}]*)\}/.exec(targetListCss)![1];
+    expect(rule).not.toMatch(/position\s*:\s*absolute/);
+    expect(rule).not.toMatch(/bottom\s*:/);
+    const row = /\.ctl-dock-row\s*\{([^}]*)\}/.exec(controlsCss)![1];
+    expect(row).toMatch(/display\s*:\s*flex/);
+    expect(row).toMatch(/justify-content\s*:\s*center/);
+    expect(row).toMatch(/flex-wrap\s*:\s*wrap/);
+    expect(row).toMatch(/gap\s*:\s*8px/);
+    expect(controlsCss).toMatch(/\.ctl-dock-row\s*>\s*\*\s*\{[^}]*pointer-events\s*:\s*auto/);
+  });
+
+  test('at night the prompt is alone in its row and the guidance is hidden; opening a screen hides it', () => {
+    walkToTelescope(); // 시작은 서울 21:00
+    expect(q('.ctl-guidance').hidden).toBe(true);
+    expect(visible(q('.telescope-prompt'))).toBe(true);
+    click(q('.telescope-prompt'));
+    expect(q('.telescope-prompt').hidden).toBe(true);
+  });
+});
+
 describe('createApp: target sheet focus (task 7 fix)', () => {
   beforeEach(() => start());
   test('the canvas can take focus, and after 관측 focus goes back to it', () => {

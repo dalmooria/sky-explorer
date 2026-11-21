@@ -37,6 +37,19 @@
   pointer-events: none;
 }
 .ctl-dock > .ctl-panel { position: relative; pointer-events: auto; }
+/*
+ * 낮 안내와 아래 판 사이의 줄("망원경 보기"). 받침이 세로로 쌓으므로 "밤으로 가기"와 겹치지 않는다.
+ * 가운데에 놓고, 좁으면 두 줄로 접는다. 빈 곳의 누름은 하늘로 흘려보낸다. 보이는 단추가 없으면 틈도 차지하지 않는다.
+ */
+.ctl-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.ctl-dock-row > * { pointer-events: auto; }
+.ctl-dock-row:not(:has(> :not([hidden]))) { display: none; }
 .ctl-bottom {
   display: flex;
   flex-wrap: wrap;

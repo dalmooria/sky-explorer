@@ -58,13 +58,8 @@
 .tl-kind { grid-area: kind; font-size: 13px; opacity: 0.8; }
 .tl-state { grid-area: state; font-size: 13px; }
 
-/* 망원경 보기 단추: 아래 판 바로 위 가운데. 대상 시트(7)가 열리면 그 아래로 들어간다. */
+/* 망원경 보기 단추: 받침(.ctl-dock)의 줄(.ctl-dock-row)에서 아래 판 바로 위 가운데. 자리는 배치가 정한다(낮 안내의 "밤으로 가기"와 겹치지 않는다). */
 .telescope-prompt {
-  position: absolute;
-  z-index: 6;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
   background: #e8ecf4;
   color: #0b1020;
   border-color: #e8ecf4;
