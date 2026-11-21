@@ -43,6 +43,8 @@ export interface ControlsDeps {
   equipmentOpen?: () => boolean;
   /** 화면이나 대화 상자가 열려 있어 낮 안내를 숨겨야 하는가. 날짜 고르기와 흘려보내기 때문에 숨기는 것은 여기서 따로 본다. */
   suppressGuidance?: () => boolean;
+  /** 별자리 그림을 켤 수 있는가(정렬 자료가 있는가). false 면 setOptions 가 art 를 끔으로 둔다. 없으면 늘 켤 수 있다. */
+  artAvailable?: () => boolean;
 }
 
 export interface Controls {
@@ -416,7 +418,8 @@ export function createControls(deps: ControlsDeps): Controls {
     setOptions(next) {
       options.lines = next.lines;
       options.names = next.names;
-      options.art = next.art;
+      // 표시 설정이 들어오는 단 하나의 곳: 정렬 자료가 없으면 그림은 끔(메뉴, 장면, 다음 기록이 모두 끔을 본다).
+      options.art = next.art && (deps.artAvailable?.() ?? true);
       scene.setOptions({ ...options });
     },
     setPlaybackLocked(on) {

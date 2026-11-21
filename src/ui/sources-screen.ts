@@ -15,8 +15,8 @@ export interface SourcesScreen {
 export interface SourcesScreenDeps {
   container: HTMLElement;
   overlays: Pick<Overlays, 'register'>;
-  /** 어린이에게 맞지 않아 넣지 않은 별자리 그림의 수(정렬 자료의 excludedCount, 못 불러왔으면 0). */
-  excludedArtCount: number;
+  /** 어린이에게 맞지 않아 넣지 않은 별자리 그림의 수(정렬 자료의 excludedCount, 못 불러왔으면 0). 함수면 열 때마다 읽는다(정렬 자료가 늦게 올 수 있다). */
+  excludedArtCount: number | (() => number);
   /** 사용자가 닫았을 때(닫기, Escape) 초점을 돌려줄 곳: "메뉴" 단추. 다른 화면이 밀어낸 때는 옮기지 않는다. */
   returnFocus?: () => void;
 }
@@ -78,7 +78,15 @@ export function createSourcesScreen(deps: SourcesScreenDeps): SourcesScreen {
   const notes = el('ul', 'ss-notes');
   for (const n of NOTES_KO) notes.append(el('li', 'ss-note', n));
   scroll.append(list, notes);
-  if (deps.excludedArtCount > 0) scroll.append(el('p', 'ss-excluded', `별자리 그림 ${deps.excludedArtCount}장은 어린이에게 맞지 않아 넣지 않았어.`));
+  // 빠진 그림의 문장: 0 이면 글을 비우고 숨긴다(숨긴 글도 textContent 에 들어가므로 비운다). 열 때마다 다시 맞춘다.
+  const excluded = el('p', 'ss-excluded');
+  scroll.append(excluded);
+  const syncExcluded = () => {
+    const n = typeof deps.excludedArtCount === 'function' ? deps.excludedArtCount() : deps.excludedArtCount;
+    excluded.hidden = !(n > 0);
+    excluded.textContent = n > 0 ? `별자리 그림 ${n}장은 어린이에게 맞지 않아 넣지 않았어.` : '';
+  };
+  syncExcluded();
 
   box.append(head, scroll);
   root.append(box);
@@ -93,6 +101,7 @@ export function createSourcesScreen(deps: SourcesScreenDeps): SourcesScreen {
     if (isOpen || destroyed) return;
     isOpen = true;
     for (const collapse of toggles) collapse();
+    syncExcluded();
     root.hidden = false;
     scroll.scrollTop = 0;
     overlay.opened();

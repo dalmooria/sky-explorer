@@ -101,10 +101,10 @@ export interface AppDeps {
   /** 비교 화면의 캔버스를 시험에서 바꿔 끼우는 곳. 없으면 `observe` 의 것을 쓴다. */
   compare?: Pick<CompareScreenDeps, 'createContext' | 'canvasSize' | 'drawers' | 'render' | 'measure'>;
   /**
-   * 별자리 그림의 정렬 자료(main.ts 가 별 자료와 따로 불러와 장면에도 넣는다). null 이면 불러오지 못한 것:
-   * 메뉴의 "별자리 그림"을 켜려 하면 알리고 꺼 둔다. 생략하면(시험) 막지 않는다.
+   * 별자리 그림의 정렬 자료(main.ts 가 별 자료와 따로 불러와 장면에도 넣는다). 'loading' 은 아직 오는 중, null 은 불러오지 못한 것:
+   * 두 경우 모두 그림은 꺼 두고, 메뉴의 "별자리 그림"을 켜려 하면 알린다. 도착하면 App.setArtData 로 알린다. 생략하면(시험) 막지 않는다.
    */
-  art?: ArtData | null;
+  art?: ArtData | null | 'loading';
   /** 어린이에게 맞지 않아 넣지 않은 그림의 수(정렬 자료의 excludedCount. 못 불러왔으면 0). 출처 화면이 쓴다. 생략하면 `art` 에서 읽는다. */
   excludedArtCount?: number;
 }
@@ -139,8 +139,10 @@ export interface App {
   missionPanel: MissionPanel | null;
   /** 자료 출처 화면(메뉴의 "자료 출처"). */
   sourcesScreen: SourcesScreen;
-  /** 정렬 자료가 뺀 그림의 수(출처 화면이 쓴다). 자료를 불러오지 못했거나 주지 않았으면 null. */
-  artExcludedCount: number | null;
+  /** 정렬 자료가 뺀 그림의 수(출처 화면이 쓴다). 자료가 아직 없거나 불러오지 못했거나 주지 않았으면 null. */
+  readonly artExcludedCount: number | null;
+  /** 늦게 온 정렬 자료(또는 실패의 null). 그 뒤로 "별자리 그림"이 켜지고(자료가 있으면) 출처 화면의 수가 바뀐다. 장면에는 main.ts 가 넣는다. */
+  setArtData(data: ArtData | null): void;
   /** 다시 보기(작업 17): 기록의 조건과 시선을 넣고 알맞은 화면을 연다. 지금 자료에 없는 것이 있으면 아무것도 바꾸지 않고 알린다. 도감 화면의 "다시 보기"가 부른다. */
   replay(record: JournalRecord): void;
   /** 이전 기록과 나란히(작업 17): 같은 대상의 두 관측 기록을 비교 화면에 나란히. 조건은 바꾸지 않는다. */
@@ -206,6 +208,10 @@ export function createApp(deps: AppDeps): App {
   const maxPixelRatio = deps.maxPixelRatio ?? 2;
   const matchMedia = deps.matchMedia === undefined ? win.matchMedia?.bind(win) : (deps.matchMedia ?? undefined);
   const disposers: Array<() => void> = [];
+  /** 정렬 자료의 지금 상태. undefined 는 주지 않은 것(시험): 막지 않는다. */
+  let artData: ArtData | null | 'loading' | undefined = deps.art;
+  const artAvailable = () => artData === undefined || (artData !== null && artData !== 'loading');
+  const artExcludedCount = () => (artData && artData !== 'loading' ? artData.excludedCount : null);
 
   // 마지막으로 본 도시(없으면 서울)의 오늘 현지 21:00
   const store = createConditionStore({
@@ -273,6 +279,7 @@ export function createApp(deps: AppDeps): App {
     equipmentOpen: () => bag?.isOpen() ?? false,
     mapOpen: () => mapScreen?.isOpen() ?? false,
     suppressGuidance: () => (overlays?.anyScreenOpen() || overlays?.anyModalOpen()) ?? false,
+    artAvailable,
   });
   disposers.push(() => controls.destroy());
   // 재생 잠금은 여기 한 곳: 잡은 쪽(하늘 비교, 장비 비교)이 하나라도 있으면 잠근다. 한쪽이 놓아도 다른 쪽이 잡고 있으면 그대로다.
@@ -578,7 +585,7 @@ export function createApp(deps: AppDeps): App {
   const sourcesScreen = createSourcesScreen({
     container,
     overlays: ov,
-    excludedArtCount: deps.excludedArtCount ?? deps.art?.excludedCount ?? 0,
+    excludedArtCount: () => deps.excludedArtCount ?? artExcludedCount() ?? 0,
     returnFocus: () => hud.menuButton.focus(),
   });
   disposers.push(() => sourcesScreen.destroy());
@@ -706,7 +713,7 @@ export function createApp(deps: AppDeps): App {
   const menuControls: Pick<Controls, 'options' | 'setOptions'> = {
     options: () => controls.options(),
     setOptions: (o) => {
-      if (deps.art === null && o.art && !controls.options().art) {
+      if (!artAvailable() && o.art && !controls.options().art) {
         toast.show(ART_LOAD_FAIL_TEXT);
         return;
       }
@@ -1054,7 +1061,12 @@ export function createApp(deps: AppDeps): App {
       return skyCompare;
     },
     missionPanel,
-    artExcludedCount: deps.art ? deps.art.excludedCount : null,
+    get artExcludedCount() {
+      return artExcludedCount();
+    },
+    setArtData(data) {
+      artData = data;
+    },
     replay: (record) => replay(record),
     compareRecords: (older, newer) => compareRecords(older, newer),
     destroy() {

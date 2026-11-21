@@ -50,9 +50,12 @@ async function start(): Promise<void> {
     return;
   }
 
-  const art = await artPending;
-  scene.setArtData(art);
-  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data, art, excludedArtCount: art?.excludedCount ?? 0 });
+  // 정렬 자료를 기다리지 않고 앱을 띄운다. 오는 동안에는 "별자리 그림"을 켤 수 없다고 알리고, 오면(또는 실패하면) 장면과 앱에 알린다.
+  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data, art: 'loading' });
+  void artPending.then((art) => {
+    scene.setArtData(art);
+    app.setArtData(art);
+  });
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
   installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast, ...(app.skyCompare ? { skyCompare: app.skyCompare } : {}),

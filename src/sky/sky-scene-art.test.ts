@@ -5,7 +5,7 @@ import shippedArt from '../../public/data/constellation-art.v1.json';
 import type { SkyData, Star } from '../data/load';
 import { PLACES } from '../data/places';
 import { parseArtData, type ArtData } from './art-data';
-import { placeArt } from './art-geometry';
+import { artMesh, placeArt } from './art-geometry';
 import { ART_MAX_DRAWN, ART_OPACITY } from './art-layer';
 import type { RgbaImage } from './art-textures';
 import { sceneToHorizontal } from './labels';
@@ -362,42 +362,92 @@ describe('art layer in the sky scene', () => {
     expect(scene.artState().bytes).toBe(0);
   });
 
-  test('captureStill draws the pictures of the still (its rotation and gain), keeps the live pictures, and restores the live layer', async () => {
-    const copyTo = vi.fn();
-    make({ copyTo });
+  test('captureStill: the still rotation, up vector and gain reach the layer; the restore-live update uploads nothing; live state and pictures are kept', async () => {
+    make({ copyTo: vi.fn() });
     scene.setArtData(ART);
     scene.setOptions({ lines: true, names: true, art: true });
-    aimAt('Tau', 30);
-    await loadUp();
-    const live = scene.artState();
-    expect(live.drawn.length).toBeGreaterThan(0);
-    const liveVisible = internals().artLayer.group.children.map((m) => [m.name, m.visible]);
+    const sydney = PLACES.find((p) => p.id === 'sydney')!;
+    const stillWhen = new Date(night.getTime() + 6 * 3600_000);
+    // 정지 화면의 조건(시드니, 6시간 뒤)에서 높이 떠 있는 그림을 골라 그쪽을 본다.
+    scene.update(sydney, stillWhen);
+    const stillMatrix = internals().skyGroup.matrix.clone();
+    const up = (m: THREE.Matrix4) => new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(m).transpose());
+    const target = ART.items.map(placeArt).find((p) => p && new THREE.Vector3(...p.centre).applyMatrix4(stillMatrix).y > 0.6)!;
+    expect(target).toBeTruthy();
+    const h = aimAt(target.iau, 30);
+    const view = { azDeg: h.azDeg, altDeg: h.altDeg, fovDeg: 30 };
+    scene.update(seoul, night);
+    scene.setView(view); // 살아 있는 화면도 같은 방위·고도를 본다(하늘은 다르다)
+    const t = await loadUp();
+    const liveMatrix = internals().skyGroup.matrix.clone();
+    expect(liveMatrix.equals(stillMatrix)).toBe(false);
+    const before = scene.artState();
+    expect(before.wanted[0]).not.toBe(target.file);
+
+    const layer = internals().artLayer as unknown as { update: (...a: unknown[]) => { wanted: string[]; drawn: string[] } };
+    const real = layer.update.bind(layer);
+    const calls: { args: unknown[]; out: { wanted: string[]; drawn: string[] }; matrix: THREE.Matrix4 }[] = [];
+    layer.update = (...args: unknown[]) => {
+      const out = real(...args);
+      calls.push({ args, out, matrix: internals().skyGroup.matrix.clone() });
+      return out;
+    };
     const into = document.createElement('canvas');
     into.getContext = (() => ({ save() {}, restore() {}, fillRect() {}, fillText() {} })) as unknown as HTMLCanvasElement['getContext'];
     renderer.snapshots.length = 0;
-    const h = aimAt('Tau', 30);
-    scene.setView({ azDeg: (h.azDeg + 180) % 360, altDeg: 20, fovDeg: 70 }); // 살아 있는 시선은 다른 쪽
-    flushFrame(9000);
-    const liveOther = scene.artState();
-    renderer.snapshots.length = 0;
-    const tauView = { azDeg: h.azDeg, altDeg: h.altDeg, fovDeg: 30 };
-    expect(scene.captureStill({ place: seoul, when: night, view: tauView, options: { lines: false, names: false, art: true } }, into)).toBe(true);
-    const still = renderer.snapshots[0];
-    for (const a of still.art) expect(a.gain).toBe(ART_OPACITY * still.starGain);
-    expect(still.art.map((a) => a.name)).toContain('art:taurus.webp');
-    // 살아 있는 그림은 보관소가 놓지 않았다
-    expect(scene.artState().bytes).toBeGreaterThan(0);
-    expect(scene.artState().wanted).toEqual(liveOther.wanted);
-    expect(scene.artState().drawn).toEqual(liveOther.drawn);
-    // 마지막 그리기(살아 있는 화면 되돌리기)는 살아 있는 그림 층으로
+    expect(scene.captureStill({ place: sydney, when: stillWhen, view, options: { lines: false, names: false, art: true } }, into)).toBe(true);
+
+    expect(calls).toHaveLength(2);
+    const [still, restore] = calls;
+    expect(still.matrix.equals(stillMatrix)).toBe(true);
+    const sv = still.args[0] as { centre: number[]; up: number[] };
+    const wantUp = up(stillMatrix);
+    expect(sv.up[0]).toBeCloseTo(wantUp.x, 9);
+    expect(sv.up[1]).toBeCloseTo(wantUp.y, 9);
+    expect(sv.up[2]).toBeCloseTo(wantUp.z, 9);
+    expect(still.out.wanted[0]).toBe(target.file); // 정지 화면의 회전으로 고른다
+    expect(still.args[4]).toEqual(before.wanted); // 살아 있는 그림을 붙들어 둔다
+    expect(still.args[5] ?? 2).toBe(2);
+    const stillDraw = renderer.snapshots[0];
+    for (const a of stillDraw.art) expect(a.gain).toBe(ART_OPACITY * stillDraw.starGain);
+
+    expect(restore.matrix.equals(liveMatrix)).toBe(true);
+    expect(restore.args[5]).toBe(0); // 되돌리는 그리기에서는 텍스처를 새로 만들지 않는다
+    const rv = restore.args[0] as { up: number[] };
+    expect(rv.up[1]).toBeCloseTo(up(liveMatrix).y, 9);
+    // 살아 있는 상태: 고른 것·그린 것·보관한 바이트가 그대로이고, 마지막 그리기는 살아 있는 그림 층이다.
+    expect(scene.artState()).toEqual(before);
     const back = renderer.snapshots.at(-1)!;
-    expect(back.art.map((a) => a.name).sort()).toEqual(liveOther.drawn.map((f) => `art:${f}`).sort());
+    expect(back.art.map((a) => a.name).sort()).toEqual(before.drawn.map((f) => `art:${f}`).sort());
+    flushFrame(t + 16);
+    expect(scene.artState().drawn).toEqual(before.drawn);
     // art 꺼진 정지 화면: 그림 없음
     renderer.snapshots.length = 0;
-    scene.captureStill({ place: seoul, when: night, view: tauView, options: { lines: false, names: false, art: false } }, into);
+    scene.captureStill({ place: sydney, when: stillWhen, view, options: { lines: false, names: false, art: false } }, into);
     expect(renderer.snapshots[0].art).toEqual([]);
-    expect(live).toBeTruthy();
-    expect(liveVisible.length).toBeGreaterThan(0);
+  });
+
+  test('real data, Seoul 2026-01-15T12:00Z: no chosen picture lies wholly below the horizon (36 azimuths at 5°, 30°, 60°)', () => {
+    scene.setArtData(ART);
+    scene.setOptions({ lines: true, names: true, art: true });
+    const meshes = new Map(ART.items.map((i) => [i.file, artMesh(placeArt(i)!)]));
+    const m = internals().skyGroup.matrix;
+    let checked = 0;
+    for (const alt of [5, 30, 60]) {
+      for (let az = 0; az < 360; az += 10) {
+        scene.setView({ azDeg: az, altDeg: alt, fovDeg: 70 });
+        flushFrame(az + alt * 1000);
+        for (const f of scene.artState().wanted) {
+          const pos = meshes.get(f)!.positions;
+          let top = -Infinity;
+          const v = new THREE.Vector3();
+          for (let k = 0; k < pos.length; k += 3) top = Math.max(top, v.set(pos[k], pos[k + 1], pos[k + 2]).applyMatrix4(m).y);
+          expect(top, `${f} az ${az} alt ${alt}`).toBeGreaterThanOrEqual(0);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(36 * 3 * 10);
   });
 
   test('debug: the anchors computed through the placement land on the stars (same projection)', () => {

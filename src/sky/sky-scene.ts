@@ -720,7 +720,7 @@ export class SkyScene {
     layers.meteors.object.visible = visible.meteors;
     layers.lines.object.visible = visible.lines;
     orientCamera(this.camera, this.view);
-    this.updateLiveArt(); // 정지 화면의 그림이 살아 있는 화면에 남지 않게
+    this.updateLiveArt(0); // 정지 화면의 그림이 살아 있는 화면에 남지 않게(새 텍스처는 만들지 않는다)
     this.skyGroup.updateMatrixWorld(true); // 그리지 않을 때도 정지 화면의 세계 행렬이 남지 않게
     // 이름표는 그대로 둔다(정지 화면은 이름표를 건드리지 않았다). 다음 프레임의 그리기와 같은 상태로 한 번 그린다.
     if (!this.rendering || this.disposed || this.contextLost || this.glLost()) return;
@@ -827,12 +827,15 @@ export class SkyScene {
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
     const inverse = new THREE.Matrix3().setFromMatrix4(this.skyGroup.matrix).transpose();
     dir.applyMatrix3(inverse).normalize();
-    return { centre: [dir.x, dir.y, dir.z], fovDeg: this.camera.fov, aspect: this.camera.aspect };
+    // 천정(장면의 +Y)을 J2000 으로: 통째로 지평선 아래인 그림은 고르지 않는다.
+    const up = new THREE.Vector3(0, 1, 0).applyMatrix3(inverse).normalize();
+    return { centre: [dir.x, dir.y, dir.z], fovDeg: this.camera.fov, aspect: this.camera.aspect, up: [up.x, up.y, up.z] };
   }
 
-  private updateLiveArt(): void {
+  /** maxUploads: 정지 화면 뒤에 살아 있는 상태를 되돌릴 때는 0(한 번의 captureStill 안에서 텍스처를 더 만들지 않는다). */
+  private updateLiveArt(maxUploads?: number): void {
     if (!this.layers) return;
-    this.artLive = this.artLayer.update(this.artView(), this.options.art, this.layers.stars.gain(), this.clockSec * 1000);
+    this.artLive = this.artLayer.update(this.artView(), this.options.art, this.layers.stars.gain(), this.clockSec * 1000, [], maxUploads);
   }
 
   private renderNow(): void {

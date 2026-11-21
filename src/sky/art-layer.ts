@@ -27,13 +27,40 @@ const angleDeg = (a: Vec3, b: Vec3): number => {
 };
 
 /**
+ * 그림의 어느 꼭짓점이라도 지평선 위(up · dir ≥ 0)에 있는가. 그려지는 메시는 꼭짓점 사이의 평면 삼각형이라
+ * 가장 높은 점은 언제나 꼭짓점이다(artMesh 와 같은 격자 (grid + 1)², 같은 식 m · (u, v, 1); 정규화는 부호를 바꾸지 않는다).
+ * 가운데가 천정에서 90° − radiusDeg 안이면 통째로 위, 90° + radiusDeg 밖이면 통째로 아래라 격자를 보지 않는다.
+ */
+function reachesAboveHorizon(p: ArtPlacement, up: Vec3): boolean {
+  const a = angleDeg(p.centre, up);
+  if (a <= 90 - p.radiusDeg) return true;
+  if (a > 90 + p.radiusDeg) return false;
+  const m = p.m;
+  const n = p.grid;
+  for (let j = 0; j <= n; j++) {
+    const v = j / n;
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      const x = m[0] * u + m[1] * v + m[2];
+      const y = m[3] * u + m[4] * v + m[5];
+      const z = m[6] * u + m[7] * v + m[8];
+      if (x * up[0] + y * up[1] + z * up[2] >= 0) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 화면에 걸칠 수 있는 그림을 가까운 순으로 고른다. centre 는 J2000 단위 벡터(장면의 시선 방향에 하늘 회전의 역을 곱한 것).
  * 범위: 각거리 ≤ radiusDeg + atan(tan(세로 시야각 ÷ 2) × √(1 + aspect²)). 같은 거리면 약어의 순서. ART_MAX_DRAWN 장까지.
+ * up(천정의 J2000 단위 벡터, 하늘 회전의 전치 · (0, 1, 0))을 주면 통째로 지평선 아래인 그림은 고르지 않는다:
+ * 천정과의 각 > 90° + radiusDeg 이면 빼고, 그 띠 안이면 메시의 꼭짓점이 하나도 지평선 위에 없을 때 뺀다.
  */
-export function chooseArt(placements: readonly ArtPlacement[], centre: Vec3, fovDeg: number, aspect: number): ArtPlacement[] {
+export function chooseArt(placements: readonly ArtPlacement[], centre: Vec3, fovDeg: number, aspect: number, up?: Vec3): ArtPlacement[] {
   const reach = Math.atan(Math.tan((fovDeg / 2) * DEG) * Math.sqrt(1 + aspect * aspect)) / DEG;
   const near: { p: ArtPlacement; d: number }[] = [];
   for (const p of placements) {
+    if (up && !reachesAboveHorizon(p, up)) continue; // 통째로 지평선 아래
     const d = angleDeg(p.centre, centre);
     if (d <= p.radiusDeg + reach) near.push({ p, d });
   }
@@ -69,6 +96,8 @@ export interface ArtView {
   centre: Vec3;
   fovDeg: number;
   aspect: number;
+  /** 천정의 J2000 단위 벡터. 있으면 통째로 지평선 아래인 그림을 고르지 않는다. */
+  up?: Vec3;
 }
 
 export interface ArtFrame {
@@ -82,7 +111,8 @@ export interface ArtLayer {
   readonly group: THREE.Group;
   setData(data: ArtData | null): void;
   /** 한 프레임. pinned 는 붙들어 둔 파일(정지 화면이 쓴 것): 보관소가 놓지 않게 keep 에 함께 넣는다. */
-  update(view: ArtView, on: boolean, gain: number, nowMs: number, pinned?: readonly string[]): ArtFrame;
+  /** maxUploads: 이 호출에서 새로 만드는 텍스처의 상한(기본 ART_UPLOADS_PER_UPDATE). */
+  update(view: ArtView, on: boolean, gain: number, nowMs: number, pinned?: readonly string[], maxUploads?: number): ArtFrame;
   onLoaded(listener: (file: string) => void): () => void;
   /** 보관소가 그 그림을 놓았다: 텍스처를 해제하고 메시를 숨긴다. */
   evicted(file: string): void;
@@ -189,13 +219,13 @@ export function createArtLayer(deps: { store: ArtTextureStore; radius: number })
         entries.set(p.file, { placement: p, mesh: null, texture: null });
       }
     },
-    update(view, on, gain, nowMs, pinned = []) {
+    update(view, on, gain, nowMs, pinned = [], maxUploads = ART_UPLOADS_PER_UPDATE) {
       if (!on || placements.length === 0 || !(gain > 0)) {
         hideAll();
         store.keep([...pinned], nowMs);
         return { wanted: [], drawn: [] };
       }
-      const chosen = chooseArt(placements, view.centre, view.fovDeg, view.aspect);
+      const chosen = chooseArt(placements, view.centre, view.fovDeg, view.aspect, view.up);
       const wanted = chosen.map((p) => p.file);
       const chosenSet = new Set(wanted);
       for (const e of entries.values()) if (e.mesh && !chosenSet.has(e.placement.file)) e.mesh.visible = false;
@@ -208,7 +238,7 @@ export function createArtLayer(deps: { store: ArtTextureStore; radius: number })
           group.add(e.mesh);
         }
         const img = store.want(p.file);
-        if (!e.texture && img && made < ART_UPLOADS_PER_UPDATE) {
+        if (!e.texture && img && made < maxUploads) {
           e.texture = makeTexture(img);
           e.mesh.material.uniforms.uMap.value = e.texture;
           made++;

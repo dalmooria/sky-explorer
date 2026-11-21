@@ -111,6 +111,18 @@ describe('sources screen', () => {
     expect(root().textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
   });
 
+  test('a count getter is read each time the screen opens (the alignment data can arrive later)', () => {
+    let n = 0;
+    screen = createSourcesScreen({ container: document.body, overlays, excludedArtCount: () => n, returnFocus: () => trigger.focus() });
+    screen.open();
+    expect(root().textContent).not.toContain('어린이에게 맞지 않아');
+    screen.close();
+    n = 9;
+    screen.open();
+    expect(root().textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(root().querySelectorAll('.ss-excluded')).toHaveLength(1);
+  });
+
   test('with 0 excluded the sentence is absent', () => {
     make(0);
     screen.open();

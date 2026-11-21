@@ -3863,4 +3863,57 @@ describe('createApp: constellation illustrations (phase 5 task 6)', () => {
     click(inMenu('별자리 그림'));
     expect(app.controls.options().art).toBe(false);
   });
+
+  const loadRealSky = () => loadSkyData((async (input: RequestInfo | URL) => {
+    const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch);
+
+  test('no alignment data: replaying a record with art: true leaves art off everywhere (controls, menu, scene, next record)', async () => {
+    start({}, { art: null, sky: await loadRealSky() });
+    const rec = app.records.found('Ori');
+    const withArt = { ...rec, state: { ...rec.state, options: { lines: true, names: false, art: true as const } } };
+    app.replay(withArt);
+    expect(app.controls.options()).toStrictEqual({ lines: true, names: false, art: false });
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: false });
+    expect(fake.scene.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ art: true }));
+    openMenu();
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('false');
+    const next = app.records.found('Ori');
+    expect(next.state.options).toStrictEqual({ lines: true, names: false });
+    expect('art' in next.state.options).toBe(false);
+  });
+
+  test('alignment data still loading: the app is up, the switch shows the same toast and stays off; when it arrives the switch works and the count shows', () => {
+    start({}, { art: 'loading' });
+    expect(app.artExcludedCount).toBeNull();
+    openMenu();
+    click(inMenu('별자리 그림'));
+    expect(q('.toast').textContent).toBe(ART_LOAD_FAIL_TEXT);
+    expect(app.controls.options().art).toBe(false);
+    // 그동안에도 앱은 쓸 수 있다
+    click(inMenu('별자리 이름'));
+    expect(app.controls.options().names).toBe(false);
+    app.menu.close();
+    app.setArtData({ items: [], excludedCount: 9 });
+    expect(app.artExcludedCount).toBe(9);
+    openMenu();
+    click(inMenu('별자리 그림'));
+    expect(app.controls.options().art).toBe(true);
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: true });
+    click(inMenu('자료 출처'));
+    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+  });
+
+  test('alignment data that fails after loading: the switch still shows the toast and stays off; the sources screen has no count', () => {
+    start({}, { art: 'loading' });
+    app.setArtData(null);
+    expect(app.artExcludedCount).toBeNull();
+    openMenu();
+    click(inMenu('별자리 그림'));
+    expect(q('.toast').textContent).toBe(ART_LOAD_FAIL_TEXT);
+    expect(app.controls.options().art).toBe(false);
+    click(inMenu('자료 출처'));
+    expect(q('.sources-screen').textContent).not.toContain('어린이에게 맞지 않아');
+  });
 });

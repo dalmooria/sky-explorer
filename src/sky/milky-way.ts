@@ -130,7 +130,7 @@ export function fitSize(width: number, height: number, maxSize: readonly [number
   return [Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k))];
 }
 
-/** 캔버스에 줄여 그린다. 2D 컨텍스트가 없으면 원래 그림을 그대로 돌려준다. */
+/** 캔버스에 줄여 그린다. 2D 컨텍스트가 없거나 그리기가 던지면 원래 그림을 그대로 돌려준다(경고 한 번). */
 export function resizeImageOnCanvas(image: TexImageSource, width: number, height: number): TexImageSource {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -140,8 +140,23 @@ export function resizeImageOnCanvas(image: TexImageSource, width: number, height
     console.warn('은하수 그림을 줄이지 못했어요(2D 컨텍스트 없음).');
     return image;
   }
-  ctx.drawImage(image as CanvasImageSource, 0, 0, width, height);
+  try {
+    ctx.drawImage(image as CanvasImageSource, 0, 0, width, height);
+  } catch (err) {
+    console.warn('은하수 그림을 줄이지 못했어요.', err);
+    return image;
+  }
   return canvas;
+}
+
+/** resize 가 던져도 원래 그림으로 이어 간다(은하수는 원래 크기로 그린다). */
+function safeResize(resize: NonNullable<MilkyWayOptions['resize']>, image: TexImageSource, width: number, height: number): TexImageSource {
+  try {
+    return resize(image, width, height);
+  } catch (err) {
+    console.warn('은하수 그림을 줄이지 못했어요.', err);
+    return image;
+  }
 }
 
 export interface MilkyWayOptions {
@@ -187,7 +202,7 @@ export function createMilkyWay(radius: number, options: MilkyWayOptions = {}): M
       if (image) {
         const own = imageSize(image);
         const fit = own && options.maxSize ? fitSize(own[0], own[1], options.maxSize) : null;
-        const source = fit ? (options.resize ?? resizeImageOnCanvas)(image, fit[0], fit[1]) : image;
+        const source = fit ? safeResize(options.resize ?? resizeImageOnCanvas, image, fit[0], fit[1]) : image;
         size = imageSize(source);
         texture = new THREE.Texture(source);
         // flipY = true: three 가 그림을 뒤집어 올려 그림의 맨 윗줄이 v = 1 에 온다. equatorialToUv 는 적위 +90°(천구 북극)를

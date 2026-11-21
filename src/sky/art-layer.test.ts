@@ -104,6 +104,43 @@ describe('chooseArt', () => {
   });
 });
 
+describe('chooseArt with the horizon (up vector)', () => {
+  // 시선은 적도의 적경 0°, 위(천정)는 북극 쪽. 그림의 가운데가 천정에서 90° + radiusDeg 보다 멀면 통째로 지평선 아래다.
+  const centre = unit(0, 0);
+  const up = unit(0, 60); // 천정은 시선보다 60° 위
+  test('a picture just below the horizon is skipped; one just straddling it is kept; without up nothing changes', () => {
+    // 그림 가운데의 적위 d: 천정과의 각 = 60 − d. 반지름 10°: 90 + 10 = 100° → d = −40 이 경계.
+    const below = fakePlacement('Bel', unit(0, -40.2), 10); // 100.2° > 100°: 통째로 아래
+    const straddle = fakePlacement('Str', unit(0, -39.8), 10); // 99.8°: 위쪽 끝이 지평선 위
+    const high = fakePlacement('Hig', unit(0, 10), 10);
+    const ps = [below, straddle, high];
+    expect(chooseArt(ps, centre, 120, 1, up).map((p) => p.iau)).toEqual(['Hig', 'Str']);
+    expect(chooseArt(ps, centre, 120, 1).map((p) => p.iau).sort()).toEqual(['Bel', 'Hig', 'Str']);
+  });
+
+  test('inside the 90° ± radius band the mesh vertices decide: all below → skipped, one above → kept', () => {
+    // m = 단위 행렬: 꼭짓점 방향은 (u, v, 1). 가운데 (0.5, 0.5, 1), 가장 먼 모서리 (0, 0, 1) 까지 35.26°.
+    const l = Math.hypot(0.5, 0.5, 1);
+    const p = fakePlacement('Box', [0.5 / l, 0.5 / l, 1 / l], 35.3);
+    const n = (x: number, y: number, z: number): Vec3 => { const k = Math.hypot(x, y, z); return [x / k, y / k, z / k]; };
+    const allBelow = n(0.45, 0.45, -1); // (1, 1, 1) 에서도 0.9 − 1 < 0. 가운데와 112.2°: 띠(≤ 125.3°) 안
+    const oneAbove = n(0.55, 0.55, -1); // (1, 1, 1) 에서 1.1 − 1 > 0
+    const look = n(0.5, 0.5, 1);
+    expect(chooseArt([p], look, 60, 1, allBelow)).toEqual([]);
+    expect(chooseArt([p], look, 60, 1, oneAbove)).toEqual([p]);
+  });
+
+  test('pictures below the horizon no longer use up the 24 slots', () => {
+    const ps: ArtPlacement[] = [];
+    for (let i = 0; i < 20; i++) ps.push(fakePlacement(`B${String(i).padStart(2, '0')}`, unit(i - 10, -35), 2)); // 아래(천정에서 95° 넘게), 시선에서 더 가까움
+    for (let i = 0; i < 24; i++) ps.push(fakePlacement(`U${String(i).padStart(2, '0')}`, unit(i * 2 - 24, 40), 2)); // 위
+    expect(chooseArt(ps, centre, 120, 2).filter((p) => p.iau.startsWith('B'))).toHaveLength(20); // up 없이는 아래 것이 칸을 차지한다
+    const out = chooseArt(ps, centre, 120, 2, up);
+    expect(out).toHaveLength(24);
+    expect(out.every((p) => p.iau.startsWith('U'))).toBe(true);
+  });
+});
+
 describe('ArtLayer: what is loaded and drawn', () => {
   test('off, or no data: nothing is wanted, the layer is hidden, keep still releases idle pictures (pinned only)', () => {
     const { store } = fakeStore();
@@ -207,6 +244,31 @@ describe('ArtLayer: what is loaded and drawn', () => {
     expect(counts.slice(0, 3)).toEqual([2, 4, 6].map((n) => Math.min(n, wanted)));
     expect(counts.at(-1)).toBe(wanted);
     for (const m of meshes(layer.group)) if (m.visible) expect(textureOf(m)).not.toBeNull();
+  });
+
+  test('maxUploads caps new textures for that call (0 creates none, default 2)', () => {
+    const { store, loadAll } = fakeStore();
+    const layer = createArtLayer({ store, radius: 1000 });
+    layer.setData(SHIPPED);
+    loadAll(SHIPPED.items.map((i) => i.file));
+    const view = lookAt('Tau', 90, 2);
+    expect(layer.update(view, true, 1, 0, [], 0).drawn).toHaveLength(0);
+    expect(layer.update(view, true, 1, 1, [], 0).drawn).toHaveLength(0);
+    expect(layer.update(view, true, 1, 2).drawn).toHaveLength(2);
+    expect(layer.update(view, true, 1, 3, [], 3).drawn).toHaveLength(5);
+  });
+
+  test('the layer passes the view\'s up vector to the choice', () => {
+    const { store } = fakeStore();
+    const layer = createArtLayer({ store, radius: 1000 });
+    layer.setData(SHIPPED);
+    const view = lookAt('Tau', 120, 2);
+    const without = layer.update(view, true, 1, 0).wanted;
+    // 위가 황소자리의 반대쪽이면 황소자리는 통째로 지평선 아래다
+    const c = placed('Tau').centre;
+    const withUp = layer.update({ ...view, up: [-c[0], -c[1], -c[2]] }, true, 1, 1).wanted;
+    expect(without).toContain('taurus.webp');
+    expect(withUp).not.toContain('taurus.webp');
   });
 
   test('never more than 24 meshes drawn', () => {
