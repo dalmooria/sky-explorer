@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
+import { createApp, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
 import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
@@ -105,6 +105,7 @@ beforeEach(() => {
 afterEach(() => {
   app.destroy();
   document.body.replaceChildren();
+  localStorage.clear(); // 도감은 jsdom 의 localStorage 를 쓴다: 시험 사이에 기록이 남지 않게
 });
 
 const q = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -1278,6 +1279,33 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(q('.journal-screen .js-notice').textContent).toBe('이 기록은 이 기기의 브라우저에만 저장돼. 브라우저 데이터를 지우면 사라질 수 있어.');
   });
 
+  test('a record made on the eyepiece screen lands in the journal with the drawn scene, and the journal screen shows it under that target', () => {
+    app.store.setTarget('saturn');
+    app.observeScreen.open({ zoom: 4 });
+    const snap = app.observeScreen.snapshot()!;
+    const recBtn = [...document.querySelectorAll<HTMLButtonElement>('.observe-screen button')].find((b) => b.textContent === '도감에 기록')!;
+    expect(recBtn).toBeTruthy();
+    expect(snap.drew).toBe(true); // 2026-11-20 21:00 서울에 토성이 떠 있다
+    click(recBtn);
+    expect(document.querySelector('.os-record-status')!.textContent).toBe('도감에 기록했어!');
+    const all = app.journal.all();
+    expect(all).toHaveLength(1);
+    const r = all[0];
+    expect(r.kind).toBe('observation');
+    if (r.kind !== 'observation') throw new Error('kind');
+    expect(r.targetId).toBe('saturn');
+    expect(r.state.place.id).toBe(app.store.get().place.id);
+    expect(r.state.equipment).toEqual(app.store.get().equipment);
+    expect(r.state.zoom).toBe(4);
+    expect(r.state.instantIso).toBe(snap.conditions.instant.toISOString());
+    app.observeScreen.close();
+    openMenu();
+    click(inMenu('도감'));
+    const cell = [...document.querySelectorAll<HTMLElement>('.journal-screen .js-cell')].find((c) => c.querySelector('.js-cell-name')?.textContent === '토성')!;
+    expect(cell.textContent).toContain('기록 1개');
+    expect(q('.journal-screen').textContent!.split('기록 1개').length - 1).toBe(1);
+  });
+
   test('opening the menu closes the target sheet, and a sky tap on a target closes the menu', () => {
     const { place, instant } = app.store.get();
     const want = targetHorizontal(targetById('saturn')!, place, instant);
@@ -1413,18 +1441,51 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     expect(infoShown()).toBe(false);
   });
 
-  test('a tap on the middle of a line opens the constellation sheet; its buttons show the placeholder toast once', () => {
+  test('a tap on the middle of a line opens the constellation sheet; 도감에 기록 saves a found record, the comparison button still shows the placeholder', () => {
     layout();
     tap(300, 108);
     expect(info().querySelector('.is-name')!.textContent).toBe('가나자리');
     const rec = byText('도감에 기록', info());
     click(rec);
-    click(rec);
     expect(infoShown()).toBe(false);
-    expect(document.body.textContent!.split('아직 준비 중이야.').length - 1).toBe(1);
+    expect(document.querySelector('.toast')!.textContent).toBe('가나자리를 도감에 기록했어!');
+    expect(app.journal.all()).toHaveLength(1);
+    expect(document.body.textContent!.split('아직 준비 중이야.').length - 1).toBe(0);
     tap(300, 108);
     click(byText('이것으로 하늘 비교', info()));
     expect(infoShown()).toBe(false);
+  });
+
+  test('a found record has the constellation, the current place and instant, zoom 1; a second tap at the same place and instant says 방금 기록했어. and adds nothing', () => {
+    layout();
+    tap(300, 108);
+    click(byText('도감에 기록', info()));
+    const r = app.journal.all()[0];
+    expect(r).toMatchObject({ kind: 'found', iau: 'Aaa' });
+    if (r.kind !== 'found') throw new Error('kind');
+    expect(r.state.zoom).toBe(1);
+    expect(r.state.place.id).toBe(app.store.get().place.id);
+    expect(r.state.instantIso).toBe(app.store.get().instant.toISOString());
+    tap(300, 108);
+    click(byText('도감에 기록', info()));
+    expect(document.querySelector('.toast')!.textContent).toBe('방금 기록했어.');
+    expect(app.journal.all()).toHaveLength(1);
+  });
+
+  test('a failed save of a found record uses the failure sentence in the toast', () => {
+    layout();
+    vi.spyOn(app.journal, 'add').mockReturnValue({ ok: false, reason: 'full' });
+    tap(300, 108);
+    click(byText('도감에 기록', info()));
+    expect(document.querySelector('.toast')!.textContent).toBe('도감이 가득 찼어. 내보낸 뒤 오래된 기록을 지워 줘.');
+  });
+
+  test('objectParticle: 받침이 있으면 을, 없으면 를', () => {
+    expect(objectParticle('오리온자리')).toBe('를');
+    expect(objectParticle('별')).toBe('을');
+    expect(objectParticle('가나자리')).toBe('를');
+    expect(objectParticle('북두칠성')).toBe('을');
+    expect(objectParticle('')).toBe('를');
   });
 
   test('a tap on a line star opens the star sheet directly (not a candidate list), with a link to its constellation', () => {

@@ -127,6 +127,13 @@
 .os-guidance [hidden], .os-guidance[hidden] { display: none; }
 .os-buttons { grid-area: buttons; display: flex; flex-wrap: wrap; gap: 6px; }
 .os-buttons .ctl-btn { flex: 1 1 auto; }
+.os-record-btn[aria-disabled='true'] { opacity: 0.6; }
+.os-record-hint, .os-record-status { flex: 1 0 100%; margin: 0; }
+.os-record-hint { font-size: 0.85em; }
+.os-record-hint[hidden] { display: none; }
+.os-record-status-text { margin: 0; }
+/* 알림이 비어 있는 동안은 줄 틈(gap)까지 되돌려 자리를 차지하지 않게 한다. */
+.os-record-status:not(.has-text) { height: 0; margin-top: -6px; overflow: hidden; }
 
 .os-scroll {
   grid-area: scroll;

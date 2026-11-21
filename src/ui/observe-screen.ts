@@ -13,6 +13,7 @@ import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
 import { isWideViewport, observeLayout, shortFallback, type LayoutInput } from './observe-layout';
+import type { SaveResult } from '../journal/journal-store';
 import type { CloseReason, Overlays } from './overlays';
 import { sunFieldDeg, tooCloseToSunFor } from './sun-rule';
 import { createSuggestionCache, defaultNow, defaultSchedule, liveClearOfSun, liveSuggestion, type SuggestionCacheDeps } from './suggestion-memo';
@@ -30,6 +31,15 @@ export const REAL_DATA_NOTE = '별이 있는 자리와 밝기는 실제 별 목�
 const PENDING_TEXT = '이 대상의 관측 화면은 아직 준비 중이야.';
 const CLEAR_OF_SUN_BUTTON = '해에서 멀어진 때로 이동';
 const CITY_BUTTON = '다른 도시 살펴보기';
+const RECORD_BUTTON = '도감에 기록';
+const RECORD_HINT = '보일 때 기록할 수 있어.';
+const RECORD_DONE = '도감에 기록했어!';
+const RECORD_AGAIN = '방금 기록했어.';
+const RECORD_FAIL: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
+  full: '도감이 가득 찼어. 내보낸 뒤 오래된 기록을 지워 줘.',
+  storage: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.',
+  newer: '더 새로운 앱의 도감이라 여기서는 기록할 수 없어.',
+};
 const WIDE_EXIT_PUPIL_NOTE = '눈동자보다 넓어서 일부는 눈에 들어오지 않아.';
 const NO_SIZE_TEXT = '이 대상은 크기 자료가 없어';
 /** 한 줄에 쓰는 달의 지름(도). 쉬운 설명에서 시야의 폭을 "달 몇 개"로 말한다. */
@@ -98,6 +108,8 @@ export interface ObserveScreenDeps {
   schedule?: SuggestionCacheDeps['schedule'];
   /** 다 그릴 때마다 한 번(닫혀 있어 건너뛴 때는 부르지 않는다). 받는 것은 사본이다. */
   onRendered?(s: ObserveSnapshot): void;
+  /** 없으면 "도감에 기록" 단추를 만들지 않는다. 마지막으로 그린 장면(snapshot)으로 부르고, 저장 결과를 돌려준다. */
+  onRecord?(snapshot: ObserveSnapshot): SaveResult;
 }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -287,6 +299,30 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   numbersBtn.setAttribute('aria-expanded', 'false');
   const otherBtn = button('ctl-btn os-other-btn', '다른 대상');
   buttons.append(zoomBtn, numbersBtn, otherBtn);
+  // 도감에 기록: 단추 줄 안에 단추, 꺼졌을 때의 안내, 알림(role=status)을 둔다(모두 단추 줄 높이로 잰다).
+  // 읽어 주는 장치가 새 글을 알리려면 알림 영역이 늘 그려져 있어야 한다: 바깥 영역은 두고 안쪽 상자만 켜고 끈다.
+  let recordBtn: HTMLButtonElement | null = null;
+  let recordHintEl: HTMLElement | null = null;
+  let recordStatusEl: HTMLElement | null = null;
+  let recordStatusBox: HTMLElement | null = null;
+  if (deps.onRecord) {
+    recordBtn = button('ctl-btn os-record-btn', RECORD_BUTTON);
+    recordBtn.setAttribute('aria-disabled', 'true');
+    recordHintEl = document.createElement('p');
+    recordHintEl.className = 'os-record-hint';
+    recordHintEl.id = `os-record-hint-${Math.random().toString(36).slice(2, 8)}`;
+    recordHintEl.textContent = RECORD_HINT;
+    recordHintEl.hidden = true; // 처음 그리기 전에는 자리를 차지하지 않는다(그린 뒤 syncRecord 가 정한다)
+    recordBtn.setAttribute('aria-describedby', recordHintEl.id);
+    recordStatusEl = div('os-record-status');
+    recordStatusEl.setAttribute('role', 'status');
+    recordStatusEl.setAttribute('aria-live', 'polite');
+    recordStatusBox = document.createElement('p');
+    recordStatusBox.className = 'os-record-status-text';
+    recordStatusBox.hidden = true;
+    recordStatusEl.append(recordStatusBox);
+    buttons.append(recordBtn, recordHintEl, recordStatusEl);
+  }
 
   const scroll = div('os-scroll');
   const p = (cls: string) => {
@@ -401,6 +437,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   function layoutKey(): string {
     const parts: string[] = [nameEl.textContent ?? '', equipEl.textContent ?? '', zoomBtn.textContent ?? '', numbersBtn.textContent ?? '', String(numbersEl.hidden)];
     for (const el of [hintEl, warnEl, guidanceEl, stateEl, suggestEl, goBtn, cityBtn]) parts.push(el.hidden ? '-' : `+${el.textContent ?? ''}`);
+    if (recordHintEl && recordStatusBox) parts.push(recordHintEl.hidden ? '-' : '+', recordStatusBox.hidden ? '-' : `+${recordStatusBox.textContent ?? ''}`);
     return parts.join('\u0001');
   }
   function layoutIfChanged(): void {
@@ -635,6 +672,13 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     showNotes(t.id, notes, (canDraw && !drawer) || failed);
 
     last = { source: c, snapshot: { conditions: { place, instant: new Date(instant.getTime()), equipment, targetId: c.targetId }, zoom, drew } };
+    syncRecord();
+    // 안내가 생기거나 없어지면 단추 줄 높이가 달라진다(drew 는 그린 뒤에야 안다): 관측창 크기가 바뀌었으면 한 번 더 그린다.
+    if (recordBtn) {
+      const sideBefore = layoutSide;
+      layoutIfChanged();
+      if (layoutSide !== sideBefore) markDirty();
+    }
     deps.onRendered?.(copySnapshot(last.snapshot));
   }
 
@@ -649,6 +693,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   // ---- 단추
   zoomBtn.addEventListener('click', () => {
     zoom = ZOOM_STEPS[(ZOOM_STEPS.indexOf(zoom) + 1) % ZOOM_STEPS.length];
+    syncRecord();
     markDirty();
   });
   numbersBtn.addEventListener('click', () => {
@@ -671,6 +716,61 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     const delta = rows['배율'].el.getBoundingClientRect().top - container.getBoundingClientRect().top - stickyTop;
     if (delta !== 0) container.scrollTop += delta;
   }
+  // ---- 도감에 기록
+  /** 같은 장면인지는 값으로 본다(장소 id·좌표, 순간의 밀리초, 장비, 대상, 확대). */
+  const sceneKey = (sn: ObserveSnapshot): string => {
+    const c = sn.conditions;
+    return JSON.stringify([c.place.id, c.place.latDeg, c.place.lonDeg, c.place.timeZone, c.instant.getTime(), c.equipment, c.targetId, sn.zoom]);
+  };
+  let recordedKey: string | null = null;
+  let statusKey: string | null = null;
+  function currentSnapshot(): ObserveSnapshot | null {
+    if (!isOpen || !last || last.source !== store.get() || last.snapshot.zoom !== zoom) return null;
+    return copySnapshot(last.snapshot);
+  }
+  function setStatus(text: string, key: string | null): void {
+    if (!recordStatusEl || !recordStatusBox) return;
+    setText(recordStatusBox, text);
+    setHidden(recordStatusBox, text === '');
+    recordStatusEl.classList.toggle('has-text', text !== '');
+    statusKey = text === '' ? null : key;
+  }
+  /** 켜짐은 "방금 그린 장면이 있고 대상을 그렸을 때"뿐이다. 조건을 바꾼 직후(다시 그리기 전)에는 꺼진다. */
+  function syncRecord(): void {
+    if (!recordBtn || !recordHintEl) return;
+    const sn = currentSnapshot();
+    const enabled = sn !== null && sn.drew;
+    if (enabled) {
+      recordBtn.removeAttribute('aria-disabled');
+      recordBtn.removeAttribute('aria-describedby');
+    } else {
+      recordBtn.setAttribute('aria-disabled', 'true');
+      recordBtn.setAttribute('aria-describedby', recordHintEl.id);
+    }
+    setHidden(recordHintEl, enabled);
+    // 장면이 바뀌면 지난 알림은 맞지 않는다.
+    if (statusKey !== null && (sn === null || sceneKey(sn) !== statusKey)) {
+      if (sn !== null) setStatus('', null);
+    }
+  }
+  recordBtn?.addEventListener('click', () => {
+    if (!deps.onRecord) return;
+    const sn = currentSnapshot();
+    if (!sn || !sn.drew) return; // 꺼져 있다
+    const key = sceneKey(sn);
+    if (recordedKey === key) {
+      setStatus(RECORD_AGAIN, key);
+    } else {
+      const r = deps.onRecord(sn);
+      if (r.ok) {
+        recordedKey = key;
+        setStatus(RECORD_DONE, key);
+      } else {
+        setStatus(RECORD_FAIL[r.reason], key);
+      }
+    }
+    layoutIfChanged();
+  });
   otherBtn.addEventListener('click', () => deps.onOpenList());
   closeBtn.addEventListener('click', () => close('user'));
   goBtn.addEventListener('click', () => {
@@ -690,6 +790,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     isOpen = true;
     zoom = opts.zoom !== undefined && (ZOOM_STEPS as readonly number[]).includes(opts.zoom) ? opts.zoom : 1;
     last = null;
+    recordedKey = null;
+    setStatus('', null);
     layoutDirty = true;
     suggestions.clear();
     noteSignature = '';
@@ -714,6 +816,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     stopObservers();
     suggestions.clear();
     last = null;
+    recordedKey = null;
+    setStatus('', null);
     applyHint(null);
     root.hidden = true;
     overlay.closed();
@@ -756,7 +860,10 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       close('parent');
       return;
     }
-    if (changed.place || changed.instant || changed.equipment || changed.target) markDirty();
+    if (changed.place || changed.instant || changed.equipment || changed.target) {
+      syncRecord();
+      markDirty();
+    }
   });
 
   function applyHint(text: string | null): boolean {
@@ -771,10 +878,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     open,
     close: () => close('user'),
     isOpen: () => isOpen,
-    snapshot() {
-      if (!isOpen || !last || last.source !== store.get() || last.snapshot.zoom !== zoom) return null;
-      return copySnapshot(last.snapshot);
-    },
+    snapshot: currentSnapshot,
     setHint(text) {
       // 줄이 생기거나 없어지거나 글이 바뀌면 고정 줄 높이가 바뀐다: 다음 그리기에서 다시 잰다(layoutKey 에 든다).
       if (applyHint(text)) markDirty();

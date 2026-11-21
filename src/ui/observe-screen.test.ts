@@ -17,6 +17,7 @@ import { TARGETS, type TargetKind } from '../targets/targets';
 import { createOverlays, type Overlays } from './overlays';
 import { APPROX_LABEL, createObserveScreen, REAL_DATA_NOTE, withScreenNote, type ObserveScreen } from './observe-screen';
 import { STATE_TEXT } from './target-sheet';
+import type { SaveResult } from '../journal/journal-store';
 
 /** 판정과 제안을 시험이 정할 수 있게 감싼다. 정하지 않으면 진짜 계산으로 넘긴다. */
 const mocks = vi.hoisted(() => ({
@@ -1873,5 +1874,213 @@ describe('관측 화면의 창구 (4단계 작업 9)', () => {
     test('안내 한 줄은 읽어 주는 줄이다(aria-live polite)', () => {
       expect(root().querySelector('.os-hint')!.getAttribute('aria-live')).toBe('polite');
     });
+  });
+});
+
+describe('도감에 기록', () => {
+  const REC = '도감에 기록';
+  const HINT = '보일 때 기록할 수 있어.';
+  const FULL = '도감이 가득 찼어. 내보낸 뒤 오래된 기록을 지워 줘.';
+  let onRecord: ReturnType<typeof vi.fn<(s: import('./observe-screen').ObserveSnapshot) => SaveResult>>;
+  const withRecord = (result: SaveResult = { ok: true }): void => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    onRecord = vi.fn<(s: import('./observe-screen').ObserveSnapshot) => SaveResult>(() => result);
+    build({ extra: { onRecord } });
+    mocks.obs = () => info('good');
+    drawerResult = { notes: [], drew: true };
+  };
+  const recBtn = () => btn(REC);
+  const disabled = () => recBtn().getAttribute('aria-disabled') === 'true';
+  const status = () => q('.os-record-status').textContent ?? '';
+  const hintEl = () => q('.os-record-hint');
+
+  test('onRecord 가 없으면 단추가 없다', () => {
+    screen.open();
+    expect(btn(REC)).toBeUndefined();
+    expect(root().querySelector('.os-record-hint')).toBeNull();
+  });
+  test('단추는 버튼 줄에 있고 ctl-btn 이다', () => {
+    withRecord();
+    screen.open();
+    expect(recBtn().parentElement).toBe(q('.os-buttons'));
+    expect(recBtn().classList.contains('ctl-btn')).toBe(true);
+  });
+  test('그렸으면 켜져 있고 안내는 숨는다', () => {
+    withRecord();
+    screen.open();
+    expect(disabled()).toBe(false);
+    expect(recBtn().hasAttribute('aria-describedby')).toBe(false);
+    expect(hintEl().hidden).toBe(true);
+  });
+  test('조건을 바꾼 직후(다시 그리기 전)에는 꺼지고 안내가 aria-describedby 로 이어진다', () => {
+    withRecord();
+    screen.open();
+    store.setInstant(new Date(T0.getTime() + 3600_000));
+    expect(disabled()).toBe(true);
+    expect(hintEl().hidden).toBe(false);
+    expect(hintEl().textContent).toBe(HINT);
+    expect(recBtn().getAttribute('aria-describedby')).toBe(hintEl().id);
+    expect(hintEl().id).not.toBe('');
+    click(recBtn());
+    expect(onRecord).not.toHaveBeenCalled();
+    runFrame();
+    expect(disabled()).toBe(false);
+    expect(hintEl().hidden).toBe(true);
+  });
+  test('확대를 바꾼 직후에도 꺼졌다가 그린 뒤 켜진다', () => {
+    withRecord();
+    screen.open();
+    click(btn('가까이 보기'));
+    expect(disabled()).toBe(true);
+    runFrame();
+    expect(disabled()).toBe(false);
+  });
+  test('지평선 아래에서는 꺼진다', () => {
+    withRecord();
+    mocks.obs = () => info('below', { altDeg: -20 });
+    mocks.suggest = () => null;
+    drawerResult = { notes: [], drew: false };
+    screen.open();
+    expect(disabled()).toBe(true);
+    expect(hintEl().textContent).toBe(HINT);
+    expect(hintEl().hidden).toBe(false);
+  });
+  test('해 가까이에서는 꺼진다', () => {
+    withRecord();
+    mocks.obs = () => info('ok', { sunAltDeg: 30, sunSeparationDeg: 3 });
+    mocks.clear = () => null;
+    drawerResult = { notes: [], drew: false };
+    screen.open();
+    expect(disabled()).toBe(true);
+    click(recBtn());
+    expect(onRecord).not.toHaveBeenCalled();
+  });
+  test('"안 보여"(아무것도 그리지 못함)에서는 꺼진다', () => {
+    withRecord();
+    drawerResult = { notes: [], drew: false };
+    screen.open();
+    expect(disabled()).toBe(true);
+    expect(recBtn().getAttribute('aria-describedby')).toBe(hintEl().id);
+  });
+  test('닫혀 있다 열면 처음부터 맞게 켜져 있다', () => {
+    withRecord();
+    screen.open();
+    screen.close();
+    screen.open();
+    expect(disabled()).toBe(false);
+  });
+  test('누르면 마지막으로 그린 장면으로 onRecord 를 한 번 부르고 "도감에 기록했어!"', () => {
+    withRecord();
+    screen.open({ zoom: 4 });
+    click(recBtn());
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(onRecord.mock.calls[0][0]).toEqual({ conditions: { place: SEOUL, instant: T0, equipment: NAKED_EYE, targetId: 'saturn' }, zoom: 4, drew: true });
+    expect(status()).toBe('도감에 기록했어!');
+  });
+  test('알림은 role=status 줄이고 단추 줄 안에 있다', () => {
+    withRecord();
+    screen.open();
+    const el = q('.os-record-status');
+    expect(el.getAttribute('role')).toBe('status');
+    expect(q('.os-buttons').contains(el)).toBe(true);
+  });
+  test.each([
+    ['full' as const, FULL],
+    ['storage' as const, '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.'],
+    ['newer' as const, '더 새로운 앱의 도감이라 여기서는 기록할 수 없어.'],
+  ])('실패 %s 는 해당 문장을 알리고, 다시 누르면 다시 시도한다', (reason, text) => {
+    withRecord({ ok: false, reason });
+    screen.open();
+    click(recBtn());
+    expect(status()).toBe(text);
+    click(recBtn());
+    expect(onRecord).toHaveBeenCalledTimes(2);
+  });
+  test('같은 장면에서 다시 누르면 "방금 기록했어."만 알리고 저장하지 않는다', () => {
+    withRecord();
+    screen.open();
+    click(recBtn());
+    click(recBtn());
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(status()).toBe('방금 기록했어.');
+  });
+  test('순간이나 확대가 바뀌고 다시 그린 뒤에는 다시 기록할 수 있다', () => {
+    withRecord();
+    screen.open();
+    click(recBtn());
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    click(recBtn());
+    expect(onRecord).toHaveBeenCalledTimes(2);
+    expect(status()).toBe('도감에 기록했어!');
+    click(btn('가까이 보기'));
+    runFrame();
+    click(recBtn());
+    expect(onRecord).toHaveBeenCalledTimes(3);
+  });
+  test('순간을 바꿨다가 같은 값으로 돌아오면 같은 장면이다(값으로 비교)', () => {
+    withRecord();
+    screen.open();
+    click(recBtn());
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    store.setInstant(new Date(T0.getTime()));
+    runFrame();
+    click(recBtn());
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(status()).toBe('방금 기록했어.');
+  });
+  test('장면이 바뀌면 지난 알림은 지워진다', () => {
+    withRecord();
+    screen.open();
+    click(recBtn());
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    expect(status()).toBe('');
+  });
+  test('닫으면 알림이 지워지고, 다시 열면 같은 장면도 기록할 수 있다', () => {
+    withRecord();
+    screen.open();
+    click(recBtn());
+    screen.close();
+    expect(status()).toBe('');
+    screen.open();
+    click(recBtn());
+    expect(onRecord).toHaveBeenCalledTimes(2);
+  });
+  test('단추 줄(그 안의 알림과 안내 포함)이 배치 함수의 고정 줄 높이에 든다', () => {
+    const H = 20;
+    const proto = HTMLElement.prototype;
+    const saved = ['offsetHeight', 'clientWidth', 'clientHeight'].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
+    Object.defineProperty(proto, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement): number {
+        if (this.hidden) return 0;
+        if (this.classList.contains('os-approx')) return [...this.children].reduce((a, c) => a + (c as HTMLElement).offsetHeight, 0);
+        if (this.classList.contains('os-buttons')) return Math.max(H, [...this.children].filter((c) => (c as HTMLElement).classList.contains('os-record-hint') || (c as HTMLElement).classList.contains('os-record-status')).reduce((a, c) => a + (c as HTMLElement).offsetHeight, H));
+        return H;
+      },
+    });
+    Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => 400 });
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 700 });
+    try {
+      const seen: number[] = [];
+      screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+      onRecord = vi.fn(() => ({ ok: true }) as SaveResult);
+      build({ extra: { onRecord, layout: (i) => (seen.push(i.fixedRowsH), { side: 300, tight: false, sideBySide: false }) } });
+      mocks.obs = () => info('good');
+      drawerResult = { notes: [], drew: true };
+      screen.open();
+      const enabled = seen.at(-1)!;
+      drawerResult = { notes: [], drew: false }; // 꺼짐: 안내가 보인다
+      store.setInstant(new Date(T0.getTime() + 60_000));
+      runFrame();
+      expect(seen.at(-1)!).toBeGreaterThan(enabled); // 안내 줄이 단추 줄 높이에 더해진다
+    } finally {
+      for (const [k, d] of saved) {
+        if (d) Object.defineProperty(proto, k, d);
+        else delete (proto as unknown as Record<string, unknown>)[k];
+      }
+    }
   });
 });

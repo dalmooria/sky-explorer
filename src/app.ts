@@ -7,7 +7,8 @@ import type { SkyData, Star } from './data/load';
 import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
-import { createJournalStore, type JournalStore } from './journal/journal-store';
+import { createRecordFactory, type RecordFactory } from './journal/capture';
+import { createJournalStore, type JournalStore, type SaveResult } from './journal/journal-store';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
 import { allConstellationSkies, constellationOfHip } from './sky/constellation-geometry';
@@ -102,6 +103,8 @@ export interface App {
   toast: Toast;
   /** 도감의 저장(앱이 한 번 만든다). 기록하기, 다시 보기, 비교가 같은 것을 쓴다. */
   journal: JournalStore;
+  /** 기록 공장. 관측 기록, 별자리 기록, 비교 기록의 id 와 savedAt 은 여기서만 만든다(뒤 작업이 같은 것을 쓴다). */
+  records: RecordFactory;
   /** 도감 화면(메뉴의 "도감"). */
   journalScreen: JournalScreen;
   destroy(): void;
@@ -115,6 +118,32 @@ export const SKY_TAP_MIN_VISIBILITY = 0.3;
 
 /** 아직 만들지 않은 메뉴 항목이 보이는 알림. */
 export const NOT_READY_TEXT = '아직 준비 중이야.';
+
+/** 저장 실패의 까닭별 문장(관측 화면과 같은 문장). */
+const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
+  full: '도감이 가득 찼어. 내보낸 뒤 오래된 기록을 지워 줘.',
+  storage: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.',
+  newer: '더 새로운 앱의 도감이라 여기서는 기록할 수 없어.',
+};
+const JUST_RECORDED_TEXT = '방금 기록했어.';
+
+/** 목적격 조사: 마지막 글자에 받침이 있으면 "을", 없으면 "를". 한글이 아니면 "를". */
+export function objectParticle(word: string): '을' | '를' {
+  const code = word.trim().charCodeAt(word.trim().length - 1);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 === 0 ? '를' : '을';
+  return '를';
+}
+
+/** id 의 꼬리에 쓰는 무작위: 가능하면 crypto.getRandomValues, 없으면 Math.random. */
+function secureRandom(): number {
+  try {
+    const c = globalThis.crypto;
+    if (c && typeof c.getRandomValues === 'function') return c.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+  } catch {
+    // 아래의 Math.random 으로
+  }
+  return Math.random();
+}
 
 /** 장소가 바뀌었는지는 id·좌표·시간대로 본다: 내 위치는 id 와 좌표가 같아도 시간대가 다를 수 있고, 저장되는 값에 시간대가 든다. */
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -389,6 +418,8 @@ export function createApp(deps: AppDeps): App {
       targetList.open();
     },
     returnFocus: () => canvas,
+    // 도감과 기록 공장은 아래에서 만든다(단추를 누를 때에야 쓴다).
+    onRecord: (snapshot) => journal.add(records.observation(snapshot)),
   });
   disposers.push(() => observeScreen.destroy());
   observe = (targetId) => {
@@ -429,7 +460,29 @@ export function createApp(deps: AppDeps): App {
   disposers.push(() => journalScreen.destroy());
   const openJournal = () => journalScreen.open();
   // 정보 시트의 두 단추도 뒤 작업이 채울 때까지 알림만 띄운다: 바꿀 곳은 아래 두 함수.
-  const recordFound = (_iau: string) => toast.show(NOT_READY_TEXT);
+  // 기록 공장은 앱이 하나만 만든다. 관측 화면의 "도감에 기록"도, 별자리 시트의 "도감에 기록"도 이것으로 기록을 만든다.
+  const records = createRecordFactory({
+    now,
+    random: secureRandom,
+    current: () => ({ conditions: store.get(), view: exp.state().view, mode: exp.state().mode, options: controls.options() }),
+  });
+  /** 같은 별자리를 같은 곳, 같은 순간에 바로 이어서 또 기록하지 않는다(가장 새 기록이 그것이면 "방금 기록했어."). */
+  const recordFound = (iau: string) => {
+    const rec = records.found(iau);
+    const all = journal.all();
+    const newest = all.reduce<(typeof all)[number] | null>((n, r) => (n === null || r.savedAt >= n.savedAt ? r : n), null);
+    if (newest && newest.kind === 'found' && newest.iau === iau && newest.state.place.id === rec.state.place.id && newest.state.instantIso === rec.state.instantIso) {
+      toast.show(JUST_RECORDED_TEXT);
+      return;
+    }
+    const result = journal.add(rec);
+    if (!result.ok) {
+      toast.show(SAVE_FAIL_TEXT[result.reason]);
+      return;
+    }
+    const name = deps.sky?.constellations.find((c) => c.iau === iau)?.nameKo ?? '';
+    toast.show(name === '' ? '도감에 기록했어!' : `${name}${objectParticle(name)} 도감에 기록했어!`);
+  };
   const compareConstellation = (_subject: { type: 'constellation'; iau: string }) => toast.show(NOT_READY_TEXT);
   const openSkyCompare = () => toast.show(NOT_READY_TEXT);
   const openMission = () => toast.show(NOT_READY_TEXT);
@@ -521,6 +574,7 @@ export function createApp(deps: AppDeps): App {
     activityBar,
     toast,
     journal,
+    records,
     journalScreen,
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
