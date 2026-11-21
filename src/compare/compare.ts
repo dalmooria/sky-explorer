@@ -23,7 +23,7 @@ export type PairKind = 'sky' | 'eyepiece';
 const copy = (s: SavedState): SavedState => structuredClone(s);
 
 /** b 를 비교에 맞게 만든다. 검사기가 아니다(맞춰 주기만 하고 거절하지 않는다). 새 쌍을 돌려주고 입력은 바꾸지 않는다. 자료 version 은 각자 그대로.
- *  sky: b 의 장비·대상·시야각·확대·표시 설정을 a 의 것으로. sameDirection 이면 b 의 방위·고도·시점도 a 의 것으로.
+ *  sky: b 의 장비·대상·시야각·시점(view.mode)·확대·표시 설정을 a 의 것으로. sameDirection 이면 b 의 방위·고도도 a 의 것으로.
  *  eyepiece: b 의 장소·순간·대상·시선·확대·표시 설정을 a 의 것으로(장비만 다를 수 있다). */
 export function normalizePair(kind: PairKind, aim: Aim | null, a: SavedState, b: SavedState): { a: SavedState; b: SavedState } {
   const na = copy(a);
@@ -40,7 +40,7 @@ export function normalizePair(kind: PairKind, aim: Aim | null, a: SavedState, b:
   nb.equipment = structuredClone(na.equipment);
   nb.view = aim === 'sameDirection'
     ? { ...na.view }
-    : { azDeg: nb.view.azDeg, altDeg: nb.view.altDeg, fovDeg: na.view.fovDeg, mode: nb.view.mode };
+    : { azDeg: nb.view.azDeg, altDeg: nb.view.altDeg, fovDeg: na.view.fovDeg, mode: na.view.mode };
   return { a: na, b: nb };
 }
 
@@ -58,11 +58,14 @@ export function variesOf(kind: PairKind, a: SavedState, b: SavedState): Varies |
 /** 구조 규칙(맞춘 쌍에 대해 만들기와 검사가 함께 쓴다).
  *  eyepiece: 대상은 {type:'target'} 이고 id 가 a.targetId 와 b.targetId 와 같으며 aim 은 null.
  *  sky: aim 필수. sameDirection 은 대상이 {type:'sky'} 일 때만, sameSubject 는 {type:'sky'} 가 아닌 대상만.
- *  sky 에서는 고른 대상(targetId)과 비교 대상(subject)이 서로 독립이라 id 를 맞대지 않는다. */
+ *  sky 에서는 고른 대상(targetId)과 비교 대상(subject)이 서로 독립이라 id 를 맞대지 않는다.
+ *  sky 는 늘 하늘 시점에서 만든다(하늘 비교 화면은 시점을 'sky' 로 담는다): a 와 b 모두 view.mode 'sky'.
+ *  eyepiece 는 시점을 묻지 않는다(접안경 화면은 걷기에서도 열린다. b 는 a 의 시선을 받는다). */
 function structureOk(kind: PairKind, subject: Subject, aim: Aim | null, a: SavedState, b: SavedState): boolean {
   if (kind === 'eyepiece') {
     return aim === null && subject.type === 'target' && a.targetId !== null && subject.id === a.targetId && b.targetId === a.targetId;
   }
+  if (a.view.mode !== 'sky' || b.view.mode !== 'sky') return false;
   if (aim === 'sameDirection') return subject.type === 'sky';
   if (aim === 'sameSubject') return subject.type !== 'sky';
   return false;

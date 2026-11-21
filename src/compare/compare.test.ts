@@ -54,9 +54,9 @@ describe('normalizePair', () => {
     expect(n.b.instantIso).toBe(b.instantIso);
     expect(n.b.data).toEqual(b.data);
   });
-  it('sameSubject: b 의 방위·고도·시점은 b 그대로, 시야각은 a 것', () => {
+  it('sameSubject: b 의 방위·고도는 b 그대로, 시야각과 시점은 a 것', () => {
     const n = normalizePair('sky', 'sameSubject', a, b);
-    expect(n.b.view).toEqual({ azDeg: 120, altDeg: 30, fovDeg: 30, mode: 'sky' });
+    expect(n.b.view).toEqual({ azDeg: 120, altDeg: 30, fovDeg: 30, mode: 'walk' });
     expect(n.b.zoom).toBe(4);
   });
   it('eyepiece: b 가 장소·순간·대상·시선·확대·표시를 a 에서 받고 장비만 b 것', () => {
@@ -342,5 +342,45 @@ describe('시간대 이름: 같은 도시는 저장소를 거쳐도 같은 곳',
     expect(variesOf('sky', a, back.state)).toBeNull();
     expect(makeComparison('r', '2026-11-21T13:00:00.000Z', 'sky', { type: 'sky' }, 'sameDirection', a, back.state)).toBeNull();
     expect(makeComparison('r', '2026-11-21T13:00:00.000Z', 'sky', { type: 'sky' }, 'sameDirection', a, state({ place: { ...alias } }))).toBeNull();
+  });
+});
+
+describe('하늘 비교의 시점(view.mode)', () => {
+  const when = '2026-11-21T13:00:00.000Z';
+  const walk = (s: SavedState): SavedState => ({ ...s, view: { ...s.view, mode: 'walk' } });
+  it('normalizePair(sky): sameSubject 에서도 b 의 시점은 a 의 것', () => {
+    expect(normalizePair('sky', 'sameSubject', state(), walk(state({ place: { ...busan } }))).b.view.mode).toBe('sky');
+    expect(normalizePair('sky', null, state(), walk(state({ place: { ...busan } }))).b.view.mode).toBe('sky');
+  });
+  it('a 는 하늘 시점, b 는 걷기 시점인 장소 비교는 맞지 않다(두 가지가 다르다)', () => {
+    const r = makeComparison('r', when, 'sky', { type: 'target', id: 'moon' }, 'sameSubject', state(), state({ place: { ...busan } }))!;
+    expect(isValidComparison(r)).toBe(true);
+    expect(isValidComparison({ ...r, b: walk(r.b) })).toBe(false);
+    expect(isValidComparison({ ...r, a: walk(r.a), b: walk(r.b) })).toBe(false); // 하늘 비교는 늘 하늘 시점에서 만든다
+  });
+  it('하늘 비교는 하늘 시점의 a 로만 만든다', () => {
+    expect(makeComparison('r', when, 'sky', { type: 'target', id: 'moon' }, 'sameSubject', walk(state()), state({ place: { ...busan } }))).toBeNull();
+    expect(makeComparison('r', when, 'sky', { type: 'sky' }, 'sameDirection', walk(state()), state({ instantIso: '2026-11-22T12:00:00.000Z' }))).toBeNull();
+  });
+  it('장비 비교는 걷기 시점이어도 만들 수 있고 맞다(접안경 화면은 걷기에서도 열린다)', () => {
+    const r = makeComparison('r', when, 'eyepiece', { type: 'target', id: 'moon' }, null, walk(state()), walk(state({ equipment: scope })))!;
+    expect(r).not.toBeNull();
+    expect(isValidComparison(r)).toBe(true);
+  });
+  it('만든 비교는 모두 검사를 통과한다', () => {
+    const subjects = [{ type: 'target', id: 'moon' }, { type: 'constellation', iau: 'Ori' }, { type: 'sky' }] as const;
+    const bs = [state({ place: { ...busan } }), state({ instantIso: '2026-11-22T12:00:00.000Z' }), walk(state({ place: { ...busan }, view: { azDeg: 5, altDeg: 60, fovDeg: 90, mode: 'sky' } }))];
+    let made = 0;
+    for (const subject of subjects) {
+      for (const aim of ['sameDirection', 'sameSubject'] as const) {
+        for (const b of bs) {
+          const r = makeComparison('r', when, 'sky', subject, aim, state(), b);
+          if (!r) continue;
+          made++;
+          expect(isValidComparison(r)).toBe(true);
+        }
+      }
+    }
+    expect(made).toBeGreaterThan(4);
   });
 });

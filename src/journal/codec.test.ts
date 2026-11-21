@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeJournal, encodeJournal, exportFileName, hasMyLocation, IMPORT_MAX_BYTES } from './codec';
-import { isValidComparison } from '../compare/compare';
+import { isValidComparison, makeComparison } from '../compare/compare';
 import { checkReferences, DATA_VERSION, parseRecord, type JournalRecord, type SavedState } from './record';
 
 const state = (over: Record<string, unknown> = {}): SavedState => ({
@@ -238,5 +238,25 @@ describe('튼튼함: 무작위로 망가뜨린 파일', () => {
   });
   it('입력이 이상해도 던지지 않는다', () => {
     for (const x of [undefined, null, 5, {}] as unknown as string[]) expect(() => decodeJournal(x, known)).not.toThrow();
+  });
+});
+
+describe('가져오기: 시점이 다른 하늘 비교', () => {
+  it('내보낸 뒤 b 의 시점만 걷기로 바꾼 장소 비교는 읽을 수 없는 것으로 센다', () => {
+    const st = (over: Partial<SavedState> = {}): SavedState => ({
+      place: { id: 'seoul', nameKo: '서울', latDeg: 37.5, lonDeg: 127, elevationM: 38, timeZone: 'Asia/Seoul' },
+      instantIso: '2026-11-21T12:00:00.000Z', equipment: { kind: 'eye' }, targetId: null,
+      view: { azDeg: 180, altDeg: 30, fovDeg: 70, mode: 'sky' }, zoom: 1, options: { lines: true, names: false },
+      data: { ...DATA_VERSION }, ...over,
+    });
+    const sydney = { id: 'sydney', nameKo: '시드니', latDeg: -33.9, lonDeg: 151.2, elevationM: 58, timeZone: 'Australia/Sydney' };
+    const r = makeComparison('rcmp1', '2026-11-21T13:00:00.000Z', 'sky', { type: 'constellation', iau: 'Ori' }, 'sameSubject', st(), st({ place: sydney }))!;
+    expect(r).not.toBeNull();
+    const text = encodeJournal([r], new Date('2026-11-22T00:00:00.000Z'));
+    const okOutcome = decodeJournal(text, { constellations: new Set(['Ori']) });
+    expect(okOutcome).toMatchObject({ ok: true, dropped: 0 });
+    const doc = JSON.parse(text);
+    doc.records[0].b.view.mode = 'walk';
+    expect(decodeJournal(JSON.stringify(doc), { constellations: new Set(['Ori']) })).toEqual({ ok: true, records: [], dropped: 1 });
   });
 });
