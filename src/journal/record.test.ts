@@ -249,3 +249,129 @@ describe('sameEquipment', () => {
     expect(sameEquipment({ kind: 'scope', scopeId: 'a', eyepieceId: 'b' }, { kind: 'scope', scopeId: 'a', eyepieceId: 'c' })).toBe(false);
   });
 });
+
+describe('고침 1차: newRecordId', () => {
+  it('이상한 난수와 날짜에도 형식을 지킨다', () => {
+    const ok = new Date('2026-11-21T00:00:00Z');
+    for (const x of [0, 0.999999, 1, NaN, Infinity, -1]) expect(newRecordId(ok, () => x)).toMatch(/^r[0-9a-z]+$/);
+    expect(newRecordId(ok, () => NaN).endsWith('000000')).toBe(true);
+    expect(newRecordId(ok, () => 1).endsWith('zzzzzz')).toBe(true);
+    expect(newRecordId(ok, () => 0).endsWith('000000')).toBe(true);
+    expect(newRecordId(new Date(NaN), () => 0.5)).toMatch(/^r0[0-9a-z]{6}$/);
+  });
+});
+
+describe('고침 1차: 값 정리', () => {
+  it('-0 은 0 으로', () => {
+    const out = parseRecord(obs({
+      state: state({ view: { azDeg: -0, altDeg: -0, fovDeg: 60, mode: 'sky' }, place: { ...state().place, latDeg: -0, lonDeg: -0, elevationM: -0 } }),
+    })) as { state: SavedState } | null;
+    expect(out).not.toBeNull();
+    for (const v of [out!.state.view.azDeg, out!.state.view.altDeg, out!.state.place.latDeg, out!.state.place.lonDeg, out!.state.place.elevationM]) {
+      expect(Object.is(v, 0)).toBe(true);
+    }
+  });
+  it('시간대는 정식 이름으로', () => {
+    const tz = (timeZone: string) => (parseRecord(obs({ state: state({ place: { ...state().place, timeZone } }) })) as { state: SavedState }).state.place.timeZone;
+    expect(tz('asia/seoul')).toBe('Asia/Seoul');
+    expect(tz('Asia/Seoul')).toBe('Asia/Seoul');
+    expect(tz('utc')).toBe('UTC');
+    expect(tz('UTC')).toBe('UTC');
+  });
+  it('물려받은 속성만 있는 입력은 거절', () => {
+    expect(parseRecord(Object.create(obs()))).toBeNull();
+    expect(parseRecord(obs({ state: Object.create(state()) }))).toBeNull();
+    expect(parseRecord(obs({ state: state({ view: Object.create(state().view) }) }))).toBeNull();
+  });
+  it('읽을 때마다 값이 달라지는 입력도 한 번만 읽는다', () => {
+    let reads = 0;
+    const raw = obs();
+    Object.defineProperty(raw, 'targetId', { enumerable: true, get: () => (reads++ === 0 ? 'moon' : 'sun') });
+    const out = parseRecord(raw) as { targetId: string } | null;
+    expect(out === null || out.targetId !== 'sun').toBe(true);
+    if (out) expect(out.targetId).toBe((out as unknown as { state: SavedState }).state.targetId);
+  });
+});
+
+describe('고침 1차: 빠졌던 시험', () => {
+  it('sun 은 어느 자리에서도 거절', () => {
+    expect(parseRecord(cmp({ subject: { type: 'target', id: 'sun' } }))).toBeNull();
+    expect(parseRecord(obs({ targetId: 'sun', state: state({ targetId: 'sun' }) }))).toBeNull();
+    expect(parseRecord(cmp({ a: state({ targetId: 'sun' }) }))).toBeNull();
+  });
+  it('어떤 입력에도 던지지 않는다', () => {
+    const cyc: Record<string, unknown> = obs();
+    cyc.self = cyc;
+    const getter = obs();
+    Object.defineProperty(getter, 'state', { enumerable: true, get() { throw new Error('boom'); } });
+    const thrower = () => { throw new Error('trap'); };
+    const proxy = new Proxy({}, { get: thrower, has: thrower, ownKeys: thrower, getOwnPropertyDescriptor: thrower, getPrototypeOf: thrower });
+    let deep: unknown = 1;
+    for (let i = 0; i < 30; i++) deep = { x: deep };
+    const deepRec = obs({ extra: deep });
+    for (const x of [getter, proxy, deepRec, 10n, Symbol('s'), () => 1, new Date(), Object.create(null)]) {
+      expect(() => parseRecord(x)).not.toThrow();
+      expect(parseRecord(x)).toBeNull();
+    }
+    // 순환은 알 수 없는 키 안에만 있으면 버려지고, 결과에는 남지 않는다.
+    const kept = parseRecord(cyc) as unknown as Record<string, unknown> | null;
+    expect(kept === null || !('self' in kept)).toBe(true);
+  });
+  it('깊이 12 를 넘는 중첩은 거절', () => {
+    let deep: unknown = { ok: 1 };
+    for (let i = 0; i < 13; i++) deep = { n: deep };
+    expect(parseRecord(obs({ extra: deep }))).toBeNull();
+  });
+  it('위험한 키가 배열 안에 있어도 거절', () => {
+    const danger = JSON.parse('{"__proto__": {"polluted": true}}');
+    expect(parseRecord(obs({ extra: [1, danger] }))).toBeNull();
+    expect(parseRecord(obs({ extra: [[{ constructor: 1 }]] }))).toBeNull();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+  it('결과는 입력과 참조를 나누지 않는 일반 객체뿐', () => {
+    const input = clone(cmp({ varies: 'equipment', aim: null, b: state({ equipment: { kind: 'binocular', binocularId: 'cometron-7x50' } }) })) as Record<string, unknown>;
+    const inputs = new Set<object>();
+    const collect = (x: unknown) => {
+      if (typeof x !== 'object' || x === null) return;
+      inputs.add(x);
+      for (const v of Object.values(x)) collect(v);
+    };
+    collect(input);
+    const out = parseRecord(input);
+    expect(out).not.toBeNull();
+    const seen = new Set<object>();
+    const walk = (x: unknown) => {
+      if (typeof x !== 'object' || x === null) return;
+      expect(inputs.has(x)).toBe(false);
+      expect(seen.has(x)).toBe(false);
+      seen.add(x);
+      expect(Object.getPrototypeOf(x)).toBe(Object.prototype);
+      expect(Array.isArray(x)).toBe(false);
+      for (const d of Object.values(Object.getOwnPropertyDescriptors(x))) {
+        expect('value' in d).toBe(true);
+        walk(d.value);
+      }
+    };
+    walk(out);
+  });
+  it.each(['Australia/Sydney', 'Europe/Oslo', 'UTC', 'Asia/Seoul', 'Pacific/Honolulu'])('%s: 순간 범위 양 끝(포함)과 1ms 바깥', (timeZone) => {
+    const min = localToInstant(timeZone, MIN_LOCAL).getTime();
+    const max = localToInstant(timeZone, MAX_LOCAL).getTime();
+    const at = (ms: number) => parseRecord(obs({ state: state({ place: { ...state().place, timeZone }, instantIso: new Date(ms).toISOString() }) }));
+    expect(at(min)).not.toBeNull();
+    expect(at(min - 1)).toBeNull();
+    expect(at(max)).not.toBeNull();
+    expect(at(max + 1)).toBeNull();
+  });
+  it('checkReferences: a 쪽의 모르는 장비와 검사 순서', () => {
+    const e = { kind: 'scope', scopeId: 'ghost', eyepieceId: 'x' };
+    expect(checkReferences(parseRecord(cmp({ varies: 'equipment', aim: null, a: state({ equipment: e }), b: state({ equipment: { kind: 'binocular', binocularId: 'cometron-7x50' } }) }))!, known)).toBe('unknownEquipment');
+    expect(checkReferences(parseRecord(found({ iau: 'Zzz', state: state({ targetId: 'ghost' }) }))!, known)).toBe('unknownTarget');
+  });
+  it('sameEquipment: 같은 쌍안경과 같은 망원경', () => {
+    expect(sameEquipment({ kind: 'binocular', binocularId: 'a' }, { kind: 'binocular', binocularId: 'a' })).toBe(true);
+    expect(sameEquipment({ kind: 'binocular', binocularId: 'a' }, { kind: 'binocular', binocularId: 'b' })).toBe(false);
+    expect(sameEquipment({ kind: 'scope', scopeId: 'a', eyepieceId: 'b' }, { kind: 'scope', scopeId: 'a', eyepieceId: 'b' })).toBe(true);
+    expect(sameEquipment({ kind: 'scope', scopeId: 'a', eyepieceId: 'b' }, { kind: 'scope', scopeId: 'z', eyepieceId: 'b' })).toBe(false);
+  });
+});

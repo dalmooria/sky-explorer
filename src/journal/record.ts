@@ -28,27 +28,40 @@ export type JournalRecord = ObservationRecord | FoundRecord | ComparisonRecord;
 export function newRecordId(now: Date, random: () => number): string {
   let tail = '';
   for (let i = 0; i < 6; i++) {
-    const n = Math.min(35, Math.max(0, Math.floor(random() * 36)));
+    const x = random();
+    const n = Number.isFinite(x) ? Math.min(35, Math.max(0, Math.floor(x * 36))) : 0;
     tail += n.toString(36);
   }
-  return `r${Math.max(0, now.getTime()).toString(36)}${tail}`;
+  const t = now.getTime();
+  return `r${(Number.isFinite(t) ? Math.max(0, t) : 0).toString(36)}${tail}`;
 }
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
+/** 자기 자신의 속성만, 한 번씩만 읽어 프로토타입 없는 사본으로 만든다(물려받은 값·읽을 때마다 달라지는 값을 막는다). */
+function snap(x: unknown): Obj | null {
+  if (!isObj(x)) return null;
+  const out: Obj = Object.create(null) as Obj;
+  for (const k of Object.keys(x)) out[k] = x[k];
+  return out;
+}
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+/** -0 을 0 으로. */
+const nz = (x: number): number => x + 0;
 const inRange = (x: unknown, lo: number, hi: number): x is number => isNum(x) && x >= lo && x <= hi;
 const isStr = (x: unknown, min: number, max: number): x is string => typeof x === 'string' && x.length >= min && x.length <= max;
 const DANGEROUS = ['__proto__', 'constructor', 'prototype'];
 
 /** 어느 깊이에서든 위험한 키가 하나라도 있으면 true. 순환이나 너무 깊은 입력도 true(거절). */
-function hasDangerousKey(x: unknown, depth = 0): boolean {
+function hasDangerousKey(x: unknown, depth = 0, seen: WeakSet<object> = new WeakSet()): boolean {
   if (typeof x !== 'object' || x === null) return false;
   if (depth > 12) return true;
-  if (Array.isArray(x)) return x.some((v) => hasDangerousKey(v, depth + 1));
+  if (seen.has(x)) return false; // 같은 객체를 여러 번 걷지 않는다
+  seen.add(x);
+  if (Array.isArray(x)) return x.some((v) => hasDangerousKey(v, depth + 1, seen));
   for (const k of Object.getOwnPropertyNames(x)) {
     if (DANGEROUS.includes(k)) return true;
-    if (hasDangerousKey((x as Obj)[k], depth + 1)) return true;
+    if (hasDangerousKey((x as Obj)[k], depth + 1, seen)) return true;
   }
   return false;
 }
@@ -65,8 +78,9 @@ const isIso = (x: unknown): x is string => {
 };
 
 /** 모양만 본다. 지금 장비 목록에 있는지는 보지 않는다. */
-function parseEquipment(raw: unknown): Equipment | null {
-  if (!isObj(raw)) return null;
+function parseEquipment(rawIn: unknown): Equipment | null {
+  const raw = snap(rawIn);
+  if (!raw) return null;
   if (raw.kind === 'eye') return { kind: 'eye' };
   if (raw.kind === 'binocular') {
     return isStr(raw.binocularId, 1, 40) ? { kind: 'binocular', binocularId: raw.binocularId } : null;
@@ -78,21 +92,30 @@ function parseEquipment(raw: unknown): Equipment | null {
   return null;
 }
 
-function parsePlace(raw: unknown): SavedPlace | null {
-  if (!isObj(raw)) return null;
+function parsePlace(rawIn: unknown): SavedPlace | null {
+  const raw = snap(rawIn);
+  if (!raw) return null;
   const { id, nameKo, latDeg, lonDeg, elevationM, timeZone } = raw;
   if (!isStr(id, 1, 40) || !isStr(nameKo, 1, 40)) return null;
   if (typeof timeZone !== 'string' || !isValidTimeZone(timeZone)) return null;
+  let canonical: string;
+  try {
+    canonical = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+  if (typeof canonical !== 'string' || canonical === '') return null;
   if (!inRange(latDeg, -90, 90) || !inRange(lonDeg, -180, 180) || !inRange(elevationM, -500, 9000)) return null;
   if (id === MY_LOCATION_ID) {
     const tenth = (v: number) => Math.abs(v * 10 - Math.round(v * 10)) <= 1e-9;
     if (!tenth(latDeg) || !tenth(lonDeg)) return null;
   }
-  return { id, nameKo, latDeg, lonDeg, elevationM, timeZone };
+  return { id, nameKo, latDeg: nz(latDeg), lonDeg: nz(lonDeg), elevationM: nz(elevationM), timeZone: canonical };
 }
 
-function parseState(raw: unknown): SavedState | null {
-  if (!isObj(raw)) return null;
+function parseState(rawIn: unknown): SavedState | null {
+  const raw = snap(rawIn);
+  if (!raw) return null;
   const place = parsePlace(raw.place);
   if (!place) return null;
   if (!isIso(raw.instantIso)) return null;
@@ -103,19 +126,19 @@ function parseState(raw: unknown): SavedState | null {
   const targetId = raw.targetId;
   if (targetId !== null && !isStr(targetId, 1, 40)) return null;
   if (targetId === 'sun') return null;
-  const v = raw.view;
-  if (!isObj(v) || !isNum(v.azDeg) || v.azDeg < 0 || v.azDeg >= 360 || !inRange(v.altDeg, -90, 90) || !inRange(v.fovDeg, 10, 120)) return null;
+  const v = snap(raw.view);
+  if (!v || !isNum(v.azDeg) || v.azDeg < 0 || v.azDeg >= 360 || !inRange(v.altDeg, -90, 90) || !inRange(v.fovDeg, 10, 120)) return null;
   if (v.mode !== 'walk' && v.mode !== 'sky') return null;
   const zoom = raw.zoom;
   if (zoom !== 1 && zoom !== 4 && zoom !== 16) return null;
-  const o = raw.options;
-  if (!isObj(o) || typeof o.lines !== 'boolean' || typeof o.names !== 'boolean') return null;
-  const d = raw.data;
+  const o = snap(raw.options);
+  if (!o || typeof o.lines !== 'boolean' || typeof o.names !== 'boolean') return null;
+  const d = snap(raw.data);
   const count = (x: unknown): x is number => isNum(x) && Number.isInteger(x) && x >= 0;
-  if (!isObj(d) || !count(d.stars) || !count(d.constellations) || !count(d.targets) || !count(d.app)) return null;
+  if (!d || !count(d.stars) || !count(d.constellations) || !count(d.targets) || !count(d.app)) return null;
   return {
     place, instantIso: raw.instantIso, equipment, targetId,
-    view: { azDeg: v.azDeg, altDeg: v.altDeg, fovDeg: v.fovDeg, mode: v.mode },
+    view: { azDeg: nz(v.azDeg), altDeg: nz(v.altDeg), fovDeg: nz(v.fovDeg), mode: v.mode },
     zoom, options: { lines: o.lines, names: o.names },
     data: { stars: d.stars, constellations: d.constellations, targets: d.targets, app: d.app },
   };
@@ -123,16 +146,18 @@ function parseState(raw: unknown): SavedState | null {
 
 const isIau = (x: unknown): x is string => typeof x === 'string' && /^[A-Za-z]{1,4}$/.test(x);
 
-function parseSubject(raw: unknown): Subject | null {
-  if (!isObj(raw)) return null;
+function parseSubject(rawIn: unknown): Subject | null {
+  const raw = snap(rawIn);
+  if (!raw) return null;
   if (raw.type === 'sky') return { type: 'sky' };
   if (raw.type === 'target') return isStr(raw.id, 1, 40) && raw.id !== 'sun' ? { type: 'target', id: raw.id } : null;
   if (raw.type === 'constellation') return isIau(raw.iau) ? { type: 'constellation', iau: raw.iau } : null;
   return null;
 }
 
-function parseChecked(raw: unknown): JournalRecord | null {
-  if (!isObj(raw) || hasDangerousKey(raw)) return null;
+function parseChecked(rawIn: unknown): JournalRecord | null {
+  if (!isObj(rawIn) || hasDangerousKey(rawIn)) return null;
+  const raw = snap(rawIn)!;
   const { id, savedAt } = raw;
   if (typeof id !== 'string' || !/^[0-9A-Za-z_-]{1,64}$/.test(id) || !isIso(savedAt)) return null;
   if (raw.kind === 'observation') {
