@@ -2,7 +2,7 @@ import { AstroTime, Rotation_EQJ_EQD, RotateVector, Vector } from 'astronomy-eng
 import { clampInstant } from '../time/zoned';
 import type { Target } from '../targets/targets';
 import { bodyState } from './bodies';
-import { classify, skyClassOf, SUN_LIMIT_DEG, tooCloseToSun, type SkyClass } from './observability';
+import { classify, observability, skyClassOf, SUN_LIMIT_DEG, tooCloseToSun, type SkyClass } from './observability';
 import { moonWash } from './sky-light';
 import { starAtEpoch } from './stars';
 import { separationDeg, targetHorizontal } from './target-position';
@@ -157,6 +157,33 @@ function findFirst(c: Ctx, from: number, accept: (ms: number) => boolean): { ms:
   return null;
 }
 
+const VERIFY_STEPS = 15;
+
+/**
+ * findFirst 의 결과를 정확한 값(`exact`)으로 다시 확인한다. 표의 보간값 때문에 한계 분에서 한 분 이르게 받아들였다면
+ * 한 분씩(최대 15분) 앞으로 가며 정확한 값이 참인 순간을 찾고, 그래도 없으면 그 뒤부터 다시 찾는다.
+ * 그래서 돌려주는 순간은 언제나 정확한 판정을 만족한다.
+ */
+function findVerified(
+  c: Ctx,
+  from: number,
+  accept: (ms: number) => boolean,
+  exact: (ms: number) => boolean,
+): { ms: number; withinDay: boolean } | null {
+  let start = from;
+  while (start <= c.maxMs) {
+    const r = findFirst(c, start, accept);
+    if (!r) return null;
+    for (let k = 0; k <= VERIFY_STEPS; k++) {
+      const ms = r.ms + k * MIN;
+      if (ms > c.maxMs) return null;
+      if (exact(ms)) return { ms, withinDay: ms - from <= DAY };
+    }
+    start = r.ms + (VERIFY_STEPS + 1) * MIN;
+  }
+  return null;
+}
+
 /** 그 날짜의 적도에서의 적위(고유운동과 세차·장동을 넣은 값). */
 function declinationOfDateDeg(t: Target, when: Date): number {
   const src = t.star ?? { ...t.position!, pmRaMasYr: 0, pmDecMasYr: 0 };
@@ -174,16 +201,28 @@ function neverRises(t: Target, place: Place, when: Date): boolean {
   return 90 - Math.abs(place.latDeg - declinationOfDateDeg(t, when)) < 0;
 }
 
-/** 지금 good 이면 null. */
+function guardNotSun(t: Target): void {
+  if (t.body === 'sun') throw new Error(`Target ${t.id}: the sun can never be an observation target`);
+}
+
+/**
+ * 지금 good 이면 null.
+ * 보장: 돌려주는 `goTo` 의 순간은 정확한 `observability()` 로도 quality 와 같다(good 은 good, ok 는 ok 또는 good).
+ */
 export function suggest(t: Target, place: Place, from: Date, table: SkyTable = createSkyTable(place)): Suggestion | null {
+  guardNotSun(t);
   const start = clampInstant(place.timeZone, from);
   if (neverRises(t, place, start)) return { kind: 'neverRises' };
   const c = makeCtx(t, place, table);
   const t0 = start.getTime();
-  if (levelAt(c, t0) === 2) return null;
-  const good = findFirst(c, t0, (ms) => levelAt(c, ms) === 2);
+  const exactState = (ms: number) => observability(t, place, new Date(ms)).state;
+  if (exactState(t0) === 'good') return null;
+  const good = findVerified(c, t0, (ms) => levelAt(c, ms) === 2, (ms) => exactState(ms) === 'good');
   if (good) return { kind: 'goTo', instant: new Date(good.ms), quality: 'good', withinDay: good.withinDay };
-  const ok = findFirst(c, t0, (ms) => levelAt(c, ms) >= 1);
+  const ok = findVerified(c, t0, (ms) => levelAt(c, ms) >= 1, (ms) => {
+    const st = exactState(ms);
+    return st === 'ok' || st === 'good';
+  });
   if (ok) return { kind: 'goTo', instant: new Date(ok.ms), quality: 'ok', withinDay: ok.withinDay };
   // 366일 전체를 볼 수 있었던 경우에만 "밤이 없다"고 말한다(범위의 끝에서 잘렸다면 알 수 없다).
   const end = t0 + SEARCH_DAYS * DAY;
@@ -198,8 +237,12 @@ export function suggest(t: Target, place: Place, from: Date, table: SkyTable = c
   return { kind: 'none' };
 }
 
-/** R22 의 경고에서 갈 곳: 해 가까이가 아니고 상태가 ok 이상인 가장 이른 순간(24시간, 그다음 366일). 없으면 null. */
+/**
+ * R22 의 경고에서 갈 곳: 해 가까이가 아니고 상태가 ok 이상인 가장 이른 순간(24시간, 그다음 366일). 없으면 null.
+ * 보장: 돌려주는 순간은 정확한 `observability()` 로 ok 이상이고 정확한 `tooCloseToSun` 이 거짓이다.
+ */
 export function suggestClearOfSun(t: Target, place: Place, from: Date, shownFieldDeg: number, table: SkyTable = createSkyTable(place)): Date | null {
+  guardNotSun(t);
   const start = clampInstant(place.timeZone, from);
   if (neverRises(t, place, start)) return null;
   const c = makeCtx(t, place, table);
@@ -211,6 +254,10 @@ export function suggestClearOfSun(t: Target, place: Place, from: Date, shownFiel
     const sunHor = bodyState('sun', place, when).horizontal;
     return !tooCloseToSun({ sunAltDeg, sunSeparationDeg: separationDeg(targetHorizontal(t, place, when), sunHor) }, shownFieldDeg);
   };
-  const found = findFirst(c, start.getTime(), accept);
+  const exact = (ms: number): boolean => {
+    const info = observability(t, place, new Date(ms));
+    return (info.state === 'ok' || info.state === 'good') && !tooCloseToSun(info, shownFieldDeg);
+  };
+  const found = findVerified(c, start.getTime(), accept, exact);
   return found ? new Date(found.ms) : null;
 }

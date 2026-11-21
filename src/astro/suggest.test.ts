@@ -72,12 +72,15 @@ describe('suggest: neverRises', () => {
     expect(suggest(target('m81'), sydney, local(sydney, 2026, 11, 21, 12))).toEqual({ kind: 'neverRises' });
   });
 
-  it('경계: 적경 0시, 적위 −52.6°(J2000) 는 2100-06-15 에 최대 고도 +0.39° 라 neverRises 가 아니다', () => {
-    const t = fake({ raHours: 0, decDeg: -52.6 });
+  // 서울(위도 37.5665°) 2100-06-15: 그날의 적위는 세차로 J2000 값보다 약 +0.5° 옮겨 있다.
+  it('경계: 적경 0시, 적위 −52.6°(J2000) 는 최대 고도 +0.39° 라 neverRises 가 아니다', () => {
     const from = local(seoul, 2100, 6, 15, 12);
-    expect(suggest(t, seoul, from)).not.toEqual({ kind: 'neverRises' });
-    // 같은 적위의 J2000 값으로 보면 최대 고도가 −0.17° 가 된다(세차 때문에 적위가 −52.04°로 옮겨 있다)
-    expect(90 - Math.abs(seoul.latDeg - -52.6)).toBeLessThan(0);
+    expect(suggest(fake({ raHours: 0, decDeg: -52.6 }), seoul, from)).not.toEqual({ kind: 'neverRises' });
+  });
+
+  it('경계: 적경 0시, 적위 −53.0°(J2000) 는 최대 고도 −0.01° 라 neverRises', () => {
+    const from = local(seoul, 2100, 6, 15, 12);
+    expect(suggest(fake({ raHours: 0, decDeg: -53.0 }), seoul, from)).toEqual({ kind: 'neverRises' });
   });
 
   it('달과 행성은 neverRises 가 아니다(트롬쇠, 달의 적위가 −21° 아래인 날)', () => {
@@ -103,7 +106,8 @@ describe('suggest: 백야와 극지', () => {
     expect(s?.kind).toBe('goTo');
     if (s?.kind === 'goTo') {
       expect(s.withinDay).toBe(false);
-      expect(s.instant.getTime()).toBeGreaterThan(Date.UTC(2026, 7, 15));
+      expect(s.instant.getTime()).toBeGreaterThanOrEqual(Date.UTC(2026, 7, 25));
+      expect(s.instant.getTime()).toBeLessThan(Date.UTC(2026, 8, 10)); // 실제: 2026-09-01
       expect(observability(target('m13'), tromso, s.instant).state).toBe(s.quality);
     }
     const m = suggest(target('moon'), tromso, from);
@@ -148,7 +152,7 @@ describe('suggest: 범위의 끝', () => {
 
   it('범위 끝에서 찾을 수 없는 대상은 none (noNight 로 단정하지 않는다)', () => {
     const from = local(seoul, 2100, 12, 31, 23);
-    const t = fake({ raHours: 12, decDeg: 20 }); // 한밤중에 아직 뜨지 않은 고정 대상 대신, 해가 기준 아래라도 범위가 짧다
+    const t = fake({ raHours: 12, decDeg: 20 }); // 남은 59분 동안 해가 높게 머문다고 하자: 366일을 다 볼 수 없으니 noNight 가 아니라 none
     const table: SkyTable = { sunAlt: () => 30, moon: () => ({ altDeg: -30, wash: 0 }) };
     expect(suggest(t, seoul, from, table)).toEqual({ kind: 'none' });
   });
@@ -187,5 +191,63 @@ describe('suggest: 걸리는 시간', () => {
       }
     }
     expect(count).toBe(PLACES.length * 16);
+  }, 600_000);
+});
+
+describe('suggest: 해는 대상이 될 수 없다', () => {
+  it('body 가 sun 인 대상은 던진다', () => {
+    const sun = { ...target('saturn'), id: 'sun', body: 'sun' as const };
+    expect(() => suggest(sun, seoul, new Date('2026-11-21T03:00:00Z'))).toThrow(/sun/i);
+    expect(() => suggestClearOfSun(sun, seoul, new Date('2026-11-21T03:00:00Z'), 60)).toThrow(/sun/i);
+  });
+});
+
+describe('돌려준 순간은 정확한 값으로도 맞다', () => {
+  it('로스앤젤레스의 토성, 2026-01-02T20:00Z 부터: 표의 보간값으로는 0.0°를 넘지 않아도 정확한 값으로는 tooBright 였던 순간을 쓰지 않는다', () => {
+    const la = place('losangeles');
+    const s = suggest(target('saturn'), la, new Date('2026-01-02T20:00:00Z'));
+    expect(s?.kind).toBe('goTo');
+    if (s?.kind !== 'goTo') return;
+    expect(s.quality).toBe('good');
+    expect(observability(target('saturn'), la, s.instant).state).toBe('good');
+    // 고친 순간은 고치기 전의 순간(00:51Z, 정확히는 tooBright)보다 뒤
+    expect(s.instant.getTime()).toBeGreaterThan(Date.parse('2026-01-03T00:51:00Z'));
+    expect(s.instant.getTime() - Date.parse('2026-01-03T00:51:00Z')).toBeLessThanOrEqual(15 * MIN);
+  });
+
+  it('여러 곳·모든 대상·네 날짜: goTo 와 suggestClearOfSun 의 모든 순간이 정확한 판정과 같다', () => {
+    const ids = ['losangeles', 'newyork', 'reykjavik', 'tokyo', 'seoul', 'tromso'];
+    const dates = [Date.UTC(2026, 0, 2, 20), Date.UTC(2026, 1, 5, 12), Date.UTC(2026, 5, 13, 0), Date.UTC(2026, 10, 21, 3)];
+    const bad: string[] = [];
+    let goTos = 0;
+    let clears = 0;
+    for (const id of ids) {
+      const p = place(id);
+      const table = createSkyTable(p);
+      for (const t of TARGETS) {
+        for (const d of dates) {
+          const from = new Date(d);
+          const s = suggest(t, p, from, table);
+          if (s?.kind === 'goTo') {
+            goTos++;
+            const st = observability(t, p, s.instant).state;
+            const okState = s.quality === 'good' ? st === 'good' : st === 'ok' || st === 'good';
+            if (!okState) bad.push(`suggest ${id} ${t.id} ${from.toISOString()} -> ${s.instant.toISOString()} ${s.quality} but ${st}`);
+          }
+          for (const field of [60, 6.6]) {
+            const c = suggestClearOfSun(t, p, from, field, table);
+            if (!c) continue;
+            clears++;
+            const info = observability(t, p, c);
+            if (!(info.state === 'ok' || info.state === 'good') || tooCloseToSun(info, field)) {
+              bad.push(`clear ${id} ${t.id} ${from.toISOString()} f=${field} -> ${c.toISOString()} ${info.state} close=${tooCloseToSun(info, field)}`);
+            }
+          }
+        }
+      }
+    }
+    expect(goTos).toBeGreaterThan(0);
+    expect(clears).toBeGreaterThan(0);
+    expect(bad).toEqual([]);
   }, 600_000);
 });

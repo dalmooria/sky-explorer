@@ -72,6 +72,37 @@ describe('targetHorizontal', () => {
   });
 });
 
+describe('targetHorizontal: 해는 대상이 될 수 없다', () => {
+  it('body 가 sun 인 대상은 던진다', () => {
+    const sun = { ...target('saturn'), id: 'sun', body: 'sun' as const };
+    expect(() => targetHorizontal(sun, place('seoul'), new Date('2026-11-21T12:00:00Z'))).toThrow(/sun/i);
+  });
+});
+
+describe('separationDeg 작은 간격', () => {
+  const ARCSEC = 1 / 3600;
+  const cases: [string, number, number][] = [
+    ['천정 근처', 89.9, 0],
+    ['지평선 근처', 0.2, 123],
+  ];
+  for (const [label, alt, az] of cases) {
+    for (const arc of [0.5, 5]) {
+      it(`${label}: ${arc}″`, () => {
+        const d = separationDeg({ azDeg: az, altDeg: alt }, { azDeg: az, altDeg: alt + arc * ARCSEC });
+        expect(Math.abs(d - arc * ARCSEC) / (arc * ARCSEC)).toBeLessThan(1e-3);
+      });
+    }
+  }
+  it('방위가 0°/360° 를 넘는 경계: 359.9999° 와 0.0001° 는 0.0002°(지평선에서)', () => {
+    const d = separationDeg({ azDeg: 359.9999, altDeg: 0 }, { azDeg: 0.0001, altDeg: 0 });
+    expect(Math.abs(d - 0.0002) / 0.0002).toBeLessThan(1e-3);
+  });
+  it('1e-6° 떨어진 두 점은 약 1e-6°', () => {
+    const d = separationDeg({ azDeg: 10, altDeg: 30 }, { azDeg: 10, altDeg: 30 + 1e-6 });
+    expect(Math.abs(d - 1e-6) / 1e-6).toBeLessThan(1e-3);
+  });
+});
+
 describe('separationDeg', () => {
   it('같은 점 0, 지평선 위 90° 떨어진 점 90°, 방위 180° 차이 지평선 점은 180°', () => {
     expect(separationDeg({ azDeg: 10, altDeg: 20 }, { azDeg: 10, altDeg: 20 })).toBeCloseTo(0, 9);
