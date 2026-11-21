@@ -7,7 +7,9 @@ export const MAX_STEP_LEVELS = 1;
 /** 이 거리 안이면 망원경을 볼 수 있다. */
 export const TELESCOPE_REACH_M = 2.5;
 /** 망원경 둘레에서 들어갈 수 없는 반지름. */
-export const TELESCOPE_BLOCK_M = 0.6;
+export const TELESCOPE_BLOCK_M = 1.0;
+/** 몸의 반지름. 중심 둘레 네 점(x ± r, z ± r)이 모두 들어갈 수 있어야 한다. */
+export const WALKER_RADIUS_M = 0.3;
 
 const EDGE_MARGIN_M = 0.3;
 /** 한 번에 걷는 최대 시간. 0.3 m 라서 한 칸(1 m)을 건너뛰지 못한다. */
@@ -27,14 +29,24 @@ export interface MoveInput {
 const clampInput = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 const telescopeDist = (x: number, z: number) => Math.hypot(x - TELESCOPE_POS.x, z - TELESCOPE_POS.z);
 
-/** (fx, fz)에서 (tx, tz)로 한 걸음 들어갈 수 있는가(지형만. 망원경 원은 stepWalker 가 다룬다). */
+/** (fx, fz)에서 (tx, tz)로 한 걸음 들어갈 수 있는가(지형만. 망원경 원은 stepWalker 가 다룬다). 몸 둘레 네 점도 본다. */
 function canEnter(fx: number, fz: number, tx: number, tz: number): boolean {
   const limit = HALF_M - EDGE_MARGIN_M;
   if (Math.abs(tx) > limit || Math.abs(tz) > limit) return false;
-  const to = levelAt(tx, tz);
-  if (to < 0 || isBlockedCell(tx, tz)) return false;
-  const from = levelAt(fx, fz);
-  if (from >= 0 && to - from > MAX_STEP_LEVELS) return false;
+  // 올라가는 높이는 지금 서 있는 발 밑(몸 둘레 네 점과 중심 중 가장 높은 단)에서 잰다. 절벽을 내려갈 때 아직 위에 걸친 뒤쪽 모서리가 발목을 잡지 않게 한다.
+  let from = levelAt(fx, fz);
+  for (const ox of [-WALKER_RADIUS_M, WALKER_RADIUS_M]) {
+    for (const oz of [-WALKER_RADIUS_M, WALKER_RADIUS_M]) from = Math.max(from, levelAt(fx + ox, fz + oz));
+  }
+  for (const ox of [-WALKER_RADIUS_M, WALKER_RADIUS_M]) {
+    for (const oz of [-WALKER_RADIUS_M, WALKER_RADIUS_M]) {
+      const px = tx + ox;
+      const pz = tz + oz;
+      const to = levelAt(px, pz);
+      if (to < 0 || isBlockedCell(px, pz)) return false;
+      if (from >= 0 && to - from > MAX_STEP_LEVELS) return false;
+    }
+  }
   return true;
 }
 
