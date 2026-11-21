@@ -39,6 +39,11 @@ describe('capability manifest', () => {
     const at = (lonDeg: number, latDeg: number) =>
       m.data[Math.floor((90 - latDeg) / 2) * m.cols + Math.floor((lonDeg + 180) / 2)];
     expect(at(-57, 18)).toBeLessThan(at(10, -60)); // Oceanus Procellarum vs southern highlands
+    // east-west: a mirrored map would fail these (Procellarum alone cannot tell, Crisium is dark too)
+    expect(at(-31, 9) - at(31, 9)).toBeGreaterThanOrEqual(15); // Mare Tranquillitatis (east) darker than its mirror
+    expect(at(-11, -43) - at(11, -43)).toBeGreaterThanOrEqual(15); // Tycho's bright region (west of centre)
+    // north-south: Mare Imbrium (north) darker than the mirrored southern point
+    expect(at(-16, -33) - at(-16, 33)).toBeGreaterThanOrEqual(15);
     expect(m.sourceUrl).toMatch(/^https:\/\//);
     expect(m.licence.length).toBeGreaterThan(0);
     expect(m.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/);
