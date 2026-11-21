@@ -104,7 +104,9 @@ function arcsecText(v: number): string {
 }
 const trim = (v: number) => String(Number(v.toFixed(1)));
 
-/** 쉬운 설명: 배율과, 보이는 하늘의 폭이 달 몇 개쯤인지. */
+/**
+ * 쉬운 설명: 배율과, 보이는 하늘의 폭이 달 몇 개쯤인지. 폭은 장비의 실제 시야다(확대해도 바뀌지 않는다: 확대는 `zoomSentence`).
+ */
 export function easySentence(o: OpticsResult, isEye: boolean): string {
   if (isEye) return '맨눈으로 본 하늘이야.';
   const head = `${Math.round(o.magnification)}배로 보고 있어. 보이는 하늘의 폭은`;
@@ -112,6 +114,20 @@ export function easySentence(o: OpticsResult, isEye: boolean): string {
   const n = Math.round(o.trueFovDeg / MOON_WIDTH_DEG);
   return n === 1 ? `${head} 달 하나쯤이야.` : `${head} 달 ${n}개쯤이야.`;
 }
+
+/** "달 N개쯤"의 근거: 겉보기 시야를 가정한 접안렌즈면 가정, 시야가 계산이거나 출처가 있으면 근사(달 지름 0.5° 로 어림한다). 맨눈의 문장에는 수가 없다. */
+export function easyBasis(o: OpticsResult, isEye: boolean): Basis | null {
+  if (isEye) return null;
+  return o.trueFovBasis === 'assumed' ? 'assumed' : 'derived';
+}
+
+/** 확대 4·16 에서 쉬운 설명 다음에 붙는 문장. 확대 1 이면 없다. */
+export function zoomSentence(zoom: Zoom): string {
+  return zoom === 1 ? '' : `지금 화면은 그 가운데를 ${zoom}배 키운 거야.`;
+}
+
+/** 상의 방향 안내의 근거: 망원경의 구조에서 나온 일반적인 방향이라 근사. */
+const ORIENTATION_BASIS: Basis = 'derived';
 
 interface NumberRow {
   el: HTMLElement;
@@ -224,9 +240,22 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   const suggestEl = p('os-suggest');
   const goBtn = button('ctl-btn os-goto', '');
   const cityBtn = button('ctl-btn os-city', CITY_BUTTON);
+  // 쉬운 설명과 방향 안내는 안내(notes)처럼 끝에 근거를 단다.
   const easyEl = p('os-easy');
+  const easyTextEl = document.createElement('span');
+  easyTextEl.className = 'os-easy-text';
+  const easyBasisEl = document.createElement('span');
+  easyBasisEl.className = 'os-row-basis';
+  const zoomNoteEl = p('os-zoom-note');
+  zoomNoteEl.hidden = true;
   const pendingEl = p('os-pending');
   const orientEl = p('os-orient');
+  const orientTextEl = document.createElement('span');
+  orientTextEl.className = 'os-orient-text';
+  const orientBasisEl = document.createElement('span');
+  orientBasisEl.className = 'os-row-basis';
+  orientBasisEl.textContent = BASIS_TEXT[ORIENTATION_BASIS];
+  orientEl.append(orientTextEl, ' ', orientBasisEl);
   const notesEl = document.createElement('ul');
   notesEl.className = 'os-notes';
   const numbersEl = div('os-numbers');
@@ -243,7 +272,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   // 꼭 읽어야 하는 안내(해 경고, 볼 수 없는 까닭, 이동 단추)는 스크롤하지 않는 칸에 둔다.
   // 해 경고는 안내 칸 밖에 둔다: 어떤 배치에서도 스크롤 안으로 들어가지 않는다.
   guidanceEl.append(stateEl, suggestEl, goBtn, cityBtn);
-  scroll.append(stateOkEl, easyEl, pendingEl, orientEl, notesEl, numbersEl);
+  scroll.append(stateOkEl, easyEl, zoomNoteEl, pendingEl, orientEl, notesEl, numbersEl);
 
   body.append(head, canvasWrap, approxEl, warnEl, guidanceEl, buttons, scroll);
   root.append(body);
@@ -337,17 +366,19 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   }
 
   function fillNumbers(t: Target, place: Place, when: Date, o: OpticsResult, isEye: boolean, limitingMag: number): void {
-    setRow('배율', `${Number(o.magnification.toFixed(1))}배`, 'calculated');
+    // 근거는 광학 계산이 값과 함께 정한다(가정한 입력에서 나온 값은 가정·근사).
+    const b = o.bases;
+    setRow('배율', `${Number(o.magnification.toFixed(1))}배`, b.magnification);
     setRow('실제 시야', `${o.trueFovDeg.toFixed(2)}° (${Math.round(o.trueFovDeg * 60)}′)`, o.trueFovBasis);
-    setRow('구경', isEye ? `눈동자 ${EYE_PUPIL_MM}mm` : `${o.apertureMm}mm`, isEye ? 'assumed' : 'cited');
-    setRow('사출동공', `${o.exitPupilMm.toFixed(1)}mm`, 'calculated', o.exitPupilMm > EYE_PUPIL_MM ? WIDE_EXIT_PUPIL_NOTE : '');
-    setRow('집광력', `눈의 ${Math.round(o.lightGrasp)}배`, 'calculated');
-    setRow('분해능', arcsecText(o.resolutionArcsec), isEye ? 'assumed' : 'calculated');
-    setRow('가장 작은 세부', arcsecText(o.smallestDetailArcsec), 'derived');
-    setRow('한계 등급', `${o.limitingMag.toFixed(1)}등급`, isEye ? 'assumed' : 'derived');
+    setRow('구경', isEye ? `눈동자 ${EYE_PUPIL_MM}mm` : `${o.apertureMm}mm`, b.aperture);
+    setRow('사출동공', `${o.exitPupilMm.toFixed(1)}mm`, b.exitPupil, o.exitPupilMm > EYE_PUPIL_MM ? WIDE_EXIT_PUPIL_NOTE : '');
+    setRow('집광력', `눈의 ${Math.round(o.lightGrasp)}배`, b.lightGrasp);
+    setRow('분해능', arcsecText(o.resolutionArcsec), b.resolution);
+    setRow('가장 작은 세부', arcsecText(o.smallestDetailArcsec), b.smallestDetail);
+    setRow('한계 등급', `${o.limitingMag.toFixed(1)}등급`, b.limitingMag);
     setRow('지금 하늘에서의 한계 등급', `${minus(limitingMag.toFixed(1))}등급`, 'assumed');
-    setRow('최대 유효 배율', isEye ? '맨눈이라 해당 없어' : `${Math.round(o.maxUsefulMagnification)}배`, 'derived');
-    setRow('상의 방향', ORIENTATION_TEXT[o.orientation], 'derived');
+    setRow('최대 유효 배율', isEye ? '맨눈이라 해당 없어' : `${Math.round(o.maxUsefulMagnification)}배`, b.maxUsefulMagnification);
+    setRow('상의 방향', ORIENTATION_TEXT[o.orientation], b.orientation);
     const mag = apparentMagnitude(t, place, when);
     setRow('대상의 밝기', mag.value, mag.basis);
     const size = apparentSize(t, place, when);
@@ -449,7 +480,14 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setText(nameEl, t.nameKo);
     setText(equipEl, equipmentLabel(equipment));
     canvas.setAttribute('aria-label', `${t.nameKo}, ${equipmentLabel(equipment)}으로 본 모습(근사)`);
-    setText(easyEl, easySentence(o, isEye));
+    setText(easyTextEl, easySentence(o, isEye));
+    const eb = easyBasis(o, isEye);
+    setText(easyBasisEl, eb ? BASIS_TEXT[eb] : '');
+    if (eb && easyBasisEl.parentElement !== easyEl) easyEl.replaceChildren(easyTextEl, ' ', easyBasisEl);
+    else if (!eb && easyEl.childNodes.length !== 1) easyEl.replaceChildren(easyTextEl);
+    const zs = zoomSentence(zoom);
+    setText(zoomNoteEl, zs);
+    setHidden(zoomNoteEl, zs === '');
     setText(zoomEl, `확대 ${zoom}배`);
     setHidden(zoomEl, zoom === 1);
     setText(zoomBtn, ZOOM_BUTTON[zoom]);
@@ -468,7 +506,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setHidden(goBtn, goLabel === null);
     setHidden(cityBtn, !showCity);
     const orientNote = ORIENTATION_NOTE[o.orientation] ?? '';
-    setText(orientEl, orientNote);
+    setText(orientTextEl, orientNote);
     setHidden(orientEl, orientNote === '');
     setHidden(guidanceEl, [warnEl, stateEl, suggestEl, goBtn, cityBtn].every((el) => el.hidden));
     layout();

@@ -171,7 +171,7 @@ describe('열기', () => {
     expect(q('.os-name').textContent).toBe('토성');
     expect(q('.os-approx').textContent).toBe(APPROX_LABEL);
     expect(q('.os-equip').textContent).toBe('맨눈');
-    expect(q('.os-easy').textContent).toBe('맨눈으로 본 하늘이야.');
+    expect(q('.os-easy-text').textContent).toBe('맨눈으로 본 하늘이야.');
     for (const label of ['가까이 보기', '수치 보기', '다른 대상', '닫기']) expect(btn(label), label).toBeTruthy();
     expect(btn('가까이 보기').classList.contains('ctl-btn')).toBe(true);
     expect(overlays.isOpen('observe-screen')).toBe(true);
@@ -221,7 +221,7 @@ describe('열기', () => {
 });
 
 describe('쉬운 설명', () => {
-  const easy = () => q('.os-easy').textContent;
+  const easy = () => q('.os-easy-text').textContent;
   test.each([
     ['맨눈', NAKED_EYE, '맨눈으로 본 하늘이야.'],
     ['쌍안경', BINO, '7배로 보고 있어. 보이는 하늘의 폭은 달 13개쯤이야.'],
@@ -247,7 +247,7 @@ describe('쉬운 설명', () => {
     // 70AZ 10mm: 90배, 50/90 = 0.556° → 1.1 → 1
     build({ equipment: { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-10mm' } });
     screen.open();
-    expect(q('.os-easy').textContent).toBe('90배로 보고 있어. 보이는 하늘의 폭은 달 하나쯤이야.');
+    expect(q('.os-easy-text').textContent).toBe('90배로 보고 있어. 보이는 하늘의 폭은 달 하나쯤이야.');
   });
 });
 
@@ -326,7 +326,7 @@ describe('수치', () => {
     expect(r['실제 시야'].basis).toBe('가정'); // 동봉 접안렌즈의 겉보기 시야를 50°로 가정(R2)
     expect(r['구경']).toMatchObject({ value: '70mm', basis: '출처 있음' });
     expect(r['사출동공']).toMatchObject({ value: '1.6mm', basis: '계산' });
-    expect(r['집광력']).toMatchObject({ basis: '계산' });
+    expect(r['집광력']).toMatchObject({ basis: '근사' }); // 가정한 동공 7mm 로 나눈다
     expect(r['집광력'].value).toBe('눈의 100배');
     expect(r['분해능']).toMatchObject({ value: '1.97″', basis: '계산' });
     expect(r['가장 작은 세부']).toMatchObject({ basis: '근사' });
@@ -371,7 +371,11 @@ describe('수치', () => {
     buildWith(BINO);
     const r = rows();
     expect(r['실제 시야']).toMatchObject({ value: '6.60° (396′)', basis: '출처 있음' });
-    expect(r['사출동공'].value).toBe('7.1mm');
+    // 배율과 구경은 제조사 값, 집광력은 가정한 동공으로 나눈 근사(전체 검토 고침 4)
+    expect(r['배율']).toMatchObject({ value: '7배', basis: '출처 있음' });
+    expect(r['구경']).toMatchObject({ value: '50mm', basis: '출처 있음' });
+    expect(r['집광력']).toMatchObject({ value: '눈의 51배', basis: '근사' });
+    expect(r['사출동공']).toMatchObject({ value: '7.1mm', basis: '계산' });
     expect(r['사출동공'].el.textContent).toContain('눈동자보다 넓어서 일부는 눈에 들어오지 않아.');
     expect(r['상의 방향'].value).toBe('바로 선 상');
   });
@@ -383,6 +387,10 @@ describe('수치', () => {
     buildWith(NAKED_EYE);
     const r = rows();
     expect(r['구경']).toMatchObject({ value: '눈동자 7mm', basis: '가정' });
+    // 가정한 동공과 시력에서 나온 값도 가정(전체 검토 고침 4)
+    expect(r['사출동공']).toMatchObject({ value: '7.0mm', basis: '가정' });
+    expect(r['집광력']).toMatchObject({ value: '눈의 1배', basis: '가정' });
+    expect(r['가장 작은 세부']).toMatchObject({ value: '120″', basis: '가정' });
     expect(r['분해능']).toMatchObject({ basis: '가정' });
     expect(r['한계 등급']).toMatchObject({ value: '6.5등급', basis: '가정' });
     expect(r['실제 시야']).toMatchObject({ value: '60.00° (3600′)', basis: '가정' });
@@ -471,7 +479,8 @@ describe('상의 방향 안내', () => {
     if (want === null) expect(note.hidden).toBe(true);
     else {
       expect(note.hidden).toBe(false);
-      expect(note.textContent).toBe(want);
+      expect(q('.os-orient-text').textContent).toBe(want);
+      expect(note.querySelector('.os-row-basis')!.textContent).toBe('근사');
       expect(q('.os-scroll').contains(note)).toBe(true);
     }
   });
@@ -652,7 +661,7 @@ describe('그리는 함수', () => {
     store = createConditionStore({ place: SEOUL, instant: T0, targetId: 'saturn' });
     screen = createObserveScreen({ container, store, overlays, skyStars: STARS, onGoTo, onOpenMap, onOpenList, canvasSize: () => size, createContext: () => null, drawers: drawers() });
     expect(() => screen.open()).not.toThrow();
-    expect(q('.os-easy').textContent).toBe('맨눈으로 본 하늘이야.');
+    expect(q('.os-easy-text').textContent).toBe('맨눈으로 본 하늘이야.');
   });
 });
 
@@ -674,7 +683,7 @@ describe('조건을 따라간다', () => {
     store.setEquipment(SCOPE_70);
     runFrame();
     expect(q('.os-equip').textContent).toBe('70mm 굴절 망원경 · 20mm');
-    expect(q('.os-easy').textContent).toContain('45배로');
+    expect(q('.os-easy-text').textContent).toContain('45배로');
     expect(drawn.at(-1)!.frame.optics.magnification).toBe(45);
     store.setTarget('jupiter');
     runFrame();
@@ -1280,5 +1289,48 @@ describe('해 가까이: 진짜 하늘 (전체 검토 고침 2)', () => {
     runFrame();
     expect(drawn).toHaveLength(0);
     expect(q('.os-warn').hidden).toBe(false);
+  });
+});
+
+describe('쉬운 설명의 근거와 확대 (전체 검토 고침 3·4)', () => {
+  const chip = () => q('.os-easy').querySelector('.os-row-basis');
+  const zoomNote = () => q('.os-zoom-note');
+  const rebuild = (eq: Equipment) => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ equipment: eq });
+    screen.open();
+  };
+  test.each([
+    ['70AZ 20mm(동봉 접안렌즈, 겉보기 시야 가정)', SCOPE_70, '가정'],
+    ['70AZ X-Cel 9mm(시야 조리개 식)', { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'xcel-lx-9mm' } as Equipment, '근사'],
+    ['쌍안경(제조사 시야)', BINO, '근사'],
+  ])('"달 N개쯤"에는 근거가 붙는다: %s → %s', (_n, eq, want) => {
+    rebuild(eq);
+    expect(chip()!.textContent).toBe(want);
+    expect(q('.os-easy').textContent).toBe(`${q('.os-easy-text').textContent} ${want}`);
+  });
+  test('맨눈의 쉬운 설명에는 수가 없어 근거도 없다', () => {
+    rebuild(NAKED_EYE);
+    expect(chip()).toBeNull();
+  });
+  test('확대 1/4/16: 시야를 말하는 문장은 그대로(장비의 시야)이고, 확대하면 화면이 그 가운데를 몇 배 키운 것인지 한 문장을 덧붙인다', () => {
+    rebuild(SCOPE_70);
+    const base = '45배로 보고 있어. 보이는 하늘의 폭은 달 2개쯤이야.';
+    expect(q('.os-easy-text').textContent).toBe(base);
+    expect(zoomNote().hidden).toBe(true);
+    click(btn('가까이 보기'));
+    runFrame();
+    expect(q('.os-easy-text').textContent).toBe(base);
+    expect(zoomNote().hidden).toBe(false);
+    expect(zoomNote().textContent).toBe('지금 화면은 그 가운데를 4배 키운 거야.');
+    click(q('.os-zoom-btn'));
+    runFrame();
+    expect(zoomNote().textContent).toBe('지금 화면은 그 가운데를 16배 키운 거야.');
+    click(q('.os-zoom-btn'));
+    runFrame();
+    expect(zoomNote().hidden).toBe(true);
+    expect(q('.os-scroll').contains(zoomNote())).toBe(true);
+    // 쉬운 설명 바로 다음 줄
+    expect(q('.os-easy').nextElementSibling).toBe(zoomNote());
   });
 });

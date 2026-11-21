@@ -17,6 +17,33 @@ const RESOLUTION_CONST = 138;
 /** 장비의 종류. 안내 자료의 문장이 맨눈·쌍안경·망원경 중 무엇에 해당하는지 가를 때 쓴다(배율로 짐작하지 않는다). */
 export type EquipmentKind = 'eye' | 'binocular' | 'telescope';
 
+/**
+ * 수치 판의 값마다의 근거. 입력보다 강한 근거를 붙이지 않는다:
+ * 맨눈의 값은 동공 7mm 와 시력 120″(가정)에서 나와서 가정이다. 집광력은 가정한 동공(7mm)으로 나누므로 장비에서도 근사다.
+ * 쌍안경의 배율과 구경은 제조사 값(출처 있음), 망원경의 배율은 두 초점거리(출처 있음)로 계산한다.
+ */
+export interface OpticsBases {
+  magnification: Basis;
+  aperture: Basis;
+  exitPupil: Basis;
+  lightGrasp: Basis;
+  resolution: Basis;
+  smallestDetail: Basis;
+  limitingMag: Basis;
+  maxUsefulMagnification: Basis;
+  orientation: Basis;
+}
+
+const INSTRUMENT_BASES: OpticsBases = {
+  magnification: 'calculated', aperture: 'cited', exitPupil: 'calculated', lightGrasp: 'derived', resolution: 'calculated',
+  smallestDetail: 'derived', limitingMag: 'derived', maxUsefulMagnification: 'derived', orientation: 'derived',
+};
+const EYE_BASES: OpticsBases = {
+  magnification: 'calculated', aperture: 'assumed', exitPupil: 'assumed', lightGrasp: 'assumed', resolution: 'assumed',
+  smallestDetail: 'assumed', limitingMag: 'assumed', maxUsefulMagnification: 'derived', orientation: 'derived',
+};
+const BINOCULAR_BASES: OpticsBases = { ...INSTRUMENT_BASES, magnification: 'cited' };
+
 export interface OpticsResult {
   kind: EquipmentKind;
   magnification: number;
@@ -30,6 +57,8 @@ export interface OpticsResult {
   maxUsefulMagnification: number;
   overMagnified: boolean;
   orientation: ImageOrientation;
+  /** 위의 값마다의 근거(값은 바꾸지 않는다). 실제 시야의 근거는 trueFovBasis. */
+  bases: OpticsBases;
 }
 
 /** 구경 × 2를 넘는 배율인가. */
@@ -63,6 +92,7 @@ export function opticsOf(e: Equipment): OpticsResult {
       resolutionArcsec: EYE_ACUITY_ARCSEC,
       limitingMag: EYE_LIMIT_MAG, maxUsefulMagnification: 1, overMagnified: false,
       orientation: 'upright',
+      bases: EYE_BASES,
     };
   }
   if (e.kind === 'binocular') {
@@ -73,6 +103,7 @@ export function opticsOf(e: Equipment): OpticsResult {
       ...fromAperture(b.apertureMm, b.magnification),
       trueFovDeg: b.trueFovDeg, trueFovBasis: 'cited',
       orientation: 'upright',
+      bases: BINOCULAR_BASES,
     };
   }
   const s = scopeById(e.scopeId);
@@ -94,6 +125,7 @@ export function opticsOf(e: Equipment): OpticsResult {
     ...fromAperture(s.apertureMm, magnification),
     trueFovDeg, trueFovBasis,
     orientation: s.orientation,
+    bases: INSTRUMENT_BASES,
   };
 }
 

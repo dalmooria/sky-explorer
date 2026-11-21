@@ -874,10 +874,10 @@ describe('createApp: observe screen (task 10)', () => {
 
   test('changing the equipment from the bag while open changes the texts', () => {
     openFromSheet();
-    expect(q('.observe-screen .os-easy').textContent).toBe('맨눈으로 본 하늘이야.');
+    expect(q('.observe-screen .os-easy-text').textContent).toBe('맨눈으로 본 하늘이야.');
     app.store.setEquipment({ kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' });
     rafQueue.splice(0).forEach((cb) => cb(0));
-    expect(q('.observe-screen .os-easy').textContent).toBe('45배로 보고 있어. 보이는 하늘의 폭은 달 2개쯤이야.');
+    expect(q('.observe-screen .os-easy-text').textContent).toBe('45배로 보고 있어. 보이는 하늘의 폭은 달 2개쯤이야.');
     expect(q('.observe-screen .os-equip').textContent).toBe('70mm 굴절 망원경 · 20mm');
   });
 

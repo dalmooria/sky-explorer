@@ -160,3 +160,30 @@ describe('크기 식 (설계 7절)', () => {
     expect(sizeInField(1, 0.5)).toBe(2);
   });
 });
+
+describe('값마다의 근거 (전체 검토 고침 4): 가정한 입력에서 나온 값은 그보다 강한 근거를 갖지 않는다', () => {
+  test('맨눈: 동공 7mm(가정)에서 나온 구경·사출동공·집광력과 시력 120″(가정)에서 나온 분해능·가장 작은 세부·한계 등급은 가정', () => {
+    expect(o(NAKED_EYE).bases).toEqual({
+      magnification: 'calculated', aperture: 'assumed', exitPupil: 'assumed', lightGrasp: 'assumed', resolution: 'assumed',
+      smallestDetail: 'assumed', limitingMag: 'assumed', maxUsefulMagnification: 'derived', orientation: 'derived',
+    });
+  });
+  test('쌍안경: 배율과 구경은 제조사 값(출처 있음), 집광력은 가정한 동공으로 나눈 근사', () => {
+    expect(o(BINO).bases).toEqual({
+      magnification: 'cited', aperture: 'cited', exitPupil: 'calculated', lightGrasp: 'derived', resolution: 'calculated',
+      smallestDetail: 'derived', limitingMag: 'derived', maxUsefulMagnification: 'derived', orientation: 'derived',
+    });
+  });
+  test('망원경: 배율은 두 초점거리의 계산, 구경은 출처 있음, 집광력은 근사', () => {
+    for (const e of allEquipment().filter((x) => x.kind === 'scope')) {
+      expect(o(e).bases, JSON.stringify(e)).toEqual({
+        magnification: 'calculated', aperture: 'cited', exitPupil: 'calculated', lightGrasp: 'derived', resolution: 'calculated',
+        smallestDetail: 'derived', limitingMag: 'derived', maxUsefulMagnification: 'derived', orientation: 'derived',
+      });
+    }
+  });
+  test('값은 그대로다(근거만 붙었다)', () => {
+    expect(o(NAKED_EYE)).toMatchObject({ exitPupilMm: 7, lightGrasp: 1, resolutionArcsec: 120, limitingMag: 6.5 });
+    expect(o(BINO).lightGrasp).toBeCloseTo(51.02, 2);
+  });
+});
