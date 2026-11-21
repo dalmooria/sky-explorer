@@ -46,11 +46,19 @@ const CONSTS: Constellation[] = CODES.map((iau, i) => ({ iau, nameKo: iau === 'O
 
 function memoryStorage(opts: { failWrites?: boolean } = {}) {
   const data = new Map<string, string>();
+  const used = () => [...data.entries()].reduce((n, [k, v]) => n + k.length + v.length, 0);
   const s = {
     getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => { if (opts.failWrites) throw new Error('quota'); data.set(k, v); },
+    setItem: (k: string, v: string) => {
+      if (opts.failWrites) throw new Error('quota');
+      // cap 이 있으면 모든 값의 길이 합이 넘을 때 브라우저처럼 QuotaExceededError 를 던진다
+      if (s.cap !== null && used() - (data.has(k) ? k.length + data.get(k)!.length : 0) + k.length + v.length > s.cap) throw new DOMException('full', 'QuotaExceededError');
+      data.set(k, v);
+    },
     removeItem: (k: string) => void data.delete(k),
     data,
+    cap: null as number | null,
+    used,
   };
   return s;
 }
@@ -417,6 +425,64 @@ describe('storage notice', () => {
     build();
     screen.open();
     expect(toast.show).not.toHaveBeenCalled();
+  });
+});
+
+describe('a full storage', () => {
+  const FULL = '저장 공간이 가득 찼어. 기록을 지우거나 내보낸 뒤 지워 줘.';
+  test('after an add fails for space, 지우기 and 가져오기 stay enabled, the notice says so, and deleting frees room for the next record', () => {
+    build({ records: [obs('saturn'), obs('saturn')] });
+    storage.cap = storage.used();
+    expect(journal.add(obs('saturn'))).toEqual({ ok: false, reason: 'storage' });
+    screen.open();
+    expect(root().querySelector('.js-notice')!.textContent).toBe(FULL);
+    expect(btn('가져오기')!.disabled).toBe(false);
+    click(cell('토성'));
+    expect(rows()).toHaveLength(2);
+    const del = btn('지우기', rows()[0])!;
+    expect(del.disabled).toBe(false);
+    click(del);
+    click(btn('지우기', rows()[0]));
+    expect(rows()).toHaveLength(1);
+    expect(toast.show).not.toHaveBeenCalledWith('지우지 못했어.');
+    expect(root().querySelector('.js-notice')!.textContent).toBe('이 기록은 이 기기의 브라우저에만 저장돼. 브라우저 데이터를 지우면 사라질 수 있어.');
+    expect(journal.add(obs('saturn'))).toEqual({ ok: true });
+  });
+});
+
+describe('import into a full storage', () => {
+  test('the toast says the storage is full when the store could still delete', async () => {
+    build({ records: [obs('saturn')] });
+    storage.cap = storage.used();
+    screen.open();
+    readFile.mockResolvedValue(JSON.stringify({ app: 'sky-explorer', kind: 'journal', v: 1, exportedAt: NOW.toISOString(), records: [obs('moon')] }));
+    const input = root().querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'journal.json', { type: 'application/json' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toast.show.mock.calls.at(-1)?.[0]).toBe('저장 공간이 가득 찼어. 기록을 지우거나 내보낸 뒤 지워 줘.');
+    expect(btn('가져오기')!.disabled).toBe(false);
+  });
+});
+
+describe('records the screen cannot show', () => {
+  const LINE = (n: number) => `읽을 수 없는 기록 ${n}개가 저장돼 있어. 내보내기 파일에는 들어 있지 않아.`;
+  test('one line tells how many stored items cannot be read; none when there are none', () => {
+    const o = obs('saturn');
+    build({ storageInit: { [JOURNAL_KEY]: JSON.stringify({ v: 1, records: [o, { kind: 'telescope3', id: 'z' }, 5, { ...o, savedAt: '2026-11-30T00:00:00.000Z' }] }) } });
+    expect(journal.status().unreadable).toBe(3);
+    screen.open();
+    expect(root().querySelector('.js-unreadable')!.textContent).toBe(LINE(3));
+    // 내보내기 파일에는 정말 들어 있지 않다
+    click(btn('내보내기'));
+    expect(JSON.parse(download.mock.calls[0][1]).records).toHaveLength(1);
+    screen.destroy();
+    overlays.destroy();
+    document.body.replaceChildren();
+    document.body.append(trigger);
+    build({ records: [obs('saturn')] });
+    screen.open();
+    expect(root().querySelector('.js-unreadable')).toBeNull();
   });
 });
 

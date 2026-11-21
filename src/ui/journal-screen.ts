@@ -39,6 +39,10 @@ export interface JournalScreenDeps {
 
 export const KEPT_NOTICE = '이 기록은 이 기기의 브라우저에만 저장돼. 브라우저 데이터를 지우면 사라질 수 있어.';
 export const NOT_WRITABLE_NOTICE = '지금은 저장할 수 없어. 기록이 남지 않아.';
+/** 늘리는 쓰기만 실패했다(가득 참): 지우기는 된다. 새 문구, 사용자 확인 필요. */
+export const FULL_NOTICE = '저장 공간이 가득 찼어. 기록을 지우거나 내보낸 뒤 지워 줘.';
+/** 저장소에 보관만 하는 항목(status().unreadable). 내보내기는 all() 만 담는다. 새 문구, 사용자 확인 필요. */
+export const unreadableNotice = (n: number): string => `읽을 수 없는 기록 ${n}개가 저장돼 있어. 내보내기 파일에는 들어 있지 않아.`;
 export const BROKEN_NOTICE = '저장된 도감을 읽지 못했어. 새로 시작할게.';
 export const MY_LOCATION_NOTICE = '내 위치로 남긴 기록에는 대략의 위치와 시간대가 들어 있어.';
 const PAGE = 50;
@@ -204,7 +208,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
   };
 
   function rowEl(r: JournalRecord, olderOf: ObservationRecord | null, isUnknown: boolean): HTMLElement {
-    const writable = journal.status().writable;
+    const deletable = journal.status().deletable; // 가득 차서 기록은 못 해도 지우기는 된다
     const li = document.createElement('li');
     li.className = 'js-row';
     li.dataset.id = r.id;
@@ -229,7 +233,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     if (confirming === r.id) {
       actions.append(text('span', 'js-confirm', '정말 지울까?'));
       const yes = fk(button('ctl-btn js-danger', '지우기'), `del:${r.id}`);
-      yes.disabled = !writable;
+      yes.disabled = !deletable;
       yes.addEventListener('click', () => removeRecord(r.id));
       const no = fk(button('ctl-btn', '취소'), `cancel:${r.id}`);
       no.addEventListener('click', () => {
@@ -240,7 +244,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       actions.append(yes, no);
     } else {
       const del = fk(button('ctl-btn', '지우기'), `del:${r.id}`);
-      del.disabled = !writable;
+      del.disabled = !deletable;
       del.addEventListener('click', () => {
         confirming = r.id;
         pendingFocus = [`del:${r.id}`];
@@ -400,7 +404,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     exportBtn.disabled = records.length === 0;
     exportBtn.addEventListener('click', onExport);
     const importBtn = fk(button('ctl-btn', '가져오기'), 'import');
-    importBtn.disabled = !journal.status().writable;
+    importBtn.disabled = !journal.status().deletable; // 아무것도 쓸 수 없을 때만 막는다
     if (importing) importBtn.setAttribute('aria-disabled', 'true');
     importBtn.addEventListener('click', () => {
       if (importing) return;
@@ -409,6 +413,8 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     row.append(exportBtn, importBtn);
     wrap.append(row);
     if (exportWarn) wrap.append(text('p', 'js-warn', MY_LOCATION_NOTICE));
+    const unreadable = journal.status().unreadable;
+    if (unreadable > 0) wrap.append(text('p', 'js-warn js-unreadable', unreadableNotice(unreadable)));
     return wrap;
   }
 
@@ -427,7 +433,8 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       tabBtns[i].setAttribute('aria-selected', String(on));
       tabBtns[i].tabIndex = on ? 0 : -1;
     });
-    const noticeText = journal.status().writable ? KEPT_NOTICE : NOT_WRITABLE_NOTICE;
+    const st = journal.status();
+    const noticeText = !st.deletable ? NOT_WRITABLE_NOTICE : st.writable ? KEPT_NOTICE : FULL_NOTICE;
     notice.textContent = noticeText;
     inlineNotice.textContent = noticeText;
     panelLabel();
@@ -537,7 +544,8 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     if (outcome.records.length > 0) {
       const res = journal.addMany(outcome.records);
       if (!res.result.ok && res.result.reason !== 'full') {
-        toast.show(NOT_WRITABLE_NOTICE);
+        const st = journal.status();
+        toast.show(st.deletable && !st.writable ? FULL_NOTICE : NOT_WRITABLE_NOTICE);
         render();
         return;
       }
