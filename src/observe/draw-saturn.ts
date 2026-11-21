@@ -45,7 +45,7 @@ export type SaturnViewInput = Pick<SaturnView, 'diskArcsec' | 'ringMajorArcsec' 
 export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFrame, v: SaturnViewInput): DrawResult {
   // 다른 행성과 같다: 보이지 않으면 아무것도 그리지 않고 그 까닭만 말한다.
   const hiddenNotes = planetHiddenNotes(v.magnitude, frame);
-  if (hiddenNotes) return { notes: hiddenNotes };
+  if (hiddenNotes) return { notes: hiddenNotes, drew: false };
   const detail = saturnDetail({ ringMajorArcsec: v.ringMajorArcsec, ringTiltDeg: v.ringTiltDeg }, frame.optics);
   const notes: Note[] = detail.steps.map((s) => ({ text: s.textKo, basis: s.basis }));
   const addNote = (n: Note) => {
@@ -60,11 +60,11 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
   if (v.ringMajorArcsec === null || !RING) {
     addNote({ text: RING_NOT_DRAWN_NOTE, basis: 'assumed' });
     fillDot(ctx, cx, cy, Math.max(diskR, dotR), SATURN_COLOR);
-    return { notes };
+    return { notes, drew: true };
   }
   if (detail.ring === 'none') {
     fillDot(ctx, cx, cy, Math.max(diskR, dotR), SATURN_COLOR);
-    return { notes };
+    return { notes, drew: true };
   }
 
   // 고리의 긴 축: 북극의 방향각 + 90°. canvas 의 ellipse 회전(지역 x 축)으로 옮긴다.
@@ -94,7 +94,7 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
       ctx.stroke();
       ctx.restore();
     }
-    return { notes };
+    return { notes, drew: true };
   }
 
   if (detail.ring === 'ears' || gapPx < MIN_GAP_PX) {
@@ -110,7 +110,7 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
     ctx.beginPath();
     ctx.ellipse(cx, cy, a, b, rot, 0, Math.PI * 2);
     ctx.fill();
-    return { notes };
+    return { notes, drew: true };
   }
 
   // 고리가 따로 보인다: 띠의 경계(km). 카시니 간극은 'cassini' 단계에서만 비운다.
@@ -145,12 +145,12 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
   half(false);
   fillDot(ctx, cx, cy, diskR, SATURN_COLOR);
   half(true);
-  return { notes };
+  return { notes, drew: true };
 }
 
 /** 행성 그리기(draw-planet.ts 의 drawPlanet)의 토성 갈래: 그 순간의 토성. 토성이 아닌 대상은 그리지 않고 "준비 중". */
 export function drawSaturn(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
-  if (input.target.body !== 'saturn') return { notes: [{ text: PLANET_PENDING_NOTE }] };
+  if (input.target.body !== 'saturn') return { notes: [{ text: PLANET_PENDING_NOTE }], drew: false };
   const v = saturnView(input.place, input.when);
   return drawSaturnView(ctx, frame, { ...v, magnitude: bodyState('saturn', input.place, input.when).magnitude });
 }

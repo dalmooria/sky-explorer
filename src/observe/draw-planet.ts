@@ -99,7 +99,7 @@ export function planetShape(
 export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFrame, v: PlanetViewInput): DrawResult {
   const isEye = frame.optics.kind === 'eye';
   const hiddenNotes = planetHiddenNotes(v.magnitude, frame);
-  if (hiddenNotes) return { notes: hiddenNotes };
+  if (hiddenNotes) return { notes: hiddenNotes, drew: false };
 
   const detail = planetDetail({ ...v, limitingMag: frame.limitingMag }, frame.optics);
   // 위성의 수는 그린 점에서 센다(아래 drawMoons). 따로 알아볼 수 있는 위성이 있으면 단계의 수 문장은 화면에 쓰지 않는다.
@@ -138,7 +138,7 @@ export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFram
   }
 
   if (v.body === 'jupiter' && v.moons && !isEye) drawMoons(ctx, frame, v.moons, detail, drawnR, addNote);
-  return { notes };
+  return { notes, drew: true };
 }
 
 /** 밝은 부분: 해 쪽 반원(가장자리) + 명암 경계의 반타원. 화면의 해 쪽 축에 대칭이라 상의 방향(뒤집기)에 상관없다. */
@@ -221,5 +221,5 @@ export function drawPlanet(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   const body = input.target.body;
   if (body === 'saturn') return drawSaturn(ctx, frame, input);
   if (body && OTHER.has(body)) return drawPlanetView(ctx, frame, planetView(body as OtherPlanet, input.place, input.when));
-  return { notes: [{ text: PLANET_PENDING_NOTE }] };
+  return { notes: [{ text: PLANET_PENDING_NOTE }], drew: false };
 }

@@ -8,7 +8,7 @@ import { fillDot, starColor, starRadiusPx } from './star-dot';
 export function drawCluster(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
   const t = input.target;
   const centre = t.position;
-  if (!centre) return { notes: [] };
+  if (!centre) return { notes: [], drew: false };
   const stars = fieldStarsAtEpoch(input);
   const detail = clusterDetail(t, stars, frame.limitingMag, frame.shownFieldDeg, frame.optics.trueFovBasis, {
     trueFovDeg: frame.optics.trueFovDeg,
@@ -22,5 +22,5 @@ export function drawCluster(ctx: CanvasRenderingContext2D, frame: ObserveFrame, 
   // R16: 자료가 담은 등급보다 깊이 보이면 그렇다고 한다(마지막 줄)
   const notice = catalogueNotice(t, frame);
   if (notice) notes.push(notice);
-  return { notes };
+  return { notes, drew: shown.length > 0 };
 }

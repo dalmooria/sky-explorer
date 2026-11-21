@@ -254,7 +254,7 @@ export function drawMoonView(ctx: CanvasRenderingContext2D, frame: ObserveFrame,
   if (k < NEAR_NEW_FRACTION) notes.push({ text: MOON_NEAR_NEW_NOTE, basis: 'assumed' });
 
   const R = frame.px(v.angularDiameterDeg / 2);
-  if (!(R > 0) || !Number.isFinite(R)) return { notes };
+  if (!(R > 0) || !Number.isFinite(R)) return { notes, drew: false };
   const radiusArcsec = (v.angularDiameterDeg * 3600) / 2;
   const blurDeg = Math.round(((detail.featureArcsec / 2 / radiusArcsec) / DEG) * 100) / 100;
   const grid = hasMap && map ? blurredMap(map, blurDeg) : null;
@@ -263,13 +263,13 @@ export function drawMoonView(ctx: CanvasRenderingContext2D, frame: ObserveFrame,
 
   if (R < DOT_BELOW_RADIUS_PX) {
     // 위상도 무늬도 담을 수 없는 크기: 점 하나. 밝기는 조명 비율에 따라(가정), 거의 안 보이는 때는 그리지 않는다.
-    if (k < NEAR_NEW_FRACTION) return { notes };
+    if (k < NEAR_NEW_FRACTION) return { notes, drew: false };
     const full = usedMap && grid ? sample(usedMap, grid, lib.lon, lib.lat) : NO_MAP_GREY;
     const bg = skyRgb(frame.skyBrightness);
     const f = Math.pow(k, TINY_PHASE_EXPONENT);
     const c = bg.map((b) => Math.min(255, Math.max(0, Math.round(b + (full - b) * f))));
     fillDot(ctx, frame.cx, frame.cy, Math.max(R, (0.8 * frame.radiusPx) / 100), `rgb(${c[0]}, ${c[1]}, ${c[2]})`);
-    return { notes };
+    return { notes, drew: true };
   }
 
   const s = deviceScale(ctx);
@@ -290,10 +290,10 @@ export function drawMoonView(ctx: CanvasRenderingContext2D, frame: ObserveFrame,
 
   if (opts.createLayer) {
     drawViaLayer(ctx, frame, opts.createLayer, lit, albedo, { R, rc, s, east, north, mapCols: usedMap?.cols ?? 180 }, `${libQ.lon}|${libQ.lat}|${blurDeg}|${usedMap ? 'map' : 'none'}`, `${kq}|${limbQ}`);
-    return { notes };
+    return { notes, drew: true };
   }
   drawDirect(ctx, frame, makeShader(lit, albedo), { R, rc, step: 1 / s, east, north });
-  return { notes };
+  return { notes, drew: true };
 }
 
 interface Geometry {

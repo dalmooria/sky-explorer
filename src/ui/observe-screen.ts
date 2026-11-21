@@ -612,9 +612,10 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
         drawEmptyCircle(context, frame);
       }
     }
-    // 이중성의 잰 해(R14): 그리기가 실제로 그렸을 때만 화면이 한 문장을 덧붙인다(다섯 줄 안에서).
+    // 이중성의 잰 해(R14): 그리기가 짝을 실제로 그렸을 때만(drew) 화면이 한 문장을 덧붙인다(다섯 줄 안에서).
+    // 하늘이나 장비 때문에 아무것도 그리지 못했으면 보이지 않는 까닭 한 문장뿐이다.
     let notes = failed ? [] : result.notes;
-    const yearNote = drawer && context && !failed ? measurementYearNote(t, place, instant) : null;
+    const yearNote = drawer && context && !failed && result.drew === true ? measurementYearNote(t, place, instant) : null;
     if (yearNote) notes = withScreenNote(notes, yearNote, catalogueNotice(t, frame)?.text ?? null);
     // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글만 보여 준다.
     showNotes(t.id, notes, (canDraw && !drawer) || failed);

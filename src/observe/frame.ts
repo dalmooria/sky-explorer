@@ -108,6 +108,11 @@ export interface Note {
 }
 export interface DrawResult {
   notes: Note[];
+  /**
+   * 대상 자체(별, 원판, 얼룩)를 하나라도 그렸는가. 하늘이나 장비 때문에 아무것도 그리지 못했으면 false 이고, 그때의 안내는
+   * 보이지 않는 까닭 한 문장이다. 화면은 이 값을 보고 그린 것에 대한 문장(이중성의 잰 해)을 덧붙일지 정한다.
+   */
+  drew?: boolean;
 }
 export type DrawTarget = (ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput) => DrawResult;
 

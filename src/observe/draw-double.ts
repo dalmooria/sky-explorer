@@ -68,7 +68,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   const addNote = (n: Note) => {
     if (!extra.some((m) => m.text === n.text)) extra.push(n);
   };
-  if (!t.star || !t.double) return { notes: extra };
+  if (!t.star || !t.double) return { notes: extra, drew: false };
   const detail = doubleDetail(t, frame.optics, frame.shownFieldDeg);
   /** 갈라 그릴 수 없어 한 점으로 합친 짝별: 그 짝의 "갈라져 보여." 단계 문장은 보이지 않는다(안내 하나만). */
   const mergedLabels = new Set<string>();
@@ -221,7 +221,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     // 하나도 그리지 못했다: 가장 밝은 묶음도 장비의 한계보다 어두우면 장비 탓, 아니면 하늘 탓. 그 한 문장만.
     const brightest = Math.min(...[...placed.values()].filter((g) => g.inField).map((g) => g.mag));
     const instrument = brightest > frame.optics.limitingMag;
-    return { notes: [{ text: instrument ? (isEye ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE) : SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }] };
+    return { notes: [{ text: instrument ? (isEye ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE) : SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }], drew: false };
   }
   // 단계 문장(합친 짝은 뺀다), 그다음 이 그림이 덧붙인 안내
   // 시야 밖의 짝별도 뺀다: 그 짝별에 대해서는 "시야 밖에 있어." 한 문장만 말한다.
@@ -262,5 +262,5 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     }
     notes.push(notice);
   }
-  return { notes: notes.map(({ text, basis }) => (basis === undefined ? { text } : { text, basis })) };
+  return { notes: notes.map(({ text, basis }) => (basis === undefined ? { text } : { text, basis })), drew: true };
 }

@@ -143,6 +143,7 @@ function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?
 }
 /** 진짜 그리기를 감싸 프레임과 그리기가 돌려준 안내를 적는다. */
 let realNotes: Note[] = [];
+let realDrew: boolean | undefined;
 const recordingRealDrawers = (): typeof DRAWERS =>
   Object.fromEntries(
     ALL_KINDS.map((k) => [
@@ -151,6 +152,7 @@ const recordingRealDrawers = (): typeof DRAWERS =>
         drawn.push({ frame, input, clip: fake.log.clipActive() });
         const r = DRAWERS[k]!(ctx, frame, input);
         realNotes = r.notes;
+        realDrew = r.drew;
         return r;
       },
     ]),
@@ -1379,7 +1381,7 @@ describe('이중성: 잰 해 (R14, 전체 검토 고침 5)', () => {
     ['2005-07-01T12:00:00Z', false],
     ['2004-07-01T12:00:00Z', true],
   ])('고른 날짜(%s)가 잰 해(2025)와 20년보다 멀면 안내에 한 문장(출처 있음) → %s', (iso, want) => {
-    openAt('albireo', iso, NAKED_EYE, false, { notes: [{ text: 'B: 두 별로 갈라져 보여.', basis: 'derived' }] });
+    openAt('albireo', iso, NAKED_EYE, false, { notes: [{ text: 'B: 두 별로 갈라져 보여.', basis: 'derived' }], drew: true });
     const n = noteItems();
     if (want) expect(n.at(-1)).toEqual({ text: yearNote(2025), basis: '출처 있음' });
     else expect(n.map((x) => x.text)).not.toContain(yearNote(2025));
@@ -1387,9 +1389,9 @@ describe('이중성: 잰 해 (R14, 전체 검토 고침 5)', () => {
   });
 
   test('짝마다 잰 해가 다르면 고른 날짜에서 가장 먼 해를 말한다(거문고자리 엡실론 2011·2025)', () => {
-    openAt('epsilon-lyrae', '2040-01-01T12:00:00Z');
+    openAt('epsilon-lyrae', '2040-01-01T12:00:00Z', NAKED_EYE, false, { notes: [], drew: true });
     expect(noteItems().map((x) => x.text)).toContain(yearNote(2011));
-    openAt('epsilon-lyrae', '1990-01-01T12:00:00Z');
+    openAt('epsilon-lyrae', '1990-01-01T12:00:00Z', NAKED_EYE, false, { notes: [], drew: true });
     expect(noteItems().map((x) => x.text)).toContain(yearNote(2025));
   });
 
@@ -1408,10 +1410,20 @@ describe('이중성: 잰 해 (R14, 전체 검토 고침 5)', () => {
     expect(q('.os-notes').textContent).not.toContain('잰 값이야');
   });
 
-  test('진짜 그리기 전부(이중성 5 × 장비 12 × 확대 3 × 하늘 2, 1990년): 안내는 다섯 줄 이하, 잰 해의 문장이 있고, 8등급 안내와 "하늘이 밝아서" 문장은 빠지지 않는다', () => {
+  test('낮의 알비레오(서울 1990-06-15 12:00): 그린 별이 없으면 보이지 않는 까닭 한 문장뿐, 잰 해의 문장은 없다 (재검토 N1)', () => {
+    openAt('albireo', '1990-06-15T03:00:00Z', NAKED_EYE, true);
+    mocks.obs = () => info('tooBright', { sunAltDeg: 60, sunSeparationDeg: 90 });
+    store.setInstant(new Date('1990-06-15T03:01:00Z'));
+    runFrame();
+    expect(realDrew).toBe(false);
+    expect(noteItems()).toEqual([{ text: '하늘이 밝아서 안 보여.', basis: '가정' }]);
+  });
+
+  test('진짜 그리기 전부(이중성 5 × 장비 12 × 확대 3 × 하늘 2, 1990년): 안내는 다섯 줄 이하, 잰 해의 문장은 짝을 그렸을 때만 있고, 8등급 안내와 "하늘이 밝아서" 문장은 빠지지 않는다', () => {
     const doubles = TARGETS.filter((t) => t.double);
     expect(doubles).toHaveLength(5);
     let six = 0;
+    let undrawn = 0;
     for (const t of doubles) {
       for (const eq of allEquipment()) {
         for (const sunAltDeg of [-40, -3]) {
@@ -1427,9 +1439,12 @@ describe('이중성: 잰 해 (R14, 전체 검토 고침 5)', () => {
             const label = `${t.id} ${JSON.stringify(eq)} z${z} sun${sunAltDeg}`;
             expect(shownNotes.length, label).toBeLessThanOrEqual(5);
             if (raw.length === 5) six++;
+            if (realDrew === false) undrawn++;
             const far = Math.max(...t.double!.components.map((c) => Math.abs(1990 - c.epochYear)));
             expect(far).toBeGreaterThan(20);
-            expect(shownNotes.some((x) => x.endsWith('잰 값이야. 이 날짜에는 조금 달랐을 수 있어.')), label).toBe(true);
+            expect(realDrew, label).toBeTypeOf('boolean');
+            expect(shownNotes.some((x) => x.endsWith('잰 값이야. 이 날짜에는 조금 달랐을 수 있어.')), label).toBe(realDrew === true);
+            if (!realDrew) expect(shownNotes, label).toEqual(raw.map((n) => n.text));
             for (const keep of raw.filter((n) => n.text.startsWith('이 화면의 별은') || n.text.startsWith('하늘이 밝아서') || n.text.startsWith('이 장비로는') || n.text.startsWith('맨눈으로는'))) {
               expect(shownNotes, label).toContain(keep.text);
             }
@@ -1438,6 +1453,7 @@ describe('이중성: 잰 해 (R14, 전체 검토 고침 5)', () => {
       }
     }
     expect(six).toBeGreaterThan(0); // 다섯 줄이 꽉 찬 경우를 실제로 지났다
+    expect(undrawn).toBeGreaterThan(0); // 아무것도 그리지 않은 경우(맨눈, 해 −3°)도 지났다
   });
 });
 

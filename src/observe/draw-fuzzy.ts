@@ -72,7 +72,7 @@ export function layerAlphas(profile: LayerProfile, opacity: number): number[] {
 export function drawFuzzy(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
   const t = input.target;
   const centre = t.position;
-  if (!centre) return { notes: [] };
+  if (!centre) return { notes: [], drew: false };
   const detail = fuzzyDetail(t, frame.optics, { limitingMag: frame.limitingMag, skyBrightness: frame.skyBrightness }, frame.shownFieldDeg);
   const size = t.sizeArcmin;
   const majorPx = size ? frame.px(size.major / 60) : 0;
@@ -140,5 +140,5 @@ export function drawFuzzy(ctx: CanvasRenderingContext2D, frame: ObserveFrame, in
   // R16: 자료가 담은 등급보다 깊이 보이면 그렇다고 한다(마지막 줄)
   const notice = catalogueNotice(t, frame);
   if (notice) notes.push(notice);
-  return { notes };
+  return { notes, drew: shown };
 }
