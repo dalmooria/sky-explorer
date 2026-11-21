@@ -9,6 +9,9 @@ import './ui/target-sheet.css';
 import './ui/target-list.css';
 import './ui/equipment-bag.css';
 import './ui/observe-screen.css';
+import './ui/menu-sheet.css';
+import './ui/activity-bar.css';
+import './ui/toast.css';
 import { createDebugOverlay, installDebugHook, type DebugHooks } from './ui/debug-overlay';
 import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 
@@ -40,7 +43,7 @@ async function start(): Promise<void> {
   const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars });
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
-  installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer });
+  installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast });
 }
 
 void runStartup(document.body, start);

@@ -13,11 +13,13 @@ import type { SkyScene, View } from './sky/sky-scene';
 import { createConditionStore, initialConditions, type ConditionStore } from './state/conditions';
 import { loadEquipment, saveEquipment } from './state/equipment-store';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
-import { loadSettings, saveSettings } from './state/settings';
+import { loadSettings, saveSettings, type Settings } from './state/settings';
 import { TARGETS } from './targets/targets';
+import { createActivityBar, type ActivityBar } from './ui/activity-bar';
 import { createControls, type Controls } from './ui/controls';
 import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
 import { createExploreHud } from './ui/explore-hud';
+import { createMenuSheet, type MenuSheet } from './ui/menu-sheet';
 import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
@@ -27,6 +29,7 @@ import { createOverlays, type Overlays } from './ui/overlays';
 import { createTargetList } from './ui/target-list';
 import { createTargetSheet } from './ui/target-sheet';
 import { createTelescopePrompt } from './ui/telescope-prompt';
+import { createToast, type Toast } from './ui/toast';
 import { watchPanelRects } from './ui/panel-rects';
 import { travelTo } from './ui/travel';
 
@@ -79,8 +82,17 @@ export interface App {
   /** 화면 조율자. 뒤에 오는 화면(목록, 접안경, 장비 가방, 대상 시트)이 여기에 등록한다. */
   overlays: Overlays;
   observeScreen: ObserveScreen;
+  /** 메뉴 시트. 위 오른쪽 판의 "메뉴" 단추가 연다. */
+  menu: MenuSheet;
+  /** 받침 위의 활동 막대: 비교, 미션, 첫 안내가 차례로 자기 자리를 채운다. */
+  activityBar: ActivityBar;
+  /** 짧은 알림. */
+  toast: Toast;
   destroy(): void;
 }
+
+/** 아직 만들지 않은 메뉴 항목이 보이는 알림. */
+export const NOT_READY_TEXT = '아직 준비 중이야.';
 
 /** 장소가 바뀌었는지는 id·좌표·시간대로 본다: 내 위치는 id 와 좌표가 같아도 시간대가 다를 수 있고, 저장되는 값에 시간대가 든다. */
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -181,7 +193,7 @@ export function createApp(deps: AppDeps): App {
   });
 
   // 걷기와 시점: 키보드·스틱은 이동, 끌기는 둘러보기. 시선과 카메라는 explorer 가 정한다.
-  const settings = loadSettings(deps.storage);
+  let settings: Settings = loadSettings(deps.storage);
   const keyboard = createKeyboardInput(win, win.document);
   const zones = createPointerZones({
     canvas,
@@ -208,12 +220,32 @@ export function createApp(deps: AppDeps): App {
     container,
     explorer: exp,
     zones,
-    settings,
-    onSettings: (s) => saveSettings(s, deps.storage),
     touch: touchQuery?.matches ?? false,
     inputEnabled: () => !(overlays?.inputPaused() ?? false),
+    onMenu: () => toggleMenu(),
   });
   disposers.push(() => hud.destroy());
+  // 메뉴 항목 "올려다보면 하늘 보기": 저장된 설정과 시점 전환의 한 자리.
+  const autoSkyView = {
+    get: () => settings.autoSkyView,
+    set: (on: boolean) => {
+      settings = { autoSkyView: on };
+      exp.setAutoSkyView(on);
+      saveSettings(settings, deps.storage);
+    },
+  };
+  let menu: MenuSheet | null = null;
+  let sheet: ReturnType<typeof createTargetSheet> | null = null;
+  /** 메뉴와 대상 시트는 한 번에 하나만: 조율자는 sheet 끼리 서로 닫지 않으므로 여기서 맞춘다. */
+  const toggleMenu = () => {
+    if (!menu) return;
+    if (menu.isOpen()) {
+      menu.close();
+      return;
+    }
+    sheet?.hide();
+    menu.open();
+  };
 
   // 화면 조율자: 어느 화면이 열려 있는지, 3D 그리기와 걷기·시점 입력을 멈추는 때, inert, Escape 를 한 곳에서 맡는다.
   const ov = createOverlays({
@@ -234,6 +266,7 @@ export function createApp(deps: AppDeps): App {
       controls.setCompact(ov.needsCompactBottom());
       controls.syncMap();
       promptSync();
+      hud.setMenuOpen(menu?.isOpen() ?? false);
     }),
   );
 
@@ -270,7 +303,7 @@ export function createApp(deps: AppDeps): App {
   // 마지막 장소가 내 위치였으면 위치를 다시 묻지 않고 저장된 반올림 좌표로 시작한다(P9).
   if (store.get().place.id === MY_LOCATION_ID) map.setMyPlace(store.get().place);
   // 대상 시트(작업 7): 하늘에서 누른 것이 무엇인지 알려 준다.
-  const sheet = createTargetSheet({
+  const targetSheet = createTargetSheet({
     container,
     store,
     overlays: ov,
@@ -279,7 +312,8 @@ export function createApp(deps: AppDeps): App {
     onOpenMap: () => map.open(),
     returnFocus: () => canvas, // 닫으면 초점이 <body> 로 떨어지지 않게 캔버스로
   });
-  disposers.push(() => sheet.destroy());
+  sheet = targetSheet;
+  disposers.push(() => targetSheet.destroy());
   // 대상 목록(작업 9): 망원경 앞에서 모든 대상을 지금 보기 좋은 순서로 보여 준다.
   // 사용자가 닫으면(닫기, Escape) 연 곳으로 돌아간다: "망원경 보기" 단추면 그 단추로 초점, 관측 화면의 "다른 대상"이면
   // 아직 고른 대상의 관측 화면을 다시 연다(초점은 그 이름). 그 밖에는 하늘 캔버스로(숨은 요소에 초점이 남지 않게).
@@ -351,6 +385,26 @@ export function createApp(deps: AppDeps): App {
   const equipmentBag = createEquipmentBag({ container, store, overlays: ov, anchor: () => container.querySelector<HTMLElement>('.ctl-equipment') });
   bag = equipmentBag;
   disposers.push(() => equipmentBag.destroy());
+  // 알림, 활동 막대, 메뉴(작업 11). 메뉴의 세 항목은 뒤 작업이 채울 때까지 알림만 띄운다: 바꿀 곳은 아래 세 함수.
+  const toast = createToast({ container });
+  disposers.push(() => toast.destroy());
+  const activityBar = createActivityBar({ host: controls.dockUpper, overlays: ov });
+  disposers.push(() => activityBar.destroy());
+  const openJournal = () => toast.show(NOT_READY_TEXT);
+  const openSkyCompare = () => toast.show(NOT_READY_TEXT);
+  const openMission = () => toast.show(NOT_READY_TEXT);
+  const menuSheet = createMenuSheet({
+    container,
+    overlays: ov,
+    controls,
+    autoSkyView,
+    onJournal: () => openJournal(),
+    onSkyCompare: () => openSkyCompare(),
+    onMission: () => openMission(),
+    returnFocus: () => hud.menuButton.focus(),
+  });
+  menu = menuSheet;
+  disposers.push(() => menuSheet.destroy());
   /** 하늘을 눌렀다: 누른 자리 가까이의 대상(없으면 시트를 닫는다). 지평선 위의 모든 대상과 해가 누를 수 있는 점이다. */
   onSkyTap = (xPx, yPx) => {
     if (ov.anyScreenOpen() || ov.anyModalOpen()) return;
@@ -364,8 +418,10 @@ export function createApp(deps: AppDeps): App {
     for (const t of TARGETS) add(t.id, targetHorizontal(t, place, instant));
     add('sun', bodyState('sun', place, instant).horizontal);
     const ids = pickTargets(points, xPx, yPx);
-    if (ids.length > 0) sheet.show(ids);
-    else sheet.hide();
+    if (ids.length > 0) {
+      menu?.close(); // 메뉴와 대상 시트는 한 번에 하나
+      targetSheet.show(ids);
+    } else targetSheet.hide();
   };
 
   // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.
@@ -381,6 +437,9 @@ export function createApp(deps: AppDeps): App {
     mapScreen: map,
     overlays: ov,
     observeScreen,
+    menu: menuSheet,
+    activityBar,
+    toast,
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
     },

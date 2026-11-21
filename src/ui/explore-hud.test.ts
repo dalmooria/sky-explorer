@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Explorer, ExplorerState } from '../explore/explorer';
 import type { StickState } from '../input/pointer-zones';
-import { createExploreHud, HINT_KEYS, HINT_TOUCH } from './explore-hud';
+import { createExploreHud, HINT_KEYS, HINT_TOUCH, type ExploreHud } from './explore-hud';
 
 function fake(mode: 'walk' | 'sky' = 'walk') {
   let state: ExplorerState = { walker: { x: 0, z: 0 }, view: { azDeg: 180, altDeg: 0, fovDeg: 70 }, mode, blend: 0, nearTelescope: false };
@@ -31,21 +31,21 @@ function zonesFake() {
   return { onStick: (l: (s: StickState | null) => void) => (ls.add(l), () => ls.delete(l)), emit: (s: StickState | null) => ls.forEach((l) => l(s)) };
 }
 
-let hud: { destroy(): void } | undefined;
+let hud: ExploreHud | undefined;
 afterEach(() => {
   hud?.destroy();
   document.body.replaceChildren();
 });
 
-function build(opts: { touch?: boolean; mode?: 'walk' | 'sky'; inputEnabled?: () => boolean } = {}) {
+function build(opts: { touch?: boolean; mode?: 'walk' | 'sky'; inputEnabled?: () => boolean; showHint?: boolean } = {}) {
   const panel = document.createElement('div');
   panel.className = 'ctl-top-right';
   document.body.append(panel);
   const f = fake(opts.mode);
   const z = zonesFake();
-  const onSettings = vi.fn();
-  hud = createExploreHud({ container: document.body, explorer: f.explorer, zones: z, settings: { autoSkyView: true }, onSettings, touch: opts.touch ?? false, inputEnabled: opts.inputEnabled });
-  return { f, z, onSettings, panel };
+  const onMenu = vi.fn();
+  hud = createExploreHud({ container: document.body, explorer: f.explorer, zones: z, touch: opts.touch ?? false, inputEnabled: opts.inputEnabled, onMenu, showHint: opts.showHint });
+  return { f, z, onMenu, panel };
 }
 const btn = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text)!;
 const hint = () => document.querySelector('.explore-hint') as HTMLElement | null;
@@ -62,15 +62,25 @@ describe('explore hud', () => {
     f.setMode('sky');
     expect(btn('걷기')).toBeTruthy();
   });
-  test('자동 전환 버튼: aria-pressed 와 onSettings', () => {
-    const { f, onSettings } = build();
-    const b = btn('올려다보면 하늘 보기');
+  test('"메뉴" 버튼: 위 오른쪽 판 안, 시점 버튼 뒤, aria-haspopup·aria-expanded, 누르면 onMenu', () => {
+    const { panel, onMenu } = build();
+    const b = btn('메뉴');
     expect(b.classList.contains('ctl-btn')).toBe(true);
-    expect(b.getAttribute('aria-pressed')).toBe('true');
+    expect(panel.contains(b)).toBe(true);
+    expect([...panel.querySelectorAll('button')].map((x) => x.textContent)).toEqual(['하늘 보기', '메뉴']);
+    expect(b.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(b.getAttribute('aria-expanded')).toBe('false');
+    expect(hud!.menuButton).toBe(b);
+    hud!.setMenuOpen(true);
+    expect(b.getAttribute('aria-expanded')).toBe('true');
+    hud!.setMenuOpen(false);
+    expect(b.getAttribute('aria-expanded')).toBe('false');
     b.click();
-    expect(b.getAttribute('aria-pressed')).toBe('false');
-    expect(onSettings).toHaveBeenCalledWith({ autoSkyView: false });
-    expect(f.explorer.setAutoSkyView).toHaveBeenCalledWith(false);
+    expect(onMenu).toHaveBeenCalledTimes(1);
+  });
+  test('"올려다보면 하늘 보기"는 위 오른쪽 판에 더 이상 없다(메뉴로 옮겼다)', () => {
+    build();
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent === '올려다보면 하늘 보기')).toBe(false);
   });
   test('스틱 그림은 onStick 이 값을 주는 동안에만, 손잡이는 값과 같은 자리', () => {
     const { z } = build();
@@ -96,6 +106,17 @@ describe('explore hud', () => {
     t.f.setMode('sky');
     t.f.setMode('walk');
     expect(hintVisible()).toBe(false);
+  });
+  test('showHint: false 면 안내는 한 번도 보이지 않는다(기본은 true)', () => {
+    const t = build({ showHint: false });
+    expect(hintVisible()).toBe(false);
+    t.f.setMode('sky');
+    t.f.setMode('walk');
+    expect(hintVisible()).toBe(false);
+    hud!.destroy();
+    document.body.replaceChildren();
+    build({ showHint: true });
+    expect(hintVisible()).toBe(true);
   });
   test('안내: 키보드 문구와 시선 입력으로 사라짐', () => {
     const t = build();

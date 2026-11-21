@@ -1,7 +1,6 @@
 import type { Explorer } from '../explore/explorer';
 import { shouldIgnoreKey } from '../input/key-filter';
 import { STICK_RADIUS_PX, type PointerZones } from '../input/pointer-zones';
-import type { Settings } from '../state/settings';
 import { button, div } from './dom';
 
 export const HINT_TOUCH = '왼쪽을 누른 채 밀면 걸어. 오른쪽을 밀면 둘러봐.';
@@ -13,18 +12,27 @@ interface Deps {
   container: HTMLElement;
   explorer: Explorer;
   zones: Pick<PointerZones, 'onStick'>;
-  settings: Settings;
-  onSettings: (s: Settings) => void;
   touch: boolean;
   /** 걷기·시선 입력을 받는 중인가(지도가 열려 있으면 false). 없으면 늘 true. */
   inputEnabled?: () => boolean;
+  /** "메뉴" 단추를 눌렀다. */
+  onMenu?: () => void;
+  /** 첫 사용 안내를 보일지(기본 true). false 면 한 번도 보이지 않는다(첫 안내 마당이 대신 말한다). */
+  showHint?: boolean;
 }
 
-/** 시점 버튼, 자동 전환 켬·끔, 스틱 그림, 조작 안내. 버튼은 위 오른쪽 판(`.ctl-top-right`) 안에 둔다. */
-export function createExploreHud(deps: Deps): { destroy(): void } {
+export interface ExploreHud {
+  /** 위 오른쪽 판의 "메뉴" 단추. 메뉴가 닫힐 때 초점이 돌아오는 곳. */
+  menuButton: HTMLButtonElement;
+  /** 메뉴가 열려 있는지에 맞춰 aria-expanded 를 바꾼다. */
+  setMenuOpen(open: boolean): void;
+  destroy(): void;
+}
+
+/** 시점 버튼, "메뉴" 버튼, 스틱 그림, 조작 안내. 버튼은 위 오른쪽 판(`.ctl-top-right`) 안에 둔다. */
+export function createExploreHud(deps: Deps): ExploreHud {
   const { container, explorer } = deps;
   const panel = container.querySelector<HTMLElement>('.ctl-top-right') ?? container;
-  let settings = { ...deps.settings };
 
   const modeBtn = button('ctl-btn ctl-toggle explore-mode-btn', '');
   const syncMode = () => {
@@ -33,16 +41,11 @@ export function createExploreHud(deps: Deps): { destroy(): void } {
   syncMode();
   modeBtn.addEventListener('click', () => explorer.toggleMode());
 
-  const autoBtn = button('ctl-btn ctl-toggle explore-auto-btn', '올려다보면 하늘 보기');
-  const syncAuto = () => autoBtn.setAttribute('aria-pressed', String(settings.autoSkyView));
-  syncAuto();
-  autoBtn.addEventListener('click', () => {
-    settings = { autoSkyView: !settings.autoSkyView };
-    syncAuto();
-    explorer.setAutoSkyView(settings.autoSkyView);
-    deps.onSettings({ ...settings });
-  });
-  panel.append(modeBtn, autoBtn);
+  const menuBtn = button('ctl-btn explore-menu-btn', '메뉴');
+  menuBtn.setAttribute('aria-haspopup', 'dialog');
+  menuBtn.setAttribute('aria-expanded', 'false');
+  menuBtn.addEventListener('click', () => deps.onMenu?.());
+  panel.append(modeBtn, menuBtn);
 
   // 스틱 그림: 누르지 못하는 겹침 층
   const stickEl = div('explore-stick');
@@ -59,7 +62,7 @@ export function createExploreHud(deps: Deps): { destroy(): void } {
   container.append(hint);
   let dismissed = false;
   const syncHint = () => {
-    const hidden = dismissed || explorer.state().mode !== 'walk';
+    const hidden = dismissed || deps.showHint === false || explorer.state().mode !== 'walk';
     if (hint.hidden !== hidden) hint.hidden = hidden; // 같은 값을 다시 쓰면 패널 감시자가 매번 다시 잰다
   };
   syncHint();
@@ -101,13 +104,18 @@ export function createExploreHud(deps: Deps): { destroy(): void } {
   window.addEventListener('keydown', onKey);
 
   return {
+    menuButton: menuBtn,
+    setMenuOpen(open) {
+      const v = String(open);
+      if (menuBtn.getAttribute('aria-expanded') !== v) menuBtn.setAttribute('aria-expanded', v);
+    },
     destroy() {
       offState();
       offView();
       offStick();
       if (onKey) window.removeEventListener('keydown', onKey);
       modeBtn.remove();
-      autoBtn.remove();
+      menuBtn.remove();
       stickEl.remove();
       hint.remove();
     },

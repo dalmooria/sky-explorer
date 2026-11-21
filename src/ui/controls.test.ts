@@ -7,6 +7,8 @@ import { createConditionStore, initialConditions, type ConditionStore } from '..
 import { instantToLocal, localToInstant } from '../time/zoned';
 import { cardinal, createControls, DAY_GUIDANCE, POLAR_DAY_GUIDANCE, type Controls } from './controls';
 import { MAX_YEAR, MIN_YEAR } from './controls-date';
+import { createMenuSheet, type MenuSheet } from './menu-sheet';
+import { createOverlays, type Overlays } from './overlays';
 import { NIGHT_SKY_MS_PER_REAL_SECOND } from './playback';
 
 const tromso = PLACES.find((p) => p.id === 'tromso')!;
@@ -43,9 +45,24 @@ function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): v
   });
 }
 afterEach(() => {
+  menu?.destroy();
+  overlays?.destroy();
+  menu = undefined;
+  overlays = undefined;
   controls.destroy();
   document.body.replaceChildren();
 });
+
+// "별자리 선"·"별자리 이름" 은 메뉴로 옮겼다: 누르기 전에 메뉴를 연다(기대값은 그대로).
+let menu: MenuSheet | undefined;
+let overlays: Overlays | undefined;
+function openMenu(): void {
+  if (!menu) {
+    overlays = createOverlays({ container: document.body, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+    menu = createMenuSheet({ container: document.body, overlays, controls, autoSkyView: { get: () => true, set: () => {} }, onJournal: () => {}, onSkyCompare: () => {}, onMission: () => {} });
+  }
+  menu.open();
+}
 
 const byText = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!;
 const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -182,6 +199,7 @@ describe('controls', () => {
   });
 
   test('toggles call setOptions and reflect aria-pressed', () => {
+    openMenu();
     const names = byText('별자리 이름');
     expect(names.getAttribute('aria-pressed')).toBe('false');
     click(names);
@@ -231,6 +249,7 @@ describe('controls', () => {
   });
 
   test('every button has non-empty accessible text', () => {
+    openMenu();
     const buttons = [...document.querySelectorAll('button')];
     expect(buttons.length).toBeGreaterThanOrEqual(15);
     for (const b of buttons) {
@@ -526,6 +545,7 @@ describe('controls hooks (options, playback lock)', () => {
   beforeEach(() => setup());
 
   test('options() returns the current options as a copy', () => {
+    openMenu();
     expect(controls.options()).toEqual({ lines: true, names: false });
     click(byText('별자리 이름'));
     expect(controls.options()).toEqual({ lines: true, names: true });
@@ -533,9 +553,10 @@ describe('controls hooks (options, playback lock)', () => {
     expect(controls.options().lines).toBe(true);
   });
   test('setOptions updates the scene and every aria-pressed, and the next click toggles from the new value', () => {
+    controls.setOptions({ lines: false, names: true });
+    openMenu(); // 메뉴는 열릴 때 options() 를 읽어 눌림을 맞춘다
     const lines = byText('별자리 선');
     const names = byText('별자리 이름');
-    controls.setOptions({ lines: false, names: true });
     expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
     expect(lines.getAttribute('aria-pressed')).toBe('false');
     expect(names.getAttribute('aria-pressed')).toBe('true');

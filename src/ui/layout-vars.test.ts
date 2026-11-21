@@ -53,4 +53,15 @@ describe('watchLayoutVars', () => {
     window.dispatchEvent(new Event('resize'));
     expect(document.body.style.getPropertyValue('--bottom-panel-height')).toBe('80px');
   });
+
+  test('also reports the whole dock height as --dock-height (the toast floats above it)', () => {
+    let dock = 200;
+    panel('ctl-dock', () => dock);
+    const stop = watchLayoutVars(document.body);
+    expect(document.body.style.getPropertyValue('--dock-height')).toBe('200px');
+    dock = 250;
+    observerCallback!();
+    expect(document.body.style.getPropertyValue('--dock-height')).toBe('250px');
+    stop();
+  });
 });

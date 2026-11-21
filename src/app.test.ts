@@ -11,6 +11,7 @@ import { targetById } from './targets/targets';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
 import { LAST_PLACE_KEY } from './state/last-place';
+import { SETTINGS_KEY } from './state/settings';
 import type { CameraPose } from './world/camera-rig';
 import { SITE } from './world/terrain';
 
@@ -1092,5 +1093,130 @@ describe('createApp: observe screen (task 10)', () => {
     click(q('.ctl-place'));
     expect(app.mapScreen.isOpen()).toBe(true);
     expect(observeShown()).toBe(false);
+  });
+});
+
+describe('createApp: menu, activity bar and toast (task 11)', () => {
+  beforeEach(() => start());
+  const menuBtn = () => byText('메뉴', q('.ctl-top-right'));
+  const openMenu = () => click(menuBtn());
+  const inMenu = (text: string) => byText(text, q('.menu-sheet'));
+
+  test('the top right panel holds only the compass, the mode button and "메뉴"', () => {
+    expect([...q('.ctl-top-right').children].map((c) => c.textContent?.replace(/\s+/g, ' ').trim().slice(0, 2))).toEqual(['남 ', '하늘', '메뉴']);
+    expect([...q('.ctl-top-right').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['하늘 보기', '메뉴']);
+    expect(menuBtn().getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  test('"메뉴" opens the menu (aria-expanded true); Escape closes it and focus returns to "메뉴"', () => {
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
+    openMenu();
+    expect(app.menu.isOpen()).toBe(true);
+    expect(q('.menu-sheet').hidden).toBe(false);
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('true');
+    escape();
+    expect(app.menu.isOpen()).toBe(false);
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(menuBtn());
+  });
+
+  test('the three toggles live in the menu: lines and names change the scene, auto-sky-view keeps its stored setting', () => {
+    openMenu();
+    expect(inMenu('별자리 선').getAttribute('aria-pressed')).toBe('true');
+    click(inMenu('별자리 이름'));
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true });
+    click(inMenu('별자리 선'));
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
+    expect(app.controls.options()).toEqual({ lines: false, names: true });
+    expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('true');
+    click(inMenu('올려다보면 하늘 보기'));
+    expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('false');
+    expect(JSON.parse(storage.data.get(SETTINGS_KEY)!)).toEqual({ autoSkyView: false });
+    expect(app.menu.isOpen()).toBe(true);
+  });
+
+  test('the menu reflects options changed elsewhere when it opens', () => {
+    app.controls.setOptions({ lines: false, names: true });
+    openMenu();
+    expect(inMenu('별자리 선').getAttribute('aria-pressed')).toBe('false');
+    expect(inMenu('별자리 이름').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('a stored auto-sky-view=false shows as not pressed', () => {
+    app.destroy();
+    document.body.replaceChildren();
+    canvas = document.createElement('div');
+    canvas.id = 'sky';
+    document.body.append(canvas);
+    start({ [SETTINGS_KEY]: JSON.stringify({ autoSkyView: false }) });
+    openMenu();
+    expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  test.each(['도감', '하늘 비교', '미션'])('"%s" closes the menu and shows the toast "아직 준비 중이야."', (text) => {
+    openMenu();
+    click(inMenu(text));
+    expect(app.menu.isOpen()).toBe(false);
+    expect(q('.toast').hidden).toBe(false);
+    expect(q('.toast').textContent).toBe('아직 준비 중이야.');
+  });
+
+  test('opening the menu closes the target sheet, and a sky tap on a target closes the menu', () => {
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById('saturn')!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) => (Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null));
+    const tap = (id: number) => {
+      for (const type of ['pointerdown', 'pointerup']) {
+        const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+        Object.defineProperty(e, 'pointerId', { value: id });
+        Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+        canvas.dispatchEvent(e);
+      }
+    };
+    tap(7);
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    openMenu();
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+    expect(app.overlays.isOpen('menu-sheet')).toBe(true);
+    tap(8);
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    expect(app.overlays.isOpen('menu-sheet')).toBe(false);
+  });
+
+  test('the menu closes when a screen opens (the map)', () => {
+    openMenu();
+    app.mapScreen.open();
+    expect(app.menu.isOpen()).toBe(false);
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('structure: the activity bar is its own row at the top of the dock upper, above "밤으로 가기" and "망원경 보기"', () => {
+    const upper = q('.ctl-dock-upper');
+    const bar = q('.activity-bar');
+    expect(bar.parentElement).toBe(upper);
+    expect(upper.firstElementChild).toBe(bar);
+    expect(upper.contains(q('.ctl-guidance'))).toBe(true);
+    expect(upper.contains(q('.telescope-prompt'))).toBe(true);
+    expect(bar.contains(q('.ctl-guidance'))).toBe(false);
+    expect(bar.contains(q('.telescope-prompt'))).toBe(false);
+    expect(bar.hidden).toBe(true);
+  });
+
+  test('the activity bar shows one activity, hides while a screen is open and returns after', () => {
+    app.activityBar.setActive('guide', true);
+    app.activityBar.setActive('mission', true);
+    expect(q('.activity-bar').hidden).toBe(false);
+    expect(app.activityBar.slot('mission').hidden).toBe(false);
+    expect(app.activityBar.slot('guide').hidden).toBe(true);
+    click(q('.ctl-place'));
+    expect(q('.activity-bar').hidden).toBe(true);
+    click(q('.ctl-place'));
+    expect(q('.activity-bar').hidden).toBe(false);
+  });
+
+  test('destroy removes the menu, the bar and the toast', () => {
+    app.destroy();
+    for (const sel of ['.menu-sheet', '.activity-bar', '.toast']) expect(document.querySelector(sel)).toBeNull();
+    start(); // afterEach destroys again
   });
 });

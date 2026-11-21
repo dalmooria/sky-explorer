@@ -2,6 +2,8 @@ import type { Explorer, ExplorerState } from '../explore/explorer';
 import type { SkyScene } from '../sky/sky-scene';
 import type { ConditionStore } from '../state/conditions';
 import { SYSTEM_FONT } from '../sky/labels';
+import type { ActivityBar } from './activity-bar';
+import type { Toast } from './toast';
 import './debug-overlay.css';
 
 /** 시점(walk/sky)과 캐릭터 좌표(미터, 소수 첫째 자리). */
@@ -14,11 +16,14 @@ export interface DebugHookParts {
   scene: SkyScene;
   store: ConditionStore;
   explorer: Explorer;
+  /** 있으면 시험이 활동 막대와 알림을 직접 만져 볼 수 있다. */
+  activityBar?: ActivityBar;
+  toast?: Toast;
 }
 
 export function installDebugHook(win: { __sky?: DebugHooks }, debug: boolean, parts: DebugHookParts): void {
   if (!debug) return;
-  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer };
+  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer, activityBar: parts.activityBar, toast: parts.toast };
 }
 
 export interface DebugHooks {
@@ -26,6 +31,8 @@ export interface DebugHooks {
   stats: () => ReturnType<SkyScene['stats']>;
   store: ConditionStore;
   explorer: Explorer;
+  activityBar?: ActivityBar;
+  toast?: Toast;
 }
 
 /**

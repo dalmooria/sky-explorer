@@ -1,0 +1,23 @@
+/*
+ * 알림: 아래 받침(dock) 바로 위, 가운데. 받침의 높이(--dock-height, layout-vars)만큼 띄워 아래 판과 단추를 가리지 않는다.
+ * 누름은 받지 않는다(하늘로 흘려보낸다).
+ */
+.toast {
+  position: absolute;
+  z-index: 12;
+  left: 50%;
+  bottom: calc(var(--dock-height, 0px) + 16px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  max-width: min(420px, calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 8px 14px;
+  color: #f2f5fb;
+  background: rgba(8, 12, 24, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--ui-radius, 2px);
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+.toast[hidden] { display: none; }

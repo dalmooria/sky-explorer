@@ -50,7 +50,7 @@ export interface Controls {
   stopPlayback(): void;
   /** 지금 켜고 끄는 표시 설정. */
   options(): SkyOptions;
-  /** 장면과 모든 켜고 끄는 버튼의 눌림을 함께 바꾼다. */
+  /** 표시 설정을 바꿔 장면에 알린다. 메뉴의 눌림 단추는 열릴 때 options() 를 읽어 맞춘다. */
   setOptions(options: SkyOptions): void;
   /** 켜면 흘려보내기를 멈추고 두 재생 버튼을 끈다(aria-disabled). 끄면 다시 쓸 수 있지만 재생을 되살리지는 않는다. */
   setPlaybackLocked(on: boolean): void;
@@ -63,6 +63,8 @@ export interface Controls {
    * 받침은 세로로 쌓으므로 배치가 두 단추를 떼어 놓는다(좌표로 맞추지 않는다).
    */
   dockRow: HTMLElement;
+  /** 받침의 위 칸(낮 안내와 `dockRow` 를 담는다). 활동 막대가 여기 첫 줄로 들어간다. */
+  dockUpper: HTMLElement;
   destroy(): void;
 }
 
@@ -170,20 +172,8 @@ export function createControls(deps: ControlsDeps): Controls {
   const topRight = div('ctl-panel ctl-top-right idle-fade');
   const compass = div('ctl-compass');
   const options: SkyOptions = { ...DEFAULT_SKY_OPTIONS };
-  const toggleSyncs: Array<() => void> = [];
-  const toggle = (text: string, key: 'lines' | 'names') => {
-    const b = button('ctl-btn ctl-toggle', text);
-    const sync = () => b.setAttribute('aria-pressed', String(options[key]));
-    sync();
-    toggleSyncs.push(sync);
-    b.addEventListener('click', () => {
-      options[key] = !options[key];
-      sync();
-      scene.setOptions({ ...options });
-    });
-    return b;
-  };
-  topRight.append(compass, toggle('별자리 선', 'lines'), toggle('별자리 이름', 'names'));
+  // "별자리 선"·"별자리 이름" 켜고 끄기는 메뉴(menu-sheet)로 옮겼다. 설정값은 여기서 계속 쥐고 있다(options/setOptions).
+  topRight.append(compass);
 
   // ---- 아래: 날짜 넘기기, 시각, 흘려보내기
   const bottom = div('ctl-panel ctl-bottom idle-fade');
@@ -426,7 +416,6 @@ export function createControls(deps: ControlsDeps): Controls {
     setOptions(next) {
       options.lines = next.lines;
       options.names = next.names;
-      for (const sync of toggleSyncs) sync();
       scene.setOptions({ ...options });
     },
     setPlaybackLocked(on) {
@@ -440,6 +429,7 @@ export function createControls(deps: ControlsDeps): Controls {
     syncMap,
     setCompact,
     dockRow,
+    dockUpper,
     destroy() {
       stopPlayback();
       unsubscribe();
