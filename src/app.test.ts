@@ -3404,6 +3404,17 @@ describe('createApp: 도감의 "하늘에서 찾기" (fix wave C, 14)', () => {
     expect(app.overlays.isOpen('info-sheet')).toBe(false);
   });
 
+  test('ANY active sky comparison refuses (same direction too): the toast, the journal stays, nothing turns (follow-up 2)', () => {
+    app.skyCompare!.start('sameDirection', { type: 'sky' });
+    expect(app.skyCompare!.active()).toBe(true);
+    const view = { ...app.explorer.state().view };
+    findFromJournal('UMi');
+    expect(toastText()).toBe('하늘 비교를 그만둔 뒤에 찾아볼 수 있어.');
+    expect(app.journalScreen.isOpen()).toBe(true);
+    expect(app.explorer.state().view).toEqual(view);
+    expect(app.overlays.isOpen('info-sheet')).toBe(false);
+  });
+
   test('a constellation with records: the expanded list\'s "하늘에서 찾기" does the same', () => {
     expect(app.journal.add(app.records.found('Ori')).ok).toBe(true);
     click(byText('메뉴', q('.ctl-top-right')));
@@ -3413,6 +3424,155 @@ describe('createApp: 도감의 "하늘에서 찾기" (fix wave C, 14)', () => {
     click(byText('하늘에서 찾기', q('.journal-screen .js-records-head')));
     expect(app.journalScreen.isOpen()).toBe(false);
     expect(sheet().querySelector('.is-name')!.textContent).toBe('오리온자리');
+  });
+});
+
+describe('createApp: a sky comparison that fails to start (follow-up 3)', () => {
+  let realSky: SkyData;
+  const SEOUL = placeById('seoul')!;
+  const T0 = new Date('2026-01-15T12:00:00Z');
+  let errors: { mock: { calls: unknown[][] }; mockRestore(): void };
+
+  beforeEach(async () => {
+    realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+    fake = fakeScene();
+    fake.scene.captureStill.mockImplementation(() => {
+      throw new Error('capture broke');
+    });
+    errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    rafQueue = [];
+    app = createApp({
+      scene: fake.scene,
+      canvas: canvas as HTMLCanvasElement,
+      skyStars: STARS,
+      sky: realSky,
+      storage: memoryStorage(),
+      matchMedia: null,
+      now: () => NOW,
+      requestFrame: (cb) => rafQueue.push(cb),
+      cancelFrame: () => void (rafQueue = []),
+      observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
+      map: { createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D, mapArea: () => ({ width: 360, height: 180 }) },
+    });
+    app.store.setPlace(SEOUL);
+    app.store.setInstant(T0);
+  });
+  afterEach(() => errors.mockRestore());
+
+  const toastText = () => (q('.toast-box').hidden ? '' : q('.toast-box').textContent);
+  const FAIL = '하늘 비교를 시작하지 못했어.';
+  const startErrors = () => errors.mock.calls.filter((c: unknown[]) => c.some((x: unknown) => x instanceof Error && x.message === 'capture broke')).length;
+  function expectFailed(): void {
+    expect(app.skyCompare!.active()).toBe(false);
+    expect(toastText()).toBe(FAIL);
+    expect(startErrors()).toBe(1);
+  }
+
+  test('menu "하늘 비교": no throw escapes, the toast, one console.error', () => {
+    click(byText('메뉴', q('.ctl-top-right')));
+    expect(() => click(byText('하늘 비교', q('.menu-sheet')))).not.toThrow();
+    expectFailed();
+  });
+
+  test('the info sheet\'s "이것으로 하늘 비교" (constellation)', () => {
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('도감', q('.menu-sheet')));
+    click(byText('별자리', q('.journal-screen')));
+    click(byText('오리온자리 하늘에서 찾기', q('.journal-screen')));
+    expect(() => click(byText('이것으로 하늘 비교', q('.info-sheet')))).not.toThrow();
+    expectFailed();
+  });
+
+  test('the target sheet\'s "이것으로 하늘 비교"', () => {
+    const up = TARGETS.find((t) => t.body !== 'sun' && targetHorizontal(t, SEOUL, T0).altDeg > 10)!;
+    const moonH = targetHorizontal(up, SEOUL, T0);
+    fake.scene.projectHorizontal.mockImplementation((h) => (Math.abs(h.azDeg - moonH.azDeg) < 1e-6 && Math.abs(h.altDeg - moonH.altDeg) < 1e-6 ? { x: 300, y: 200 } : null));
+    const fire = (type: string) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(e, 'pointerId', { value: 9 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    };
+    fire('pointerdown');
+    fire('pointerup');
+    const sheet = q('.target-sheet');
+    expect(sheet.hidden).toBe(false);
+    expect(() => click(byText('이것으로 하늘 비교', sheet))).not.toThrow();
+    expectFailed();
+  });
+
+  test('the mission bar\'s "하늘 비교 시작": the toast; the mission stays in progress', () => {
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('미션', q('.menu-sheet')));
+    click(byText('시작', q('.mission-panel')));
+    click(q('.mission-panel .mp-choice'));
+    expect(() => click(byText('하늘 비교 시작', q('.activity-mission')))).not.toThrow();
+    expectFailed();
+    expect(q('.activity-mission .mb-line').textContent).toContain('먼저 이 하늘을 기억하자.');
+  });
+
+  test('replay of a sky comparison: the toast; the conditions it already applied stay (place b)', () => {
+    const savedPlace = (p: Place) => ({ id: p.id, nameKo: p.nameKo, latDeg: p.latDeg, lonDeg: p.lonDeg, elevationM: p.elevationM, timeZone: p.timeZone });
+    const st = (p: Place): SavedState => ({
+      place: savedPlace(p), instantIso: T0.toISOString(), equipment: { kind: 'eye' }, targetId: null,
+      view: { azDeg: 120, altDeg: 30, fovDeg: 60, mode: 'sky' }, zoom: 1, options: { lines: true, names: false }, data: { ...DATA_VERSION },
+    });
+    const rec = makeComparison('rpl1', T0.toISOString(), 'sky', { type: 'constellation', iau: 'Ori' }, 'sameSubject', st(SEOUL), st(placeById('sydney')!))!;
+    expect(() => app.replay(rec)).not.toThrow();
+    expectFailed();
+    expect(app.store.get().place.id).toBe('sydney');
+  });
+});
+
+describe('createApp: the sky tap passes the screen size to pickSky (follow-up 4)', () => {
+  const mkStar = (id: number, hip: number | null, raHours: number, decDeg: number, mag: number): Star => ({ id, hip, raHours, decDeg, mag, ci: 0.5, pmRaMasYr: 0, pmDecMasYr: 0 });
+  // 서울에서 늘 떠 있는 세 별: 11·12 는 이름 있는 선의 별, 13 은 이름 없는 별. 선 11–12, 12–13.
+  const STARS3 = [mkStar(11, 201, 3, 85, 2), mkStar(12, 202, 5, 80, 2.5), mkStar(13, 203, 7, 75, 3)];
+  const CONS3: Constellation[] = [{ iau: 'Ccc', nameKo: '짧은자리', lines: [[201, 202], [202, 203]] }];
+
+  test('a constellation whose ON-SCREEN line hugs its own stars is offered with the star; its long part is off the 800×400 canvas', () => {
+    const sky: SkyData = {
+      stars: STARS3,
+      byHip: new Map(STARS3.map((st) => [st.hip!, st])),
+      names: new Map([[11, 'Aleph'], [12, 'Beth']]),
+      constellations: CONS3,
+    };
+    fake = fakeScene();
+    rafQueue = [];
+    app = createApp({
+      scene: fake.scene, canvas: canvas as HTMLCanvasElement, skyStars: STARS, sky, storage: memoryStorage(), matchMedia: null, now: () => NOW,
+      requestFrame: (cb) => rafQueue.push(cb), cancelFrame: () => void (rafQueue = []),
+      observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
+      map: { createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D, mapArea: () => ({ width: 360, height: 180 }) },
+    });
+    const { place, instant } = app.store.get();
+    expect(starVisibility(bodyState('sun', place, instant).horizontal.altDeg)).toBeGreaterThanOrEqual(SKY_TAP_MIN_VISIBILITY);
+    const hs = STARS3.map((st) => starHorizontal(st, place, instant));
+    for (const h of hs) expect(h.altDeg).toBeGreaterThan(0);
+    const near = (a: Horizontal, b: Horizontal) => Math.abs(a.azDeg - b.azDeg) < 1e-6 && Math.abs(a.altDeg - b.altDeg) < 1e-6;
+    // 11 → (400, 3), 12 → (410, 3), 13 → (410, −3000): 화면 안의 선은 두 이름 있는 별의 8px 안뿐
+    const at = [{ x: 400, y: 3 }, { x: 410, y: 3 }, { x: 410, y: -3000 }];
+    fake.scene.projectUnclipped.mockImplementation((h) => {
+      const i = hs.findIndex((x) => near(x, h));
+      return i < 0 ? null : at[i];
+    });
+    const fire = (type: string) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 401, clientY: 3 });
+      Object.defineProperty(e, 'pointerId', { value: 5 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    };
+    fire('pointerdown');
+    fire('pointerup');
+    const sheet = q('.info-sheet');
+    expect(sheet.hidden).toBe(false);
+    const picks = [...sheet.querySelectorAll('.is-pick')].map((b) => b.textContent);
+    expect(picks).toEqual(['Aleph', 'Beth', '짧은자리']); // 화면 크기를 넘기지 않으면 짧은자리가 빠진다
   });
 });
 

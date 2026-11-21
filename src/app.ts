@@ -150,6 +150,8 @@ export const SKY_COMPARE_BUSY_TEXT = '이미 비교하고 있어.';
 export const FIND_BELOW_TEXT = (name: string): string => `${name}${topicParticle(name)} 지금 여기서 땅 아래에 있어.`;
 export const FIND_BRIGHT_TEXT = '지금은 하늘이 밝아서 별자리를 찾기 어려워.';
 export const FIND_LOCKED_TEXT = '하늘 비교를 그만둔 뒤에 찾아볼 수 있어.';
+/** 하늘 비교가 시작하다가 던졌다(잠금은 비교가 이미 풀었다). 새 문구, 사용자 확인 필요. */
+export const SKY_COMPARE_START_FAIL_TEXT = '하늘 비교를 시작하지 못했어.';
 /** "이전 기록과 나란히"는 같은 대상의 두 관측 기록만(도감은 그 짝만 내민다). */
 export const NOT_SAME_TARGET_TEXT = '같은 대상의 기록끼리만 나란히 볼 수 있어.';
 
@@ -756,7 +758,21 @@ export function createApp(deps: AppDeps): App {
     menu?.close();
     sheet?.hide();
     info?.hide();
-    skyCompare.start(aim, subject);
+    if (!tryStartCompare(aim, subject)) toast.show(SKY_COMPARE_START_FAIL_TEXT);
+  }
+  /**
+   * 하늘 비교를 시작한다. start() 는 던지기 전에 자기가 잡은 잠금을 모두 푼다: 여기서는 받아서 한 번 적고 false 를 돌려준다
+   * (알림은 부른 쪽이 띄운다. 다시 보기는 자기 알림과 잇는다).
+   */
+  function tryStartCompare(aim: Parameters<SkyCompare['start']>[0], subject: Parameters<SkyCompare['start']>[1], frozen?: SavedState): boolean {
+    if (!skyCompare) return false;
+    try {
+      skyCompare.start(aim, subject, frozen);
+      return true;
+    } catch (err) {
+      console.error('하늘 비교를 시작하지 못했어요.', err);
+      return false;
+    }
   }
   /**
    * 도감의 "하늘에서 찾기": 지금 장소·순간에 그 별자리가 보이면 도감을 닫고 하늘 보기로 그 별자리를 가운데에 두고(시야각은 그대로)
@@ -777,8 +793,8 @@ export function createApp(deps: AppDeps): App {
       toast.show(FIND_BRIGHT_TEXT);
       return;
     }
-    // 같은 주제의 하늘 비교는 시선을 잠근다: 시선을 옮기지 않는다
-    if (skyCompare?.active() && skyCompare.snapshot()?.aim === 'sameSubject') {
+    // 하늘 비교 중에는 옮기지 않는다: 같은 주제면 시선이 잠겨 있고, 같은 방향이면 "처음"의 정지 화면이 하늘을 덮고 있을 수 있다
+    if (skyCompare?.active()) {
       toast.show(FIND_LOCKED_TEXT);
       return;
     }
@@ -811,7 +827,7 @@ export function createApp(deps: AppDeps): App {
           menu?.close();
           sheet?.hide();
           info?.hide();
-          sc.start(aim, subject, frozen);
+          if (!tryStartCompare(aim, subject, frozen)) toast.show(SKY_COMPARE_START_FAIL_TEXT); // 미션은 그대로 진행 중이다
         },
         active: () => sc.active(),
         snapshot: () => sc.snapshot(),
@@ -899,7 +915,8 @@ export function createApp(deps: AppDeps): App {
       }
     } else {
       applyState(plan.apply);
-      skyCompare?.start(plan.aim, plan.subject, plan.frozen);
+      // 시작하지 못해도 이미 넣은 조건과 시선(기록의 b 쪽)은 그대로 둔다: 되돌리면 아이가 고른 기록과 다른 하늘이 된다
+      if (skyCompare && !tryStartCompare(plan.aim, plan.subject, plan.frozen)) said = SKY_COMPARE_START_FAIL_TEXT;
     }
     if (plan.stale) said = said === null ? STALE_TEXT : `${said} ${STALE_TEXT}`;
     if (said !== null) toast.show(said);
