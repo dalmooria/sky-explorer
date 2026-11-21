@@ -6,8 +6,14 @@
 //               확대 16 에서 2px 보다 가까우면(그렇게 줄여도 틈을 못 낸다) 한 점으로 그리고 그렇다고 안내한다.
 // 기준이 다른 짝별이면 그 짝별의 묶음에 합친다(거문고자리 엡실론의 D 는 C 에 합쳐지고 A 에 합쳐지지 않는다).
 // 둘레의 별은 starsInView 의 별(데이터에 있는 별)만 그린다.
+// 밝기: 묶음의 등급이 지금의 한계 등급(하늘 밝기를 뺀 값)보다 어두우면 그리지 않는다. 안내는 그린 묶음만 말한다:
+//   그리지 않은 짝별은 단계 문장 대신 한 문장("하늘이 밝아서 짝별 ○○는 안 보여." 또는 장비의 한계 때문이면
+//   "이 장비로는 짝별 ○○가 너무 어두워서 안 보여."), 하나도 그리지 못하면 그 까닭 한 문장만 말한다.
+//   한쪽이 안 보이는 쌍은 당기기, 틈 재기(ZOOM_HINT), 점 줄이기, 합치기를 하지 않는다.
+//   화면(시야) 밖인 짝별은 밝기보다 자리를 먼저 말한다.
 import { starAtEpoch } from '../astro/stars';
 import { doubleDetail, fieldGeometryBasis } from './detail';
+import { EYE_TOO_FAINT_NOTE, SKY_TOO_BRIGHT_NOTE, TOO_FAINT_NOTE } from './draw-saturn';
 import { fieldOffsetDeg } from './eyepiece-geometry';
 import { componentOffsetsArcsec, starsInView } from './field-stars';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
@@ -43,6 +49,10 @@ interface Group {
 
 /** 장비의 진짜 시야(optics.trueFovDeg ÷ 2) 밖. */
 export const outOfFieldNote = (label: string) => `짝별 ${label}는 시야 밖에 있어.`;
+/** 지금의 하늘에서 한계 등급보다 어두워 그리지 않은 짝별(장비로는 보일 밝기). */
+export const skyHidesCompanionsNote = (labels: string[]) => `하늘이 밝아서 짝별 ${labels.join(', ')}는 안 보여.`;
+/** 장비의 한계 등급보다 어두워 그리지 않은 짝별. 맨눈이면 "맨눈으로는"(행성의 "맨눈으로는 안 보여."와 같다). */
+export const tooFaintCompanionsNote = (labels: string[], isEye: boolean) => `${isEye ? '맨눈으로는' : '이 장비로는'} 짝별 ${labels.join(', ')}가 너무 어두워서 안 보여.`;
 /** 진짜 시야 안이지만 확대한 화면(보이는 시야) 밖. */
 export const offScreenNote = (label: string) => `짝별 ${label}는 확대한 화면 밖에 있어.`;
 
@@ -105,7 +115,12 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   // 화면 자리(px)와 반지름
   const placed = new Map<
     string,
-    { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean; inTrueField: boolean; mergedAway?: boolean; trueX?: number; trueY?: number; trueR?: number }
+    {
+      x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean; inTrueField: boolean;
+      /** 화면 안이지만 한계 등급보다 어두워 그리지 않는다(합치기 전의 등급으로 정한다) */
+      faint: boolean;
+      mergedAway?: boolean; trueX?: number; trueY?: number; trueR?: number;
+    }
   >();
   for (const g of groups.values()) {
     const sepDeg = Math.hypot(g.east, g.north) / 3600;
@@ -119,6 +134,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
       ci: g.ci,
       inField: g.inField,
       inTrueField: g.inTrueField,
+      faint: g.inField && !(g.mag <= frame.limitingMag),
     });
   }
   // 겹친 두 점: 떨어져 보이면 밝기 중심을 지킨 채 당긴다
@@ -126,7 +142,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     if (tierOf.get(c.label)?.tier !== 'elongated') continue;
     const a = placed.get(find(c.label));
     const b = placed.get(find(c.from));
-    if (!a || !b || a === b) continue;
+    if (!a || !b || a === b || a.faint || b.faint) continue;
     const dx = a.x - b.x;
     const dy = a.y - b.y;
     const d = Math.hypot(dx, dy);
@@ -148,7 +164,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     if (info?.tier !== 'split' || !info.inField) continue;
     const a = placed.get(find(c.label));
     const b = placed.get(find(c.from));
-    if (!a || !b || a === b) continue;
+    if (!a || !b || a === b || a.faint || b.faint) continue;
     // 앞서 합쳐진 별은 합친 자리가 아니라 그 별의 참 자리와 크기로 잰다
     const ax = a.trueX ?? a.x;
     const ay = a.trueY ?? a.y;
@@ -193,12 +209,32 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   for (const s of starsInView(input, centre, frame)) {
     fillDot(ctx, frame.cx + frame.px(s.x), frame.cy + frame.px(s.y), starRadiusPx(s.mag, frame.limitingMag, frame.radiusPx), starColor(s.ci));
   }
-  const order = [...placed.values()].filter((g) => g.inField && !g.mergedAway && g.mag <= frame.limitingMag).sort((a, b) => b.mag - a.mag);
+  const order = [...placed.values()].filter((g) => g.inField && !g.mergedAway && !g.faint).sort((a, b) => b.mag - a.mag);
   for (const g of order) fillDot(ctx, g.x, g.y, g.r, starColor(g.ci));
+  const isEye = frame.optics.kind === 'eye';
+  if (order.length === 0) {
+    // 하나도 그리지 못했다: 가장 밝은 묶음도 장비의 한계보다 어두우면 장비 탓, 아니면 하늘 탓. 그 한 문장만.
+    const brightest = Math.min(...[...placed.values()].filter((g) => g.inField).map((g) => g.mag));
+    const instrument = brightest > frame.optics.limitingMag;
+    return { notes: [{ text: instrument ? (isEye ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE) : SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }] };
+  }
   // 단계 문장(합친 짝은 뺀다), 그다음 이 그림이 덧붙인 안내
   // 시야 밖의 짝별도 뺀다: 그 짝별에 대해서는 "시야 밖에 있어." 한 문장만 말한다.
   const quiet = new Set<string>(mergedLabels);
   for (const c of comps) if (!placed.get(find(c.label))?.inField) quiet.add(c.label);
+  // 어두워서 그리지 않은 짝별(과 그 짝별에서 잰 짝별)도 단계 문장을 말하지 않는다. 그리지 않은 짝별은 한 문장으로 모은다.
+  const skyHidden: string[] = [];
+  const faintHidden: string[] = [];
+  for (const c of comps) {
+    if (quiet.has(c.label)) continue;
+    const g = placed.get(find(c.label));
+    if (g?.faint) {
+      quiet.add(c.label);
+      (g.mag > frame.optics.limitingMag ? faintHidden : skyHidden).push(c.label);
+    } else if (placed.get(find(c.from))?.faint) quiet.add(c.label);
+  }
+  if (skyHidden.length > 0) addNote({ text: skyHidesCompanionsNote(skyHidden), basis: 'assumed' });
+  if (faintHidden.length > 0) addNote({ text: tooFaintCompanionsNote(faintHidden, isEye), basis: 'assumed' });
   const hidden = new Set<string>();
   for (const l of quiet) {
     hidden.add(`double-${l}`);
