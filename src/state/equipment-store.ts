@@ -19,7 +19,7 @@ export function loadEquipment(storage?: Pick<Storage, 'getItem'> | null): Equipm
     const raw = s.getItem(EQUIPMENT_KEY);
     if (raw === null) return NAKED_EYE;
     const parsed: unknown = JSON.parse(raw);
-    if (isValidEquipment(parsed)) return normalize(parsed);
+    if (isValidEquipment(parsed)) return normalizeEquipment(parsed);
   } catch {
     // 깨졌거나 저장소가 막힘: 맨눈
   }
@@ -30,14 +30,14 @@ export function saveEquipment(e: Equipment, storage?: Pick<Storage, 'setItem'> |
   const s = storage === undefined ? defaultStorage() : storage;
   if (!s) return;
   try {
-    s.setItem(EQUIPMENT_KEY, JSON.stringify(normalize(e)));
+    s.setItem(EQUIPMENT_KEY, JSON.stringify(normalizeEquipment(e)));
   } catch {
     // 저장 실패는 무시한다.
   }
 }
 
-/** 알려진 필드만 남긴다. */
-function normalize(e: Equipment): Equipment {
+/** 알려진 필드만 남긴 새 객체. 호출한 쪽이 나중에 고쳐도 저장소가 바뀌지 않게 한다. */
+export function normalizeEquipment(e: Equipment): Equipment {
   if (e.kind === 'binocular') return { kind: 'binocular', binocularId: e.binocularId };
   if (e.kind === 'scope') return { kind: 'scope', scopeId: e.scopeId, eyepieceId: e.eyepieceId };
   return { kind: 'eye' };

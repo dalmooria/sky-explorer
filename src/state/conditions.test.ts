@@ -129,6 +129,60 @@ describe('equipment and target', () => {
     expect(fn.mock.calls[1][1]).toEqual({ place: false, instant: true, equipment: false, target: false });
     expect(store.get()).toMatchObject({ equipment: scope, targetId: 'moon' });
   });
+  test('setPlace that clamps the instant reports place and instant both changed', () => {
+    const store = make();
+    store.setInstant(new Date('2200-01-01T00:00:00Z')); // 2100-12-31 23:59 in Seoul
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setPlace(sydney); // already 2101 in Sydney, so the instant is clamped
+    expect(fn.mock.calls[0][1]).toEqual({ place: true, instant: true, equipment: false, target: false });
+  });
+  test('a no-op set keeps the same state object and does not notify', () => {
+    const store = make();
+    store.setEquipment(scope);
+    store.setTarget('moon');
+    const before = store.get();
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.setEquipment({ ...scope });
+    store.setTarget('moon');
+    store.setInstant(new Date(before.instant.getTime()));
+    store.setPlace(before.place);
+    expect(store.get()).toBe(before);
+    expect(fn).not.toHaveBeenCalled();
+  });
+  test('a listener may unsubscribe itself during notification', () => {
+    const store = make();
+    const a = vi.fn(() => offA());
+    const b = vi.fn();
+    const offA = store.subscribe(a);
+    store.subscribe(b);
+    store.setTarget('moon');
+    store.setTarget(null);
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(2);
+  });
+  test('a listener removed by an earlier listener is not called in that round', () => {
+    const store = make();
+    const b = vi.fn();
+    store.subscribe(() => offB());
+    const offB = store.subscribe(b);
+    store.setTarget('moon');
+    expect(b).not.toHaveBeenCalled();
+  });
+  test('the store keeps its own copy of the equipment', () => {
+    const store = make();
+    const mine = { kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-25mm' } as Equipment & { eyepieceId: string };
+    store.setEquipment(mine);
+    mine.eyepieceId = 'starsense-130-10mm';
+    (mine as unknown as { extra: number }).extra = 1;
+    expect(store.get().equipment).toEqual(scope);
+    const base = initialConditions(new Date('2026-11-20T03:00:00Z'));
+    const initialEq = { kind: 'binocular', binocularId: 'cometron-7x50' } as Equipment & { binocularId: string };
+    const s2 = createConditionStore({ ...base, equipment: initialEq });
+    initialEq.binocularId = 'x';
+    expect(s2.get().equipment).toEqual({ kind: 'binocular', binocularId: 'cometron-7x50' });
+  });
   test('a listener taking one argument still works', () => {
     const store = make();
     const seen: string[] = [];

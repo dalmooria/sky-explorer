@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, type App, type AppScene } from './app';
+import { PLACES } from './data/places';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
 import { LAST_PLACE_KEY } from './state/last-place';
@@ -324,6 +325,8 @@ describe('createApp: equipment and target', () => {
     expect(fake.scene.update.mock.calls.length).toBe(calls);
     app.store.setInstant(new Date('2026-12-01T12:00:00Z'));
     expect(fake.scene.update.mock.calls.length).toBe(calls + 1);
+    app.store.setPlace(PLACES.find((p) => p.id === 'sydney')!);
+    expect(fake.scene.update.mock.calls.length).toBe(calls + 2);
   });
 
   test('starts with the saved equipment', () => {

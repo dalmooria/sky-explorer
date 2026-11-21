@@ -2,6 +2,7 @@ import type { Place } from '../astro/types';
 import { PLACES } from '../data/places';
 import { NAKED_EYE, isValidEquipment, type Equipment } from '../optics/equipment';
 import { targetById } from '../targets/targets';
+import { normalizeEquipment } from './equipment-store';
 import { clampInstant, instantToLocal, localToInstant } from '../time/zoned';
 
 /** 설계 6절의 네 조건: 장소, 순간, 장비, 대상. */
@@ -54,7 +55,7 @@ export function createConditionStore(initial: {
   let current: Conditions = {
     place: initial.place,
     instant: clampInstant(initial.place.timeZone, initial.instant),
-    equipment: isValidEquipment(initial.equipment) ? initial.equipment : NAKED_EYE,
+    equipment: isValidEquipment(initial.equipment) ? normalizeEquipment(initial.equipment) : NAKED_EYE,
     targetId: validTarget(initial.targetId ?? null) ? (initial.targetId ?? null) : null,
   };
   const listeners = new Set<(c: Conditions, changed: Changed) => void>();
@@ -67,14 +68,14 @@ export function createConditionStore(initial: {
     };
     if (!changed.place && !changed.instant && !changed.equipment && !changed.target) return;
     current = next;
-    for (const l of [...listeners]) l(current, changed);
+    for (const l of [...listeners]) if (listeners.has(l)) l(current, changed); // 이번 알림 중 먼저 빠진 듣는 함수는 부르지 않는다
   };
   return {
     get: () => current,
     setPlace: (place) => set({ ...current, place, instant: clampInstant(place.timeZone, current.instant) }),
     setInstant: (instant) => set({ ...current, instant: clampInstant(current.place.timeZone, instant) }),
     setEquipment(equipment) {
-      if (isValidEquipment(equipment)) set({ ...current, equipment });
+      if (isValidEquipment(equipment)) set({ ...current, equipment: normalizeEquipment(equipment) });
     },
     setTarget(targetId) {
       if (validTarget(targetId)) set({ ...current, targetId });
