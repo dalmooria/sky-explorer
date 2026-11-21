@@ -497,7 +497,7 @@ describe('fix round 2', () => {
     const b = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, BINO.o);
     expect(b.ring).toBe('ears');
     expect(b.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);
-    expect(b.steps.some((x) => x.textKo.includes('옆으로'))).toBe(false);
+    expect(b.steps.some((x) => x.textKo.includes('서 있어서'))).toBe(false);
     expect(b.steps.some((x) => x.id === 'saturn-ring-ears')).toBe(true);
     for (const tilt of [0, 2]) {
       const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, T8_X.o);
