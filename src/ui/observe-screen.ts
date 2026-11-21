@@ -1,10 +1,11 @@
 import { bodyState } from '../astro/bodies';
 import { observability, tooCloseToSun, type Observability } from '../astro/observability';
 import { moonWash } from '../astro/sky-light';
+import { j2000ToHorizontal, targetJ2000 } from '../astro/target-position';
 import { createSkyTable, suggest, suggestClearOfSun, type SkyTable, type Suggestion } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
-import { zenithAngleDeg } from '../observe/eyepiece-geometry';
+import { zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
 import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawResult, type Note, type ObserveFrame, type Zoom } from '../observe/frame';
 import { equipmentLabel, type ImageOrientation } from '../optics/equipment';
 import { EYE_PUPIL_MM, opticsOf, type Basis, type OpticsResult } from '../optics/optics';
@@ -48,7 +49,7 @@ const ZOOM_BUTTON: Record<Zoom, string> = { 1: '가까이 보기', 4: '더 가�
 const TEXT_MIN_PX = 88;
 /** 가로 화면에서 오른쪽 열의 최소 너비(px). */
 const RIGHT_COLUMN_MIN_PX = 240;
-const GAP_PX = 6;
+const GAP_PX = 4;
 const LANDSCAPE_MAX_HEIGHT_PX = 480;
 
 export interface ObserveScreen {
@@ -111,6 +112,7 @@ export function easySentence(o: OpticsResult, isEye: boolean): string {
 
 interface NumberRow {
   el: HTMLElement;
+  label: HTMLElement;
   value: HTMLElement;
   basis: HTMLElement;
   extra: HTMLElement;
@@ -129,24 +131,26 @@ function makeRow(label: string): NumberRow {
   extra.className = 'os-row-extra';
   extra.hidden = true;
   el.append(l, value, basis, extra);
-  return { el, value, basis, extra };
+  return { el, label: l, value, basis, extra };
 }
 
 const ROW_LABELS = [
   '배율', '실제 시야', '구경', '사출동공', '집광력', '분해능', '가장 작은 세부', '한계 등급',
   '지금 하늘에서의 한계 등급', '최대 유효 배율', '상의 방향', '대상의 겉보기 크기',
 ] as const;
+const DOUBLE_LABEL = '별 사이 간격';
+const SIZE_LABEL = '대상의 겉보기 크기';
 type RowLabel = (typeof ROW_LABELS)[number];
 
 /** 대상의 겉보기 크기와 그 근거. 크기 자료가 없으면 null. */
-function apparentSize(t: Target, place: Place, when: Date): { value: string; basis: Basis } | null {
+function apparentSize(t: Target, place: Place, when: Date): { label: string; value: string; basis: Basis } | null {
   if (t.body) {
     const arcsec = bodyState(t.body, place, when).angularDiameterArcsec;
-    return { value: arcsec >= 300 ? `${arcsecText(arcsec)} (${Math.round(arcsec / 60)}′)` : arcsecText(arcsec), basis: 'calculated' };
+    return { label: SIZE_LABEL, value: arcsec >= 300 ? `${arcsecText(arcsec)} (${Math.round(arcsec / 60)}′)` : arcsecText(arcsec), basis: 'calculated' };
   }
-  if (t.sizeArcmin) return { value: `${trim(t.sizeArcmin.major)}′`, basis: t.sizeArcmin.basis === 'derived' ? 'derived' : 'cited' };
+  if (t.sizeArcmin) return { label: SIZE_LABEL, value: `${trim(t.sizeArcmin.major)}′`, basis: t.sizeArcmin.basis === 'derived' ? 'derived' : 'cited' };
   const comps = t.double?.components ?? [];
-  if (comps.length > 0) return { value: arcsecText(Math.max(...comps.map((c) => c.sepArcsec))), basis: 'cited' };
+  if (comps.length > 0) return { label: DOUBLE_LABEL, value: arcsecText(Math.max(...comps.map((c) => c.sepArcsec))), basis: 'cited' };
   return null;
 }
 
@@ -170,7 +174,9 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   const closeBtn = button('ctl-btn os-close', '닫기');
   const equipEl = document.createElement('p');
   equipEl.className = 'os-equip';
-  head.append(nameEl, closeBtn, equipEl);
+  const titleEl = div('os-title');
+  titleEl.append(nameEl, equipEl);
+  head.append(titleEl, closeBtn);
 
   const canvasWrap = div('os-canvas-wrap');
   const canvas = document.createElement('canvas');
@@ -198,8 +204,11 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     el.className = cls;
     return el;
   };
+  const guidanceEl = div('os-guidance');
+  guidanceEl.hidden = true;
   const warnEl = p('os-warn');
   const stateEl = p('os-state');
+  const stateOkEl = p('os-state-ok'); // 지금 볼 수 있다는 말은 급하지 않아 스크롤 칸에 둔다
   const suggestEl = p('os-suggest');
   const goBtn = button('ctl-btn os-goto', '');
   const cityBtn = button('ctl-btn os-city', CITY_BUTTON);
@@ -218,10 +227,12 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   const realNoteEl = p('os-real-note');
   realNoteEl.textContent = REAL_DATA_NOTE;
   numbersEl.append(realNoteEl);
-  for (const el of [warnEl, suggestEl, goBtn, cityBtn, pendingEl, orientEl]) el.hidden = true;
-  scroll.append(warnEl, stateEl, suggestEl, goBtn, cityBtn, easyEl, pendingEl, orientEl, notesEl, numbersEl);
+  for (const el of [warnEl, stateEl, stateOkEl, suggestEl, goBtn, cityBtn, pendingEl, orientEl]) el.hidden = true;
+  // 꼭 읽어야 하는 안내(해 경고, 볼 수 없는 까닭, 이동 단추)는 스크롤하지 않는 칸에 둔다.
+  guidanceEl.append(warnEl, stateEl, suggestEl, goBtn, cityBtn);
+  scroll.append(stateOkEl, easyEl, pendingEl, orientEl, notesEl, numbersEl);
 
-  body.append(head, canvasWrap, approxEl, buttons, scroll);
+  body.append(head, canvasWrap, approxEl, guidanceEl, buttons, scroll);
   root.append(body);
   container.append(root);
 
@@ -233,6 +244,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   let table: { key: string; table: SkyTable } | null = null;
   let goInstant: Date | null = null;
   let noteSignature = '';
+  let drawerFailureLogged = false;
   let layoutSide = 0;
   let ctx: CanvasRenderingContext2D | null = null;
   let ctxTried = false;
@@ -240,20 +252,33 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   const canvasSize = deps.canvasSize ?? (() => ({ width: layoutSide, height: layoutSide }));
 
   // ---- 배치: 관측창은 한 변이 같은 정사각형. 나머지는 CSS 가 맡는다.
+  // 세로 화면: 이름 줄, 관측창, 근사 표시, (안내), 단추 줄을 먼저 두고 남는 자리를 관측창(200px 이상)과 글 칸이 나눈다.
+  //   안내가 있으면 글 칸은 0 까지 줄어든다. 200px 관측창과 고정 줄이 다 들어가지 않으면(키 작은 폰)
+  //   마지막 수단으로 이름 줄 아래 전체가 스크롤한다(.os-tight): 아래 판 밑으로 넘치지 않는다.
+  // 가로 화면: 왼쪽에 관측창(높이에 맞춤), 오른쪽 열의 고정 줄이 높이를 넘으면 마찬가지로 스크롤한다.
   function layout(): void {
     const W = body.clientWidth;
     const H = body.clientHeight;
     if (!W || !H) return;
     const landscape = root.clientWidth > root.clientHeight && root.clientHeight <= LANDSCAPE_MAX_HEIGHT_PX;
     root.classList.toggle('os-landscape', landscape);
+    root.classList.remove('os-tight'); // 줄 높이는 스크롤 방식과 상관없이 잰다
+    const guide = guidanceEl.hidden ? 0 : guidanceEl.offsetHeight;
     let side: number;
+    let tight: boolean;
     if (landscape) {
-      side = Math.min(H, W - RIGHT_COLUMN_MIN_PX);
+      side = Math.max(MIN_CIRCLE_PX, Math.floor(Math.min(H, W - RIGHT_COLUMN_MIN_PX)));
+      const fixed = head.offsetHeight + buttons.offsetHeight + approxEl.offsetHeight + guide;
+      tight = fixed + (guide ? 3 : 2) * GAP_PX > H;
     } else {
-      const rowsH = head.offsetHeight + approxEl.offsetHeight + buttons.offsetHeight + 4 * GAP_PX;
-      side = Math.min(W, H - rowsH - TEXT_MIN_PX);
+      const fixed = head.offsetHeight + approxEl.offsetHeight + guide + buttons.offsetHeight;
+      const gaps = (guide ? 5 : 4) * GAP_PX;
+      const free = H - fixed - gaps; // 관측창과 글 칸이 나눌 높이
+      tight = free < MIN_CIRCLE_PX;
+      side = tight ? MIN_CIRCLE_PX : Math.max(MIN_CIRCLE_PX, Math.floor(Math.min(W, free - (guide ? 0 : TEXT_MIN_PX))));
+      side = Math.min(side, Math.max(MIN_CIRCLE_PX, W));
     }
-    side = Math.max(MIN_CIRCLE_PX, Math.floor(side));
+    root.classList.toggle('os-tight', tight);
     layoutSide = side;
     root.style.setProperty('--os-side', `${side}px`);
   }
@@ -270,10 +295,11 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     return memo;
   }
 
-  function showNotes(notes: Note[], unavailable: boolean): void {
+  function showNotes(targetId: string, notes: Note[], unavailable: boolean): void {
     setHidden(pendingEl, !unavailable);
     setText(pendingEl, unavailable ? PENDING_TEXT : '');
-    const sig = notes.map((n) => `${n.text}|${n.basis ?? ''}`).join('\n');
+    // 대상이 다르면 안내도 다르다: 다른 대상의 안내가 남지 않게 목록을 비우고 시작한다.
+    const sig = `${targetId}\n${notes.map((n) => `${n.text}|${n.basis ?? ''}`).join('\n')}`;
     if (sig === noteSignature) return;
     noteSignature = sig;
     notesEl.replaceChildren(
@@ -313,6 +339,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setRow('최대 유효 배율', isEye ? '맨눈이라 해당 없어' : `${Math.round(o.maxUsefulMagnification)}배`, 'derived');
     setRow('상의 방향', ORIENTATION_TEXT[o.orientation], 'derived');
     const size = apparentSize(t, place, when);
+    setText(rows['대상의 겉보기 크기'].label, size ? size.label : SIZE_LABEL);
     setRow('대상의 겉보기 크기', size ? size.value : NO_SIZE_TEXT, size ? size.basis : null);
   }
 
@@ -344,7 +371,6 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       close('parent');
       return;
     }
-    layout();
     const { place, instant, equipment } = c;
     const o = opticsOf(equipment);
     const isEye = equipment.kind === 'eye';
@@ -391,7 +417,13 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setText(zoomBtn, ZOOM_BUTTON[zoom]);
     setText(warnEl, sunClose ? SUN_WARNING : '');
     setHidden(warnEl, !sunClose);
-    setText(stateEl, STATE_TEXT[info.state as Observability]);
+    // 해 가까이에는 해 경고만 보인다(상태 문장이 "지금 보기 좋아!"라고 하면 안 된다).
+    const stateText = sunClose ? '' : STATE_TEXT[info.state as Observability];
+    const urgent = info.state === 'below' || info.state === 'tooBright';
+    setText(stateEl, urgent ? stateText : '');
+    setHidden(stateEl, !urgent || sunClose);
+    setText(stateOkEl, urgent ? '' : stateText);
+    setHidden(stateOkEl, urgent || sunClose);
     setText(suggestEl, suggestion);
     setHidden(suggestEl, suggestion === '');
     setText(goBtn, goLabel ?? '');
@@ -400,32 +432,49 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     const orientNote = ORIENTATION_NOTE[o.orientation] ?? '';
     setText(orientEl, orientNote);
     setHidden(orientEl, orientNote === '');
+    setHidden(guidanceEl, [warnEl, stateEl, suggestEl, goBtn, cityBtn].every((el) => el.hidden));
+    layout();
 
     // 관측창
     const px = canvasSize();
     const context = px.width >= 1 && px.height >= 1 ? getContext() : null;
-    const frame = makeFrame(px.width >= 1 && px.height >= 1 ? px : { width: MIN_CIRCLE_PX, height: MIN_CIRCLE_PX }, o, zoom, zenithAngleDeg({ azDeg: info.azDeg, altDeg: info.altDeg }, place.latDeg), sky);
+    const frame = makeFrame(px.width >= 1 && px.height >= 1 ? px : { width: MIN_CIRCLE_PX, height: MIN_CIRCLE_PX }, o, zoom, zenithAngleJ2000Deg(targetJ2000(t, place, instant), j2000ToHorizontal(place, instant)), sky);
     fillNumbers(t, place, instant, o, isEye, frame.limitingMag);
 
     const canDraw = info.state !== 'below' && !sunClose;
     const drawer = canDraw ? drawers[t.kind] : undefined;
     let result: DrawResult = { notes: [] };
+    let failed = false;
     if (context) {
       const dpr = sizeCanvas(px.width, px.height);
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       context.clearRect(0, 0, px.width, px.height);
       if (drawer) {
+        // 그리는 함수가 던져도 save/restore 가 맞고, 깨진 그림 대신 "준비 중" 글을 보인다. 다음 그리기에서 다시 해 본다.
         context.save();
-        drawFrameBackground(context, frame);
-        result = drawer(context, frame, { target: t, place, when: instant, skyStars: deps.skyStars });
-        context.restore();
+        try {
+          drawFrameBackground(context, frame);
+          result = drawer(context, frame, { target: t, place, when: instant, skyStars: deps.skyStars });
+          drawerFailureLogged = false;
+        } catch (err) {
+          failed = true;
+          if (!drawerFailureLogged) {
+            drawerFailureLogged = true;
+            console.error(err);
+          }
+        } finally {
+          context.restore();
+        }
+        if (failed) {
+          context.clearRect(0, 0, px.width, px.height);
+          drawEmptyCircle(context, frame);
+        }
       } else {
         drawEmptyCircle(context, frame);
       }
-    } else if (drawer) {
-      // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글만 보여 준다.
     }
-    showNotes(result.notes, canDraw && !drawer);
+    // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글만 보여 준다.
+    showNotes(t.id, failed ? [] : result.notes, (canDraw && !drawer) || failed);
   }
 
   function drawEmptyCircle(context: CanvasRenderingContext2D, frame: ObserveFrame): void {
@@ -478,6 +527,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     zoom = 1;
     memo = null;
     noteSignature = '';
+    notesEl.replaceChildren(); // 지난 대상의 안내가 남지 않게
     root.hidden = false;
     render();
     scroll.scrollTop = 0;
@@ -502,10 +552,19 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   // 크기가 바뀌면(창, 아래 판 접힘, 위 판 높이) 다시 배치하고 그린다.
   let resizeObserver: ResizeObserver | null = null;
   const onResize = () => markDirty();
+  /** 크기 감시는 그림이 보이기 전에 불린다: 기다리지 않고 바로 다시 잰다(아래 판이 접힌 뒤 한 프레임 틀린 크기가 보이지 않게). */
+  const onBoxResize = () => {
+    if (!isOpen) return;
+    if (pending !== null) {
+      cancelFrame(pending);
+      pending = null;
+    }
+    render();
+  };
   function startObservers(): void {
     window.addEventListener('resize', onResize);
     if (typeof ResizeObserver === 'function' && !resizeObserver) {
-      resizeObserver = new ResizeObserver(onResize);
+      resizeObserver = new ResizeObserver(onBoxResize);
       resizeObserver.observe(root);
     }
   }

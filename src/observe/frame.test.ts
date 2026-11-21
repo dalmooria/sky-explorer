@@ -137,3 +137,29 @@ describe('drawFrameBackground', () => {
     expect(day).toBeGreaterThan(90);
   });
 });
+
+describe('makeFrame: 어긋난 입력', () => {
+  test('아주 작은 캔버스에서도 반지름이 음수가 아니다', () => {
+    expect(makeFrame({ width: 0, height: 0 }, optics(1), 1, 0, NIGHT).radiusPx).toBe(0);
+    expect(makeFrame({ width: 5, height: 5 }, optics(1), 1, 0, NIGHT).radiusPx).toBe(0);
+  });
+  test('보이는 시야가 0 이하이거나 끝없으면 px 는 0', () => {
+    expect(makeFrame(SIZE, optics(0), 1, 0, NIGHT).px(0.5)).toBe(0);
+    expect(makeFrame(SIZE, optics(-1), 1, 0, NIGHT).px(0.5)).toBe(0);
+    expect(makeFrame(SIZE, optics(Infinity), 1, 0, NIGHT).px(0.5)).toBe(0);
+    expect(makeFrame(SIZE, optics(NaN), 1, 0, NIGHT).px(0.5)).toBe(0);
+  });
+  test('해 고도나 달빛이 NaN 이면 밝다고 보고(1) 한계 등급은 유한하다', () => {
+    const o = opticsOf(scope('astromaster-70az', 'astromaster-20mm'));
+    for (const sky of [
+      { sunAltDeg: NaN, moonAltDeg: -10, moonWash: 0 },
+      { sunAltDeg: -40, moonAltDeg: 20, moonWash: NaN },
+      { sunAltDeg: Infinity, moonAltDeg: NaN, moonWash: NaN },
+    ]) {
+      const f = makeFrame(SIZE, o, 1, 0, sky);
+      expect(f.skyBrightness).toBe(1);
+      expect(Number.isFinite(f.limitingMag)).toBe(true);
+      expect(f.limitingMag).toBeLessThanOrEqual(o.limitingMag);
+    }
+  });
+});

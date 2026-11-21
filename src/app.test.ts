@@ -900,8 +900,14 @@ describe('createApp: observe screen (task 10)', () => {
     const go = q<HTMLButtonElement>('.observe-screen .os-goto');
     expect(go.hidden).toBe(false);
     const before = app.store.get().instant.getTime();
+    // 재생이 먼저 멈추고 그다음 순간이 옮겨진다
+    const order: string[] = [];
+    const stop = vi.spyOn(app.controls, 'stopPlayback').mockImplementation(() => void order.push('stop'));
+    app.store.subscribe((_c, changed) => changed.instant && order.push('instant'));
     click(go);
     expect(app.store.get().instant.getTime()).toBeGreaterThan(before);
+    expect(order).toEqual(['stop', 'instant']);
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   test('the telescope prompt is hidden while the screen is open and comes back when it closes', () => {

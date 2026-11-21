@@ -72,3 +72,33 @@ export function offsetFromCentre(
   if (east === 0 && north === 0) return { sepDeg: 0, paDeg: 0 };
   return { sepDeg, paDeg: norm360(Math.atan2(east, north) / DEG) };
 }
+
+/**
+ * 시차각을 J2000 의 북쪽을 기준으로 잰다. 방향각(PA)은 J2000 인데 `zenithAngleDeg` 는 그 날짜의 북쪽에서 재므로,
+ * 세차 때문에 장이 통째로 돌아간다(2026년에 0.43°까지, 1900·2100년에는 1.6°까지). 이 함수는 중심과,
+ * 중심에서 J2000 으로 1′ 북쪽의 점을 같은 변환(`toHorizontal`: J2000 적경·적위 → 방위·고도, 세차를 넣은 것)으로 지평 좌표에 옮겨
+ * 그 방향에서 천정 쪽을 재므로 장이 하늘과 맞는다. 부호는 `zenithAngleDeg` 와 같다(변환에 세차가 없으면 같은 값).
+ * J2000 의 극 가까이(적위 89° 넘음)에서는 남쪽 1′ 점을 쓰고 180° 를 더한다. 천정에서는 0.
+ */
+export function zenithAngleJ2000Deg(
+  centre: { raHours: number; decDeg: number },
+  toHorizontal: (raHours: number, decDeg: number) => Horizontal,
+): number {
+  const stepDeg = 1 / 60;
+  const south = centre.decDeg > 89;
+  const other = toHorizontal(centre.raHours, centre.decDeg + (south ? -stepDeg : stepDeg));
+  const c = toHorizontal(centre.raHours, centre.decDeg);
+  if (c.altDeg >= 90 - 1e-9) return 0;
+  // 지평 구면(고도 = 위도, 방위 = 경도)에서 중심에서 점으로 가는 방향을 천정 쪽(위)에서 방위가 커지는 쪽으로 잰 각도.
+  // 하늘을 올려다본 화면에서 방위가 커지는 쪽은 방향각이 커지는 쪽(북에서 동)과 거울이라서, 이것이 그대로 시차각이다.
+  const p1 = c.altDeg * DEG;
+  const p2 = other.altDeg * DEG;
+  const dAz = (other.azDeg - c.azDeg) * DEG;
+  const y = Math.sin(dAz) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dAz);
+  if (Math.hypot(x, y) < 1e-15) return 0;
+  const bearing = Math.atan2(y, x) / DEG; // J2000 북쪽(또는 남쪽)이 위에서 시계 방향으로 얼마인가
+  const q = noNegZero(bearing + (south ? 180 : 0));
+  const n = ((q + 180) % 360 + 360) % 360 - 180; // [-180, 180)
+  return n <= -180 ? 180 : n;
+}

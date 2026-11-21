@@ -131,6 +131,7 @@ const q = <T extends Element = HTMLElement>(sel: string) => root().querySelector
 const btn = (text: string) => [...root().querySelectorAll('button')].find((b) => b.textContent === text)!;
 const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 const scrollText = () => q('.os-scroll').textContent ?? '';
+const guideText = () => q('.os-guidance').textContent ?? '';
 
 describe('열기', () => {
   test('대상이 있으면 화면 요소가 모두 나온다', () => {
@@ -353,9 +354,13 @@ describe('수치', () => {
     const dbl = TARGETS.find((t) => t.id === 'albireo')!;
     const widest = Math.max(...dbl.double!.components.map((c) => c.sepArcsec));
     buildWith(NAKED_EYE, 'albireo');
-    expect(rows()['대상의 겉보기 크기']).toMatchObject({ basis: '출처 있음' });
-    expect(rows()['대상의 겉보기 크기'].value).toContain(String(Math.round(widest * 10) / 10).replace(/\.0$/, ''));
-    expect(rows()['대상의 겉보기 크기'].value).toMatch(/″$/);
+    expect(rows()['대상의 겉보기 크기']).toBeUndefined(); // 간격은 크기가 아니다
+    expect(rows()['별 사이 간격']).toMatchObject({ basis: '출처 있음' });
+    expect(rows()['별 사이 간격'].value).toContain(String(Math.round(widest * 10) / 10).replace(/\.0$/, ''));
+    expect(rows()['별 사이 간격'].value).toMatch(/″$/);
+    buildWith(NAKED_EYE, 'pleiades'); // 다른 대상으로 가면 이름이 돌아온다
+    expect(rows()['대상의 겉보기 크기']).toBeDefined();
+    expect(rows()['별 사이 간격']).toBeUndefined();
   });
   test('크기 자료가 없는 대상은 "이 대상은 크기 자료가 없어"', () => {
     // 크기도 각지름도 이중성 간격도 없는 가짜 대상을 쓰는 대신, 모든 실제 대상이 어느 한 값을 갖는지 확인한다
@@ -397,7 +402,7 @@ describe('볼 수 없을 때', () => {
     mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
     screen.open();
     expect(drawn).toHaveLength(0);
-    expect(scrollText()).toContain(STATE_TEXT.below);
+    expect(guideText()).toContain(STATE_TEXT.below);
     const go = q<HTMLButtonElement>('.os-goto');
     expect(go.hidden).toBe(false);
     expect(go.textContent).toBe('보기 좋은 시간으로 이동');
@@ -408,7 +413,7 @@ describe('볼 수 없을 때', () => {
     mocks.obs = () => info('below', { altDeg: -20 });
     mocks.suggest = () => ({ kind: 'neverRises' });
     screen.open();
-    expect(scrollText()).toContain('여기서는 볼 수 없어. 다른 도시로 가 볼까?');
+    expect(guideText()).toContain('여기서는 볼 수 없어. 다른 도시로 가 볼까?');
     expect(q('.os-goto').hidden).toBe(true);
     const city = q<HTMLButtonElement>('.os-city');
     expect(city.hidden).toBe(false);
@@ -420,7 +425,7 @@ describe('볼 수 없을 때', () => {
     mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T10:00:00Z'), quality: 'ok', withinDay: true });
     screen.open();
     expect(drawn).toHaveLength(1);
-    expect(scrollText()).toContain(STATE_TEXT.tooBright);
+    expect(guideText()).toContain(STATE_TEXT.tooBright);
     expect(q('.os-goto').textContent).toBe('볼 수 있는 시간으로 이동');
     expect(q('.os-goto').hidden).toBe(false);
   });
@@ -440,7 +445,7 @@ describe('해 가까이 (R22)', () => {
     mocks.clear = () => new Date('2026-11-21T11:00:00Z');
     screen.open();
     expect(drawn).toHaveLength(0);
-    expect(scrollText()).toContain(SUN_WARNING);
+    expect(guideText()).toContain(SUN_WARNING);
     const go = q<HTMLButtonElement>('.os-goto');
     expect(go.hidden).toBe(false);
     expect(go.textContent).toBe('해에서 멀어진 때로 이동');
@@ -451,13 +456,13 @@ describe('해 가까이 (R22)', () => {
     mocks.obs = near;
     mocks.clear = () => null;
     screen.open();
-    expect(scrollText()).toContain(SUN_WARNING);
+    expect(guideText()).toContain(SUN_WARNING);
     expect(q('.os-goto').hidden).toBe(true);
   });
   test('경고는 평소에는 숨는다', () => {
     mocks.obs = () => info('good');
     screen.open();
-    expect(scrollText()).not.toContain(SUN_WARNING);
+    expect(guideText()).not.toContain(SUN_WARNING);
   });
   test('확대해 보이는 폭이 좁아져도 판정은 실제 시야(확대 1)로 한다', () => {
     // 맨눈: 실제 시야 60° → 한계 max(15, 35) = 35°. 간격 20° 는 가깝다. 확대 16 의 보이는 폭 3.75° 였다면 15° 라 가깝지 않다.
@@ -469,7 +474,7 @@ describe('해 가까이 (R22)', () => {
     click(q('.os-zoom-btn'));
     runFrame();
     expect(drawn).toHaveLength(0);
-    expect(scrollText()).toContain(SUN_WARNING);
+    expect(guideText()).toContain(SUN_WARNING);
     expect(mocks.clearCalls.every((f) => f === 60)).toBe(true);
   });
   test('해가 진 뒤(해 고도 ≤ −1°)에는 간격이 가까워도 경고가 없다', () => {
@@ -477,7 +482,7 @@ describe('해 가까이 (R22)', () => {
     mocks.suggest = () => null;
     screen.open();
     expect(drawn).toHaveLength(1);
-    expect(scrollText()).not.toContain(SUN_WARNING);
+    expect(guideText()).not.toContain(SUN_WARNING);
   });
 });
 
@@ -657,22 +662,195 @@ describe('제안 다시 계산하기 (시트와 같은 때)', () => {
 });
 
 describe('배치', () => {
-  test('글과 수치는 스크롤되는 영역 안에, 확대·닫기 단추와 관측창과 근사 표시는 그 밖에 있다', () => {
+  test('읽어야 하는 안내는 스크롤 밖, 쉬운 설명·방향 안내·그리는 함수의 안내·수치는 스크롤 안, 관측창과 단추 줄은 그 밖', () => {
+    mocks.obs = () => info('below', { altDeg: -20 });
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
+    store.setEquipment(SCOPE_130);
     screen.open();
     const scroll = q('.os-scroll');
-    for (const sel of ['.os-easy', '.os-state', '.os-orient', '.os-notes', '.os-numbers', '.os-goto']) expect(scroll.contains(q(sel)), sel).toBe(true);
-    for (const sel of ['canvas.os-canvas', '.os-zoom-btn', '.os-approx', '.os-numbers-btn', '.os-name', '.os-equip']) expect(scroll.contains(q(sel)), sel).toBe(false);
-    expect(btn('닫기') && scroll.contains(btn('닫기'))).toBe(false);
+    const guide = q('.os-guidance');
+    for (const sel of ['.os-easy', '.os-orient', '.os-notes', '.os-numbers']) expect(scroll.contains(q(sel)), sel).toBe(true);
+    for (const sel of ['.os-state', '.os-suggest', '.os-goto', '.os-city', '.os-warn']) {
+      expect(guide.contains(q(sel)), sel).toBe(true);
+      expect(scroll.contains(q(sel)), sel).toBe(false);
+    }
+    for (const sel of ['canvas.os-canvas', '.os-zoom-btn', '.os-approx', '.os-numbers-btn', '.os-name', '.os-equip', '.os-close']) {
+      expect(scroll.contains(q(sel)), sel).toBe(false);
+      expect(guide.contains(q(sel)), sel).toBe(false);
+    }
   });
-  test('DOM 순서: 이름 줄, 관측창, 근사 표시, 단추 줄, 스크롤 영역', () => {
+  test('DOM 순서: 이름 줄, 관측창, 근사 표시, 안내, 단추 줄, 스크롤 영역', () => {
     screen.open();
     const order = [...q('.os-body').children].map((c) => c.className.split(' ')[0]);
-    expect(order).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-buttons', 'os-scroll']);
+    expect(order).toEqual(['os-head', 'os-canvas-wrap', 'os-approx', 'os-guidance', 'os-buttons', 'os-scroll']);
   });
-  test('캔버스의 뒷면 크기는 CSS 크기 × 기기 픽셀 비율(최대 2)', () => {
+  test('안내 칸은 비어 있으면 숨고, 볼 수 있다는 문장은 스크롤 칸에 있다', () => {
+    mocks.obs = () => info('good');
     screen.open();
-    const c = q<HTMLCanvasElement>('canvas.os-canvas');
-    expect(c.width).toBe(300 * Math.min(window.devicePixelRatio || 1, 2));
-    expect(c.style.width).toBe('300px');
+    expect(q('.os-guidance').hidden).toBe(true);
+    expect(q('.os-scroll').contains(q('.os-state-ok'))).toBe(true);
+    expect(q('.os-state-ok').textContent).toBe(STATE_TEXT.good);
+    mocks.obs = () => info('below', { altDeg: -5 });
+    mocks.suggest = () => null;
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    expect(q('.os-guidance').hidden).toBe(false);
+    expect(q('.os-state').textContent).toBe(STATE_TEXT.below);
+    expect(q('.os-state-ok').hidden).toBe(true);
+  });
+  test('캔버스의 뒷면 크기는 CSS 크기 × 기기 픽셀 비율(최대 2): 비율 3 이어도 2 배', () => {
+    const had = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+    Object.defineProperty(window, 'devicePixelRatio', { value: 3, configurable: true });
+    try {
+      screen.open();
+      const c = q<HTMLCanvasElement>('canvas.os-canvas');
+      expect(c.width).toBe(600);
+      expect(c.height).toBe(600);
+      expect(c.style.width).toBe('300px');
+      expect(fake.log.calls.find((x) => x.op === 'setTransform')!.args).toEqual([2, 0, 0, 2, 0, 0]);
+    } finally {
+      if (had) Object.defineProperty(window, 'devicePixelRatio', had);
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+    }
+  });
+  test('비율 1.5 는 그대로 1.5 배', () => {
+    const had = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
+    try {
+      screen.open();
+      expect(q<HTMLCanvasElement>('canvas.os-canvas').width).toBe(450);
+    } finally {
+      if (had) Object.defineProperty(window, 'devicePixelRatio', had);
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+    }
+  });
+  test('창 크기가 바뀌면 한 프레임만 예약하고, 그때 크기를 다시 재서 다시 그린다', () => {
+    screen.open();
+    const n0 = drawn.length;
+    size = { width: 240, height: 240 };
+    window.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('resize'));
+    expect(pendingFrames()).toBe(1);
+    runFrame();
+    expect(drawn).toHaveLength(n0 + 1);
+    expect(q<HTMLCanvasElement>('canvas.os-canvas').style.width).toBe('240px');
+    expect(drawn.at(-1)!.frame.radiusPx).toBe(116);
+  });
+  test('크기 감시(ResizeObserver)가 불리면 기다리지 않고 바로 다시 재서 그린다', () => {
+    const had = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    let notify: () => void = () => {};
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      constructor(cb: () => void) { notify = cb; }
+      observe() {}
+      disconnect() {}
+    };
+    try {
+      screen.open();
+      const n0 = drawn.length;
+      size = { width: 260, height: 260 };
+      notify();
+      expect(drawn).toHaveLength(n0 + 1);
+      expect(q<HTMLCanvasElement>('canvas.os-canvas').style.width).toBe('260px');
+      expect(pendingFrames()).toBe(0);
+      click(btn('닫기'));
+      const n1 = drawn.length;
+      notify(); // 닫힌 뒤에는 그리지 않는다
+      expect(drawn).toHaveLength(n1);
+    } finally {
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = had;
+    }
+  });
+});
+
+describe('안내와 상태', () => {
+  test.each(['good', 'ok'] as const)('해 가까이(%s): 상태 문장과 일반 제안은 숨고 해 경고와 이동 단추만 보인다', (state) => {
+    mocks.obs = () => info(state, { sunAltDeg: 30, sunSeparationDeg: 3 });
+    mocks.clear = () => new Date('2026-11-21T11:00:00Z');
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T14:00:00Z'), quality: 'good', withinDay: true });
+    screen.open();
+    expect(guideText()).toContain(SUN_WARNING);
+    expect(q('.os-goto').textContent).toBe('해에서 멀어진 때로 이동');
+    expect(q('.os-state').hidden).toBe(true);
+    expect(q('.os-state-ok').hidden).toBe(true);
+    expect(root().textContent).not.toContain(STATE_TEXT.good);
+    expect(root().textContent).not.toContain(STATE_TEXT.ok);
+    expect(q('.os-suggest').hidden).toBe(true);
+    expect(mocks.suggestCalls).toBe(0);
+  });
+});
+
+describe('안내(notes)', () => {
+  test('다시 열면 지난 대상의 안내가 남지 않는다', () => {
+    mocks.obs = () => info('good');
+    drawerResult = { notes: [{ text: '노트A', basis: 'derived' }] };
+    screen.open();
+    expect(q('.os-notes').textContent).toContain('노트A');
+    click(btn('닫기'));
+    drawerResult = { notes: [] };
+    store.setTarget('jupiter');
+    screen.open();
+    expect(q('.os-notes').children).toHaveLength(0);
+    expect(q('.os-notes').textContent).toBe('');
+  });
+  test('열려 있는 채 대상이 바뀌어도 안내는 그 대상의 것이다', () => {
+    mocks.obs = () => info('good');
+    drawerResult = { notes: [{ text: '노트A' }] };
+    screen.open();
+    drawerResult = { notes: [] };
+    store.setTarget('jupiter');
+    runFrame();
+    expect(q('.os-notes').textContent).toBe('');
+  });
+});
+
+describe('그리는 함수가 던질 때', () => {
+  test('save/restore 가 맞고, 준비 중 글을 보이고, 화면은 계속 쓸 수 있고, 다음 그리기에서 다시 해 본다(오류는 한 번만 남긴다)', () => {
+    mocks.obs = () => info('good');
+    let calls = 0;
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    const thrower = (ctx: CanvasRenderingContext2D) => {
+      calls++;
+      ctx.save(); // 던지기 전에 자기 save 를 하나 더 했다면 그건 그리는 함수의 몫이다: 여기서는 하지 않는다
+      ctx.restore();
+      throw new Error('boom');
+    };
+    build({ drawers: Object.fromEntries(ALL_KINDS.map((k) => [k, thrower])) });
+    mocks.obs = () => info('good');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => screen.open()).not.toThrow();
+      const count = (op: string) => fake.log.calls.filter((c) => c.op === op).length;
+      expect(count('save')).toBe(count('restore'));
+      expect(fake.log.clipActive()).toBe(false);
+      expect(q('.os-pending').hidden).toBe(false);
+      expect(q('.os-pending').textContent).toBe('이 대상의 관측 화면은 아직 준비 중이야.');
+      expect(err).toHaveBeenCalledTimes(1);
+      store.setInstant(new Date(T0.getTime() + 60_000));
+      runFrame();
+      expect(calls).toBe(2); // 다시 해 봤다
+      expect(count('save')).toBe(count('restore'));
+      expect(err).toHaveBeenCalledTimes(1); // 같은 오류를 또 남기지 않는다
+      click(btn('가까이 보기')); // 화면은 계속 쓸 수 있다
+      runFrame();
+      expect(q('.os-zoom').textContent).toBe('확대 4배');
+      expect(q('.os-numbers-btn')).toBeTruthy();
+    } finally {
+      err.mockRestore();
+    }
+  });
+  test('나중에 잘 그려지면 준비 중 글이 사라진다', () => {
+    mocks.obs = () => info('good');
+    let fail = true;
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ drawers: Object.fromEntries(ALL_KINDS.map((k) => [k, () => { if (fail) throw new Error('x'); return { notes: [] }; }])) });
+    mocks.obs = () => info('good');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    screen.open();
+    expect(q('.os-pending').hidden).toBe(false);
+    fail = false;
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    expect(q('.os-pending').hidden).toBe(true);
+    err.mockRestore();
   });
 });

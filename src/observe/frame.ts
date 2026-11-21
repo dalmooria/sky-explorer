@@ -46,6 +46,8 @@ const MOON_BRIGHTNESS = 0.15;
  * 달이 지평선 위에 있으면 0.15 × moonWash 를 더하고 1 에서 멈춘다. 측정값이 아니라 보기에 맞춘 값이다.
  */
 export function skyBrightnessOf(sky: SkyState): number {
+  // 값이 NaN 이거나 끝없으면 밝다고 본다(조심스러운 쪽: 해가 높을 수 있다고 가정).
+  if (!Number.isFinite(sky.sunAltDeg) || !Number.isFinite(sky.moonWash)) return 1;
   const sun = (sky.sunAltDeg - SKY_DARK_SUN_ALT_DEG) / (SKY_DAY_SUN_ALT_DEG - SKY_DARK_SUN_ALT_DEG);
   const moon = sky.moonAltDeg > 0 ? MOON_BRIGHTNESS * sky.moonWash : 0;
   return Math.min(1, Math.max(0, sun) + moon);
@@ -53,7 +55,11 @@ export function skyBrightnessOf(sky: SkyState): number {
 
 /** 하늘이 밝아서 줄어든 한계 등급(R7). */
 export function limitingMagIn(optics: OpticsResult, sky: SkyState): number {
-  return optics.limitingMag - skyLimitLoss(sky.sunAltDeg, sky.moonAltDeg, sky.moonWash);
+  // 값이 NaN 이거나 끝없으면 가장 많이 줄어든 쪽(한낮, 달이 높고 밝음)으로 본다.
+  const sun = Number.isFinite(sky.sunAltDeg) ? sky.sunAltDeg : 90;
+  const wash = Number.isFinite(sky.moonWash) ? sky.moonWash : 1;
+  const moonAlt = Number.isFinite(sky.moonAltDeg) ? sky.moonAltDeg : Number.isFinite(sky.moonWash) ? -90 : 90;
+  return optics.limitingMag - skyLimitLoss(sun, moonAlt, wash);
 }
 
 export function makeFrame(
@@ -63,7 +69,7 @@ export function makeFrame(
   zenithAngleDeg: number,
   sky: SkyState,
 ): ObserveFrame {
-  const radiusPx = Math.min(size.width, size.height) / 2 - MARGIN_PX;
+  const radiusPx = Math.max(0, Math.min(size.width, size.height) / 2 - MARGIN_PX);
   const shownFieldDeg = optics.trueFovDeg / zoom;
   return {
     cx: size.width / 2,
@@ -75,7 +81,8 @@ export function makeFrame(
     zenithAngleDeg,
     limitingMag: limitingMagIn(optics, sky),
     skyBrightness: skyBrightnessOf(sky),
-    px: (angleDeg) => (angleDeg / shownFieldDeg) * 2 * radiusPx,
+    // 보이는 시야가 0 이하이거나 끝없으면 0 (크기를 정할 수 없다)
+    px: (angleDeg) => (shownFieldDeg > 0 && Number.isFinite(shownFieldDeg) ? (angleDeg / shownFieldDeg) * 2 * radiusPx : 0),
   };
 }
 
@@ -104,6 +111,7 @@ function skyColour(brightness: number): string {
 }
 
 /** 확대 단계마다 다른 테두리: 1 은 실선, 4 와 16 은 간격이 다른 점선(화면만 보고도 단계를 안다). */
+const BORDER_WIDTH_PX = 2;
 const BORDER_DASH: Record<Zoom, number[]> = { 1: [], 4: [10, 6], 16: [2, 6] };
 
 /**
@@ -116,12 +124,13 @@ export function drawFrameBackground(ctx: CanvasRenderingContext2D, frame: Observ
   ctx.fillStyle = skyColour(frame.skyBrightness);
   ctx.fill();
 
+  // 테두리는 원 안쪽에 그린다: 굵기의 절반만큼 들여서 선이 자르기 원 밖으로 나가지 않게 한다.
   ctx.save();
   ctx.setLineDash(BORDER_DASH[frame.zoom]);
-  ctx.lineWidth = 2;
+  ctx.lineWidth = BORDER_WIDTH_PX;
   ctx.strokeStyle = '#8a93a8';
   ctx.beginPath();
-  ctx.arc(frame.cx, frame.cy, frame.radiusPx, 0, Math.PI * 2);
+  ctx.arc(frame.cx, frame.cy, Math.max(0, frame.radiusPx - BORDER_WIDTH_PX / 2), 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 

@@ -52,3 +52,14 @@ export function bodyState(body: BodyId, place: Place, when: Date): BodyState {
     angularDiameterArcsec,
   };
 }
+
+/**
+ * 천체의 J2000 적도 좌표(적경은 시, 적위는 도). 관측자 기준(시차)이고 광행차를 넣었다.
+ * `bodyState` 의 위치는 그 날짜의 적도에서 구한 것이라(ofdate = true) 방위·고도는 세차가 이미 들어 있다.
+ * 방향각 자료(Horizons, 고리 극 등)는 J2000 이라서, 장을 맞출 때는 이 좌표에서 J2000 의 북쪽을 쓴다.
+ */
+export function bodyJ2000(body: BodyId, place: Place, when: Date): { raHours: number; decDeg: number } {
+  const observer = new Observer(place.latDeg, place.lonDeg, place.elevationM);
+  const eq = Equator(BODY_MAP[body], when, observer, false, true);
+  return { raHours: eq.ra, decDeg: eq.dec };
+}
