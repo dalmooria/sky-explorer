@@ -7,6 +7,7 @@ import type { OpticsResult, Basis } from '../optics/optics';
 import type { Target, TargetKind } from '../targets/targets';
 import { drawCluster } from './draw-cluster';
 import { drawDouble } from './draw-double';
+import { drawFuzzy } from './draw-fuzzy';
 import { drawMoon } from './draw-moon';
 import { drawPlanet } from './draw-planet';
 
@@ -155,12 +156,15 @@ export function drawFrameBackground(ctx: CanvasRenderingContext2D, frame: Observ
   ctx.clip();
 }
 
-/** 작업 12, 14~16 이 종류마다 채운다. 해는 TargetKind 에 없으므로 그릴 길이 없다. */
+/** 작업 12, 14~16 이 종류마다 채운다(구상성단, 성운, 은하는 작업 16). 해는 TargetKind 에 없으므로 그릴 길이 없다. */
 export const DRAWERS: Partial<Record<TargetKind, DrawTarget>> = {
   moon: drawMoon,
   planet: drawPlanet,
   double: drawDouble,
   openCluster: drawCluster,
+  globular: drawFuzzy,
+  nebula: drawFuzzy,
+  galaxy: drawFuzzy,
 };
 
 /** 이 크기에서 화면이 눈보다 거칠어 보여 줄 수 없는 세부가 있을 때의 안내. */

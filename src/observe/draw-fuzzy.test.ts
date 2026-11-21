@@ -1,0 +1,520 @@
+// 구상성단, 성운, 은하 그리기 시험 (작업 16). 기대값은 이 파일 안에서 따로 적은 식으로 구한다(그리는 쪽의 도우미를 부르지 않는다).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import shippedStars from '../../public/data/stars.v1.json';
+import type { Star } from '../data/load';
+import { PLACES } from '../data/places';
+import { allEquipment, equipmentLabel, type Equipment } from '../optics/equipment';
+import { opticsOf } from '../optics/optics';
+import { TARGETS, targetById, type Target } from '../targets/targets';
+import { drawCluster } from './draw-cluster';
+import { drawFuzzy } from './draw-fuzzy';
+import { DOT_ENLARGED_NOTE } from './draw-saturn';
+import { createFakeContext, type Call } from './fake-context';
+import { starsInView } from './field-stars';
+import { DRAWERS, drawFrameBackground, makeFrame, ZOOM_HINT, type DrawInput, type ObserveFrame, type SkyState, type Zoom } from './frame';
+import { starRadiusPx } from './star-dot';
+
+const seoul = PLACES.find((p) => p.id === 'seoul')!;
+const WHEN = new Date('2026-12-01T14:00:00Z');
+const NIGHT: SkyState = { sunAltDeg: -40, moonAltDeg: -30, moonWash: 0 };
+const MOONLIT: SkyState = { sunAltDeg: -40, moonAltDeg: 40, moonWash: 0.8 };
+const TWILIGHT: SkyState = { sunAltDeg: -6, moonAltDeg: -30, moonWash: 0 };
+const DAY: SkyState = { sunAltDeg: 5, moonAltDeg: -30, moonWash: 0 };
+const SMALL = { width: 208, height: 208 }; // 관측창 반지름 100
+const BIG = { width: 580, height: 580 }; // 관측창 반지름 286
+const ZOOMS: Zoom[] = [1, 4, 16];
+const COMBOS = allEquipment().map((e) => ({ e, label: equipmentLabel(e) }));
+const FUZZY = TARGETS.filter((t) => t.kind === 'globular' || t.kind === 'nebula' || t.kind === 'galaxy');
+
+const EYE: Equipment = { kind: 'eye' };
+const BINO: Equipment = { kind: 'binocular', binocularId: 'cometron-7x50' };
+const T8_X: Equipment = { kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' };
+const T8_25: Equipment = { kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'starsense-8-25mm' };
+
+function sky(): Star[] {
+  const f = shippedStars.fields as string[];
+  const idx = (k: string) => f.indexOf(k);
+  return (shippedStars.stars as (number | null)[][]).map((r) => ({
+    id: r[idx('id')] as number,
+    hip: r[idx('hip')],
+    raHours: r[idx('raHours')] as number,
+    decDeg: r[idx('decDeg')] as number,
+    mag: r[idx('mag')] as number,
+    ci: r[idx('ci')],
+    pmRaMasYr: r[idx('pmRaMasYr')] as number,
+    pmDecMasYr: r[idx('pmDecMasYr')] as number,
+  }));
+}
+const SKY = sky();
+const input = (t: Target): DrawInput => ({ target: t, place: seoul, when: WHEN, skyStars: SKY });
+const frameOf = (e: Equipment, zoom: Zoom, zenith = 37, size = SMALL, state = NIGHT): ObserveFrame => makeFrame(size, opticsOf(e), zoom, zenith, state);
+const need = (id: string): Target => {
+  const t = targetById(id);
+  if (!t) throw new Error(id);
+  return t;
+};
+
+/** 진짜 화면과 같은 순서: save → 바탕(자르기) → 그리기 → restore. */
+function run(t: Target, frame: ObserveFrame) {
+  const { ctx, log } = createFakeContext();
+  ctx.save();
+  drawFrameBackground(ctx, frame);
+  const before = log.calls.length;
+  const result = drawFuzzy(ctx, frame, input(t));
+  ctx.restore();
+  const calls = log.calls.slice(before);
+  return { result, calls, log, texts: result.notes.map((n) => n.text) };
+}
+
+interface Layer { cx: number; cy: number; rx: number; ry: number; rotation: number; alpha: number; fillStyle: string; clip: boolean; index: number }
+/** 얼룩의 조각: 타원으로 채운 것(별은 호다). */
+function layersOf(calls: Call[]): Layer[] {
+  const out: Layer[] = [];
+  calls.forEach((c, index) => {
+    if (c.op !== 'fill') return;
+    for (const s of c.shapes) if (s.type === 'ellipse') out.push({ cx: s.cx, cy: s.cy, rx: s.rx, ry: s.ry, rotation: s.rotation, alpha: c.style.globalAlpha, fillStyle: c.style.fillStyle, clip: c.clipActive, index });
+  });
+  return out;
+}
+function starFills(calls: Call[]) {
+  const out: { cx: number; cy: number; r: number; alpha: number; index: number }[] = [];
+  calls.forEach((c, index) => {
+    if (c.op !== 'fill') return;
+    for (const s of c.shapes) if (s.type === 'arc' && s.full) out.push({ cx: s.cx, cy: s.cy, r: s.r, alpha: c.style.globalAlpha, index });
+  });
+  return out;
+}
+const rgbOf = (style: string) => {
+  const m = /rgb\((\d+), (\d+), (\d+)\)/.exec(style);
+  if (!m) throw new Error(style);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+};
+
+// ---- 기대값: 이 파일 안에서 따로 적은 식
+const DEG = Math.PI / 180;
+const EYE_PUPIL = 7;
+function tierOf(mag: number | null, limit: number): 'none' | 'faint' | 'clear' | 'unknown' {
+  if (mag === null) return 'unknown';
+  return mag > limit - 1 ? 'none' : mag <= limit - 4 ? 'clear' : 'faint';
+}
+function opacityOf(tier: string, f: ObserveFrame): number {
+  if (tier === 'none') return 0;
+  const pupil = 0.35 + 0.65 * Math.min(1, f.optics.apertureMm / f.optics.magnification / EYE_PUPIL);
+  return Math.min(0.6, 0.6 * pupil * (tier === 'clear' ? 1 : 0.5) * (1 - f.skyBrightness));
+}
+/** 긴 축의 화면 각도(위에서 시계 방향). 방향각 PA, 시차각 q. 바로 선 상: q − PA, 좌우 뒤집힌 상: PA − q, 180° 돌린 상: q − PA + 180. */
+function screenAxisDeg(pa: number, q: number, orientation: string): number {
+  if (orientation === 'mirrored') return pa - q;
+  if (orientation === 'rotated180') return q - pa + 180;
+  return q - pa;
+}
+/** 타원의 긴 축이 가로에서 시계 방향으로 얼마나 기울었나(캔버스의 rotation). 위로 향한 축(θ = 0)은 −90°. */
+const rotationOfAxis = (thetaDeg: number) => thetaDeg - 90;
+const mod180 = (a: number) => ((a % 180) + 180) % 180;
+const near180 = (a: number, b: number) => Math.min(mod180(a - b), 180 - mod180(a - b));
+
+/** 쓰는 지름 비율(바깥 둘레에 대한 반지름의 비율)과 그 칸까지 쌓인 진하기(가운데에서 opacity 를 1 로 한 비율). 구현과 같은 값을 여기서도 적는다. */
+const GLOBULAR_RADII = [1, 0.8, 0.62, 0.47, 0.34, 0.23, 0.14, 0.07];
+const GLOBULAR_CUM = [0.08, 0.16, 0.26, 0.38, 0.52, 0.68, 0.84, 1];
+const EXTENDED_RADII = [1, 0.75, 0.5, 0.3, 0.15];
+const EXTENDED_CUM = [0.3, 0.5, 0.68, 0.84, 1];
+
+const T = {
+  none: { inst: '이 장비로는 보이지 않아.', sky: '하늘이 밝아서 안 보여.' },
+  unknown: '이 대상은 밝기 자료가 없어서 흐리게 그렸어.',
+  point: '작은 점처럼 보여.',
+  fits: '시야에 다 들어와.',
+  larger: '시야보다 훨씬 커서 가운데만 보여.',
+  grey: '사진과 달리 눈으로는 회색으로 보여.',
+  blue: '밝기는 파란빛 기준의 값이야.',
+  noOri: '방향 자료가 없어서 가로로 그렸어.',
+  r19: '큰 망원경으로는 가장자리의 별이 낱낱이 보이기 시작해. 이 화면에는 그 별들의 자료가 없어서 그리지 않았어.',
+};
+
+interface Expected {
+  tier: string;
+  opacity: number;
+  shape: 'none' | 'dot' | 'patch';
+  majorPx: number;
+  minorPx: number;
+  notes: string[];
+}
+function expectedFor(t: Target, f: ObserveFrame): Expected {
+  const limit = f.limitingMag;
+  const tier = tierOf(t.mag, limit);
+  const opacity = opacityOf(tier, f);
+  const sz = t.sizeArcmin!;
+  const majorPx = ((sz.major / 60) / f.shownFieldDeg) * 2 * f.radiusPx;
+  const minorPx = sz.minor === null ? majorPx : ((sz.minor / 60) / f.shownFieldDeg) * 2 * f.radiusPx;
+  if (tier === 'none') {
+    const instrumentShows = tierOf(t.mag, f.optics.limitingMag) !== 'none';
+    return { tier, opacity, shape: 'none', majorPx, minorPx, notes: [instrumentShows ? T.none.sky : T.none.inst] };
+  }
+  const pointLike = sz.major * 60 < f.optics.smallestDetailArcsec;
+  const dot = pointLike || majorPx < 2;
+  const notes: string[] = [];
+  if (tier === 'unknown') notes.push(T.unknown);
+  notes.push(pointLike ? T.point : sz.major / 60 <= f.shownFieldDeg ? T.fits : T.larger);
+  if (t.kind === 'nebula' || t.kind === 'galaxy') notes.push(T.grey);
+  if (t.magBand === 'B') notes.push(T.blue);
+  if (!dot && sz.minor !== null && sz.minor !== sz.major && sz.paDeg === null) notes.push(T.noOri);
+  if (t.kind === 'globular' && f.optics.apertureMm >= 100 && f.optics.magnification >= 100) notes.push(T.r19);
+  if (dot) {
+    if (!pointLike && f.zoom < 16) notes.push(ZOOM_HINT);
+    else if (majorPx < 2) notes.push(DOT_ENLARGED_NOTE);
+  }
+  return { tier, opacity, shape: dot ? 'dot' : 'patch', majorPx, minorPx, notes };
+}
+
+const hits = new Map<string, number>();
+const hit = (k: string) => hits.set(k, (hits.get(k) ?? 0) + 1);
+
+/** 한 장면의 모든 성질을 따로 적은 기대와 견준다. */
+function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: number } {
+  const r = run(t, f);
+  const want = expectedFor(t, f);
+  const layers = layersOf(r.calls);
+  const stars = starFills(r.calls);
+
+  // 공통: 자르기 안, 관측창 밖으로 안 나감, 그림자 없음, 같은 안내가 둘 아님, 근거
+  expect(r.calls.filter((c) => c.draw).every((c) => c.clipActive), `${tag}: 자르기`).toBe(true);
+  expect(r.log.drawnOutside(f.cx, f.cy, f.radiusPx), `${tag}: 관측창 밖`).toEqual([]);
+  expect(r.calls.every((c) => c.style.shadowBlur === 0), `${tag}: shadowBlur`).toBe(true);
+  expect(new Set(r.texts).size, `${tag}: 같은 안내가 둘`).toBe(r.texts.length);
+  for (const n of r.result.notes) expect(n.basis !== undefined || n.text === ZOOM_HINT, `${tag}: 근거 없는 안내 ${n.text}`).toBe(true);
+  expect(r.texts, `${tag}: 안내`).toEqual(want.notes);
+  for (const n of r.result.notes) if (n.text !== ZOOM_HINT && !/시야에 다 들어와|시야보다 훨씬/.test(n.text)) expect(n.basis, `${tag}: ${n.text}`).toBe('assumed');
+
+  // 주변의 별: starsInView 와 같고, 얼룩보다 나중에, 투명하지 않게
+  const expectedStars = starsInView(input(t), t.position!, f);
+  expect(stars.length, `${tag}: 별의 수`).toBe(expectedStars.length);
+  for (const s of stars) expect(s.alpha, `${tag}: 별은 투명하지 않다`).toBe(1);
+  for (const s of expectedStars) {
+    const x = f.cx + f.px(s.x);
+    const y = f.cy + f.px(s.y);
+    const rr = starRadiusPx(s.mag, f.limitingMag, f.radiusPx);
+    expect(stars.some((d) => Math.hypot(d.cx - x, d.cy - y) < 0.05 && Math.abs(d.r - rr) < 1e-6), `${tag}: 별 자리`).toBe(true);
+  }
+  if (layers.length > 0 && stars.length > 0) expect(Math.max(...layers.map((l) => l.index)) < Math.min(...stars.map((s) => s.index)), `${tag}: 별은 얼룩 위`).toBe(true);
+
+  hit(`tier:${want.tier}`);
+  if (want.shape === 'none') {
+    expect(layers, `${tag}: none 에는 얼룩이 없다`).toEqual([]);
+    hit('shape:none');
+    if (stars.length > 0) hit('none-with-stars');
+    return { drawnMajorPx: 0 };
+  }
+
+  // 얼룩: 회색, 같은 중심, 같은 비율과 방향
+  const profile = t.kind === 'globular' ? { radii: GLOBULAR_RADII, cum: GLOBULAR_CUM } : { radii: EXTENDED_RADII, cum: EXTENDED_CUM };
+  const n = want.shape === 'dot' ? 1 : profile.radii.length;
+  expect(layers.length, `${tag}: 조각의 수`).toBe(n);
+  for (const l of layers) {
+    const [rr, gg, bb] = rgbOf(l.fillStyle);
+    expect(Math.max(rr, gg, bb) - Math.min(rr, gg, bb), `${tag}: 회색`).toBeLessThanOrEqual(5);
+    expect(l.clip).toBe(true);
+    expect(Math.hypot(l.cx - f.cx, l.cy - f.cy), `${tag}: 같은 중심`).toBeLessThan(1e-9);
+    expect(l.alpha).toBeGreaterThan(0);
+    expect(l.alpha).toBeLessThan(1);
+  }
+  // 칸마다 쌓인 진하기(덮어 그리기 규칙): 1 − Π(1 − a)
+  let keep = 1;
+  const accumulated = layers.map((l) => (keep *= 1 - l.alpha, 1 - keep));
+  expect(accumulated[accumulated.length - 1], `${tag}: 가운데의 진하기`).toBeCloseTo(want.opacity, 3);
+  expect(Math.abs(accumulated[accumulated.length - 1] - want.opacity), `${tag}: 가운데의 진하기 ±0.002`).toBeLessThanOrEqual(0.002);
+  expect(want.opacity).toBeLessThanOrEqual(0.6);
+  for (let i = 1; i < accumulated.length; i++) expect(accumulated[i], `${tag}: 안쪽일수록 진하다`).toBeGreaterThan(accumulated[i - 1]);
+
+  if (want.shape === 'dot') {
+    hit('shape:dot');
+    const drawn = 2 * layers[0].rx;
+    const sz = t.sizeArcmin!;
+    const pointLike = sz.major * 60 < f.optics.smallestDetailArcsec;
+    // 점: 지름 max(2px, 실제 크기)(작은 점처럼 보이는 것) 또는 2px
+    expect(layers[0].rx).toBeCloseTo(layers[0].ry, 9);
+    expect(drawn, `${tag}: 점의 지름`).toBeCloseTo(pointLike ? Math.max(2, want.majorPx) : 2, 6);
+    return { drawnMajorPx: drawn };
+  }
+  hit('shape:patch');
+  hit(t.kind === 'globular' ? 'patch:globular' : 'patch:extended');
+  const outer = layers[0];
+  expect(2 * outer.rx, `${tag}: 바깥 지름 = frame.px(긴 축)`).toBeCloseTo(f.px(t.sizeArcmin!.major / 60), 6);
+  expect(2 * outer.ry, `${tag}: 짧은 축`).toBeCloseTo(f.px((t.sizeArcmin!.minor ?? t.sizeArcmin!.major) / 60), 6);
+  expect(outer.rx).toBeGreaterThanOrEqual(outer.ry);
+  expect(2 * outer.rx).toBeCloseTo(want.majorPx, 6);
+  layers.forEach((l, i) => {
+    expect(l.rx / outer.rx, `${tag}: 반지름 비율 ${i}`).toBeCloseTo(profile.radii[i], 9);
+    expect(l.ry / l.rx, `${tag}: 축 비`).toBeCloseTo(outer.ry / outer.rx, 9);
+    expect(l.rotation, `${tag}: 같은 방향`).toBeCloseTo(outer.rotation, 9);
+    expect(accumulated[i] / want.opacity, `${tag}: 쌓인 진하기 ${i}`).toBeCloseTo(profile.cum[i], 6);
+  });
+  // 방향: 타원일 때만(원에는 방향이 없다). 방향각이 없으면 가로.
+  const sz = t.sizeArcmin!;
+  if (sz.minor !== null && sz.minor !== sz.major) {
+    const theta = sz.paDeg === null ? 90 : screenAxisDeg(sz.paDeg, f.zenithAngleDeg, f.optics.orientation);
+    expect(near180(outer.rotation / DEG, rotationOfAxis(theta)), `${tag}: 긴 축의 방향`).toBeLessThan(1e-6);
+    hit(sz.paDeg === null ? 'ellipse:horizontal' : 'ellipse:pa');
+  } else hit('circle');
+  if (sz.major / 60 > f.shownFieldDeg) hit('larger');
+  else hit('fits');
+  if (f.optics.apertureMm >= 100 && f.optics.magnification >= 100 && t.kind === 'globular') hit('r19');
+  return { drawnMajorPx: 2 * outer.rx };
+}
+
+describe('구상성단, 성운, 은하 그리기', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('DRAWERS 에 일곱 종류가 모두 있고, 구상성단·성운·은하는 drawFuzzy 다', () => {
+    for (const k of ['moon', 'planet', 'double', 'openCluster', 'globular', 'nebula', 'galaxy'] as const) expect(typeof DRAWERS[k], k).toBe('function');
+    expect(Object.keys(DRAWERS).sort()).toEqual(['double', 'galaxy', 'globular', 'moon', 'nebula', 'openCluster', 'planet']);
+    for (const k of ['globular', 'nebula', 'galaxy'] as const) expect(DRAWERS[k]).toBe(drawFuzzy);
+  });
+
+  it('자료: 열한 대상이 모두 있고 방향각·짧은 축이 없는 것은 없는 그대로다', () => {
+    expect(FUZZY.length).toBe(11);
+    expect(need('m13').sizeArcmin).toMatchObject({ minor: null, paDeg: null });
+    expect(need('orion-nebula').sizeArcmin).toMatchObject({ major: 90, minor: 60, paDeg: null });
+    expect(need('carina-nebula')).toMatchObject({ magBand: 'B' });
+  });
+
+  it('안드로메다 은하의 긴 축: 방향각 35°, 천정각 0 에서 바로 선 상은 왼쪽 위에서 오른쪽 아래로(캔버스 회전 55°), 좌우 뒤집힌 상은 125°', () => {
+    const and = need('andromeda');
+    // 북이 위, 동이 왼쪽: 북동(35°)은 왼쪽 위. 선은 왼쪽 위에서 오른쪽 아래로 간다.
+    const eye = frameOf(EYE, 1, 0);
+    const l = layersOf(run(and, eye).calls)[0];
+    expect(mod180(l.rotation / DEG)).toBeCloseTo(55, 6);
+    const sct = frameOf({ kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' }, 1, 0); // 좌우 뒤집힌 상
+    expect(sct.optics.orientation).toBe('mirrored');
+    expect(mod180(layersOf(run(and, sct).calls)[0].rotation / DEG)).toBeCloseTo(125, 6);
+    const newt = frameOf({ kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-25mm' }, 1, 0); // 180° 돌린 상
+    expect(newt.optics.orientation).toBe('rotated180');
+    expect(mod180(layersOf(run(and, newt).calls)[0].rotation / DEG)).toBeCloseTo(55, 6);
+    // 천정각이 있으면 장이 돌아간다: 천정각 +20° 면 축은 20° 더 왼쪽으로 기운다(바로 선 상: θ = q − PA)
+    expect(mod180(layersOf(run(and, frameOf(EYE, 1, 20)).calls)[0].rotation / DEG)).toBeCloseTo(mod180(55 + 20), 6);
+  });
+
+  it('방향각이 없고 짧은 축이 있는 성운(오리온·석호)은 가로로 긴 타원이고 안내가 있다. 카리나(120×120)와 구상성단은 원이고 그 안내가 없다', () => {
+    for (const id of ['orion-nebula', 'lagoon-nebula']) {
+      const f = frameOf(BINO, 1, 77);
+      const r = run(need(id), f);
+      const l = layersOf(r.calls)[0];
+      expect(l.rotation).toBeCloseTo(0, 9);
+      expect(l.rx).toBeGreaterThan(l.ry);
+      expect(r.texts).toContain(T.noOri);
+    }
+    for (const id of ['carina-nebula', 'm13', 'omega-centauri', '47-tucanae']) {
+      const f = frameOf(BINO, 1, 77);
+      const r = run(need(id), f);
+      const l = layersOf(r.calls)[0];
+      expect(l.rx, id).toBeCloseTo(l.ry, 9);
+      expect(r.texts, id).not.toContain(T.noOri);
+    }
+  });
+
+  it('고리성운을 쌍안경으로 보면 점이 아닌 아주 작은 얼룩이고, 2px 이 안 되면 ZOOM_HINT 가 있다', () => {
+    const ring = need('ring-nebula');
+    const f1 = frameOf(BINO, 1);
+    const r1 = run(ring, f1);
+    const l1 = layersOf(r1.calls);
+    expect(f1.px(76.2 / 3600)).toBeLessThan(2);
+    expect(l1.length).toBe(1); // 2px 이 안 돼서 점
+    expect(2 * l1[0].rx).toBeCloseTo(2, 9);
+    expect(r1.texts).toContain(ZOOM_HINT);
+    expect(r1.texts).not.toContain(T.point);
+    const f16 = frameOf(BINO, 16);
+    const r16 = run(ring, f16);
+    const l16 = layersOf(r16.calls);
+    expect(f16.px(76.2 / 3600)).toBeGreaterThanOrEqual(2);
+    expect(l16.length).toBe(5);
+    expect(2 * l16[0].rx).toBeCloseTo(f16.px(76.2 / 3600), 6);
+    expect(r16.texts).not.toContain(ZOOM_HINT);
+  });
+
+  it('안드로메다 은하를 8"·X-Cel 로 보면 시야보다 커서 가운데만 보인다는 안내가 있고, 바깥 타원은 관측창 밖으로 크게 나가 잘린다', () => {
+    const f = frameOf(T8_X, 1, 10);
+    const r = run(need('andromeda'), f);
+    expect(r.texts).toContain(T.larger);
+    const outer = layersOf(r.calls)[0];
+    expect(outer.rx).toBeGreaterThan(f.radiusPx);
+    expect(r.log.drawnOutside(f.cx, f.cy, f.radiusPx)).toEqual([]);
+  });
+
+  it('맨눈: 안드로메다와 대마젤란은 그려지고 M13, M57, M81 은 얼룩이 없다. 둘레의 별은 그대로 그린다', () => {
+    const f = frameOf(EYE, 1, 0);
+    for (const id of ['andromeda', 'lmc']) expect(layersOf(run(need(id), f).calls).length, id).toBeGreaterThan(0);
+    for (const id of ['m13', 'ring-nebula', 'm81']) {
+      const r = run(need(id), f);
+      expect(layersOf(r.calls), id).toEqual([]);
+      expect(r.texts, id).toEqual([T.none.inst]);
+    }
+    const r = run(need('m13'), f);
+    expect(starFills(r.calls).length).toBe(starsInView(input(need('m13')), need('m13').position!, f).length);
+    expect(starFills(r.calls).length).toBeGreaterThan(0);
+  });
+
+  it('하늘이 밝으면 장비로는 보이는데 하늘이 가린 대상은 "하늘이 밝아서 안 보여."', () => {
+    const f = frameOf(EYE, 1, 0, SMALL, TWILIGHT);
+    const r = run(need('andromeda'), f);
+    expect(f.optics.limitingMag).toBe(6.5);
+    expect(r.texts).toEqual([T.none.sky]);
+    expect(layersOf(r.calls)).toEqual([]);
+  });
+
+  it('밝기 자료가 없는 대상(가짜)은 흐리게 그리고 그 안내를 한다', () => {
+    const t: Target = { ...need('orion-nebula'), mag: null, magBand: null };
+    const f = frameOf(T8_25, 1, 0);
+    const r = run(t, f);
+    expect(r.texts[0]).toBe(T.unknown);
+    const l = layersOf(r.calls);
+    expect(l.length).toBe(5);
+    let keep = 1;
+    for (const x of l) keep *= 1 - x.alpha;
+    expect(1 - keep).toBeCloseTo(opacityOf('unknown', f), 3);
+  });
+
+  it('점: 작은 점처럼 보이는 대상(가짜: 고리성운이 맨눈에서 3등급)은 점으로, 크기가 작아질수록 점의 지름이 줄지 않는다', () => {
+    const t: Target = { ...need('ring-nebula'), mag: 3 };
+    const sizes: number[] = [];
+    for (const zoom of ZOOMS) {
+      const f = frameOf(EYE, zoom);
+      const r = run(t, f);
+      const l = layersOf(r.calls);
+      expect(l.length).toBe(1);
+      expect(r.texts).toContain(T.point);
+      expect(r.texts).not.toContain(ZOOM_HINT); // 점처럼 보이는 것은 확대해도 낫지 않는다
+      sizes.push(2 * l[0].rx);
+      expect(2 * l[0].rx).toBeCloseTo(Math.max(2, f.px(76.2 / 3600)), 9);
+      expect(r.texts.includes(DOT_ENLARGED_NOTE)).toBe(f.px(76.2 / 3600) < 2);
+    }
+    expect(sizes[1]).toBeGreaterThanOrEqual(sizes[0]);
+    expect(sizes[2]).toBeGreaterThanOrEqual(sizes[1]);
+  });
+
+  it('아주 작은 대상(가짜, 1″): 8"·X-Cel 에서 확대 1·4 는 점과 ZOOM_HINT, 확대 16 은 점과 "점은 실제 크기보다 크게 그렸어."', () => {
+    const tiny: Target = { ...need('ring-nebula'), mag: 3, sizeArcmin: { major: 1 / 60, minor: null, paDeg: null, basis: 'cited' } };
+    for (const zoom of ZOOMS) {
+      const f = frameOf(T8_X, zoom);
+      expect(f.optics.smallestDetailArcsec).toBeLessThan(1);
+      const r = run(tiny, f);
+      expect(layersOf(r.calls).length).toBe(1);
+      expect(2 * layersOf(r.calls)[0].rx).toBeCloseTo(2, 9);
+      if (zoom < 16) {
+        expect(r.texts).toContain(ZOOM_HINT);
+        expect(r.texts).not.toContain(DOT_ENLARGED_NOTE);
+      } else {
+        expect(r.texts).toContain(DOT_ENLARGED_NOTE);
+        expect(r.texts).not.toContain(ZOOM_HINT);
+      }
+    }
+  });
+
+  it('확대해도 그린 크기는 작아지지 않는다: 열한 대상 × 12가지 장비 × 확대 1·4·16 × 관측창 2가지, 그리고 점에서 얼룩으로 넘어가는 가짜 대상', () => {
+    const tinyOnes: Target[] = [0.25, 0.5, 1 / 60].map((major) => ({ ...need('ring-nebula'), id: `tiny-${major}`, mag: 3, sizeArcmin: { major, minor: null, paDeg: null, basis: 'cited' as const } }));
+    let checked = 0;
+    for (const size of [SMALL, BIG]) {
+      for (const { e, label } of COMBOS) {
+        for (const t of [...FUZZY, ...tinyOnes]) {
+          const drawn = ZOOMS.map((zoom) => {
+            const f = frameOf(e, zoom, 37, size);
+            const l = layersOf(run(t, f).calls);
+            return l.length === 0 ? 0 : 2 * l[0].rx;
+          });
+          expect(drawn[1], `${t.id} | ${label} | ${size.width}`).toBeGreaterThanOrEqual(drawn[0] - 1e-9);
+          expect(drawn[2], `${t.id} | ${label} | ${size.width}`).toBeGreaterThanOrEqual(drawn[1] - 1e-9);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(2 * 12 * (11 + 3));
+  }, 60000);
+
+  it('꾸밈 없음: shadowBlur 없음, Math.random 부르지 않음, 같은 입력에 같은 기록', () => {
+    const spy = vi.spyOn(Math, 'random').mockImplementation(() => {
+      throw new Error('Math.random');
+    });
+    for (const [t, e, zoom] of [[need('m13'), T8_X, 4], [need('andromeda'), BINO, 1], [need('orion-nebula'), T8_25, 16]] as const) {
+      const f = frameOf(e, zoom);
+      const a = run(t, f);
+      const b = run(t, f);
+      expect(layersOf(a.calls).length).toBeGreaterThan(0);
+      for (const c of a.calls) expect(c.style.shadowBlur).toBe(0);
+      expect(JSON.stringify(a.calls)).toBe(JSON.stringify(b.calls));
+      expect(a.result).toEqual(b.result);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('둘레의 별은 산개성단 그리기와 같은 점이다(같은 위치, 크기, 색)', () => {
+    const t = need('m13');
+    const f = frameOf(BINO, 1, 25);
+    const a = run(t, f);
+    const { ctx, log } = createFakeContext();
+    ctx.save();
+    drawFrameBackground(ctx, f);
+    const before = log.calls.length;
+    drawCluster(ctx, f, input(t));
+    const b = log.calls.slice(before).filter((c) => c.op === 'fill');
+    const mine = a.calls.filter((c) => c.op === 'fill' && c.shapes.some((s) => s.type === 'arc'));
+    expect(mine.length).toBeGreaterThan(0);
+    expect(JSON.stringify(mine.map((c) => [c.shapes, c.style.fillStyle]))).toBe(JSON.stringify(b.filter((c) => c.shapes.some((s) => s.type === 'arc')).map((c) => [c.shapes, c.style.fillStyle])));
+  });
+
+  const SWEEPS: [string, SkyState, typeof SMALL[]][] = [
+    ['밤', NIGHT, [SMALL, BIG]],
+    ['달 밝음', MOONLIT, [SMALL]],
+    ['박명', TWILIGHT, [SMALL]],
+    ['낮', DAY, [SMALL]],
+  ];
+  it('전수: 열한 대상 × 12가지 장비 × 확대 1·4·16 × 관측창 200·572px × 하늘 4가지', () => {
+    let cases = 0;
+    const started = performance.now();
+    for (const [skyName, state, sizes] of SWEEPS) {
+      for (const size of sizes) {
+        for (const t of FUZZY) {
+          COMBOS.forEach(({ e, label }, ci) => {
+            ZOOMS.forEach((zoom, zi) => {
+              const zenith = [-150, -37, 0, 37, 120][(ci + zi) % 5];
+              expectScene(t, frameOf(e, zoom, zenith, size, state), `${t.id} | ${label} | ${zoom} | ${size.width} | ${skyName}`);
+              cases++;
+            });
+          });
+        }
+      }
+    }
+    console.info(`얼룩 전수: ${cases}가지, ${(performance.now() - started).toFixed(0)}ms`, JSON.stringify([...hits.entries()].sort()));
+    expect(cases).toBe(11 * 12 * 3 * (2 + 1 + 1 + 1));
+    // 닿는 길이 모두 실제로 지나갔다
+    for (const k of ['tier:none', 'tier:faint', 'tier:clear', 'shape:none', 'shape:patch', 'patch:globular', 'patch:extended', 'ellipse:horizontal', 'ellipse:pa', 'circle', 'larger', 'fits', 'r19', 'none-with-stars']) {
+      expect(hits.get(k) ?? 0, `${k} 에 닿는 조합이 있다`).toBeGreaterThan(0);
+    }
+  }, 120000);
+
+  it('전수(가짜 대상): 점, 2px 이 안 되는 작은 얼룩, 점에서 얼룩으로 넘어감, 밝기 없음, B 등급, 크기 없음도 같은 기대와 맞는다', () => {
+    const synth: Target[] = [
+      { ...need('ring-nebula'), id: 's-point', mag: 3 },
+      { ...need('ring-nebula'), id: 's-tiny', mag: 3, sizeArcmin: { major: 1 / 60, minor: null, paDeg: null, basis: 'cited' } },
+      { ...need('ring-nebula'), id: 's-quarter', mag: 3, sizeArcmin: { major: 0.25, minor: 0.1, paDeg: 20, basis: 'cited' } },
+      { ...need('orion-nebula'), id: 's-null', mag: null, magBand: null },
+      { ...need('m13'), id: 's-null-globular', mag: null, magBand: null },
+      { ...need('lagoon-nebula'), id: 's-b', magBand: 'B' },
+    ];
+    for (const t of synth) {
+      for (const { e, label } of COMBOS) {
+        for (const zoom of ZOOMS) expectScene(t, frameOf(e, zoom, 37), `${t.id} | ${label} | ${zoom}`);
+      }
+    }
+    expect(hits.get('shape:dot') ?? 0).toBeGreaterThan(0);
+    expect(hits.get('tier:unknown') ?? 0).toBeGreaterThan(0);
+  }, 60000);
+
+  it('진하기가 같은 장비의 접안렌즈를 바꾸면 준다: 8" 25mm 0.4456, X-Cel 0.2948 (가운데에서 쌓인 진하기)', () => {
+    const centre = (e: Equipment) => {
+      const l = layersOf(run(need('orion-nebula'), frameOf(e, 1, 0)).calls);
+      let keep = 1;
+      for (const x of l) keep *= 1 - x.alpha;
+      return 1 - keep;
+    };
+    expect(centre(T8_25)).toBeCloseTo(0.4456, 3);
+    expect(centre(T8_X)).toBeCloseTo(0.2948, 3);
+  });
+});

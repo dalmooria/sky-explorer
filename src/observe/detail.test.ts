@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { allEquipment, equipmentLabel, type Equipment } from '../optics/equipment';
 import { opticsOf, type OpticsResult } from '../optics/optics';
-import { targetById, type DoubleComponent, type Target } from '../targets/targets';
+import { TARGETS, targetById, type DoubleComponent, type Target } from '../targets/targets';
 import { offsetFromCentre } from './eyepiece-geometry';
 import { makeFrame, ZOOM_STEPS } from './frame';
 import { CAPABILITIES, RING } from './reference-data';
-import { clusterDetail, doubleDetail, EDGE_ON_HIDDEN_TILT_DEG, isDrawable, moonDetail, PHASE_FRACTION_MAX, planetDetail, planetHiddenReason, saturnDetail, type DetailStep, type RingTier } from './detail';
+import { clusterDetail, doubleDetail, EDGE_ON_HIDDEN_TILT_DEG, fuzzyDetail, isDrawable, moonDetail, PHASE_FRACTION_MAX, planetDetail, planetHiddenReason, saturnDetail, type DetailStep, type RingTier } from './detail';
 import type { JupiterMoon } from '../astro/jupiter-moons';
 import { mergedStarsFor } from './reference-table';
 
@@ -652,5 +652,199 @@ describe('fix round 2', () => {
     expect(big.steps[0].textKo).toBe('달이 시야보다 커. 한 번에 다 들어오지 않아.');
     const small = moonDetail(0.5, T70_20.o, T70_20.o.trueFovDeg);
     expect(small.steps[0].textKo).toBe('달은 보이는 시야의 45%를 채워.');
+  });
+});
+
+// ---------------------------------------------------------------- 구상성단, 성운, 은하 (작업 16)
+describe('fuzzyDetail', () => {
+  const FUZZY = TARGETS.filter((t) => t.kind === 'globular' || t.kind === 'nebula' || t.kind === 'galaxy');
+  const dark = (o: OpticsResult) => ({ limitingMag: o.limitingMag, skyBrightness: 0 });
+  const fz = (id: string, c: { o: OpticsResult }, sky = dark(c.o)) => fuzzyDetail(need(id), c.o, sky, c.o.trueFovDeg);
+  const texts = (d: { steps: DetailStep[] }) => d.steps.map((s) => s.textKo);
+  const R19 = '큰 망원경으로는 가장자리의 별이 낱낱이 보이기 시작해. 이 화면에는 그 별들의 자료가 없어서 그리지 않았어.';
+
+  it('target data: the eleven targets with the values the tests below rely on', () => {
+    expect(FUZZY.map((t) => t.id).sort()).toEqual(
+      ['47-tucanae', 'andromeda', 'carina-nebula', 'lagoon-nebula', 'lmc', 'm13', 'm81', 'm82', 'omega-centauri', 'orion-nebula', 'ring-nebula'].sort(),
+    );
+    expect(need('carina-nebula').magBand).toBe('B');
+    expect(need('andromeda').sizeArcmin).toMatchObject({ major: 177.83, minor: 69.66, paDeg: 35 });
+  });
+
+  it('naked eye (limit 6.5): Andromeda and the LMC are faint or better, M13, M57 and M81 are none', () => {
+    expect(['faint', 'clear']).toContain(fz('andromeda', EYE).visible);
+    expect(['faint', 'clear']).toContain(fz('lmc', EYE).visible);
+    for (const id of ['m13', 'ring-nebula', 'm81']) expect(fz(id, EYE).visible, id).toBe('none');
+  });
+
+  it('visible follows the written-out rule: none above limit − 1, clear at or below limit − 4, faint between', () => {
+    for (const c of COMBOS) {
+      for (const t of FUZZY) {
+        const limit = c.o.limitingMag;
+        const want = t.mag! > limit - 1 ? 'none' : t.mag! <= limit - 4 ? 'clear' : 'faint';
+        expect(fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg).visible, `${t.id} | ${c.label}`).toBe(want);
+      }
+    }
+  });
+
+  it('opacity is pinned: 8" with the 25 mm eyepiece 0.4456, with the 9 mm 0.2948 (dark night, clear target)', () => {
+    // 25 mm: 배율 1200 ÷ 25 = 48, exit pupil 203 ÷ 48 = 4.229 mm → 0.6 × (0.35 + 0.65 × 4.229 ÷ 7) = 0.4456
+    expect(T8_25.o.exitPupilMm).toBeCloseTo(4.229, 3);
+    expect(fz('orion-nebula', T8_25).visible).toBe('clear');
+    expect(fz('orion-nebula', T8_25).opacity).toBeCloseTo(0.4456, 3);
+    // 9 mm: 1200 ÷ 9 = 133.3, exit pupil 1.5225 mm → 0.6 × (0.35 + 0.65 × 1.5225 ÷ 7) = 0.2948
+    expect(T8_X.o.exitPupilMm).toBeCloseTo(1.5225, 3);
+    expect(fz('orion-nebula', T8_X).opacity).toBeCloseTo(0.2948, 3);
+    expect(fz('orion-nebula', T8_X).opacity).toBeLessThan(fz('orion-nebula', T8_25).opacity);
+  });
+
+  it('opacity: written-out formula over every target × combination × sky, never above 0.6, 0 when none', () => {
+    for (const c of COMBOS) {
+      for (const t of [...FUZZY, { ...need('m13'), mag: null } as Target]) {
+        for (const sb of [0, 0.3, 0.8]) {
+          const sky = { limitingMag: c.o.limitingMag - 2 * sb, skyBrightness: sb };
+          const d = fuzzyDetail(t, c.o, sky, c.o.trueFovDeg);
+          const tier = t.mag === null ? 'unknown' : t.mag > sky.limitingMag - 1 ? 'none' : t.mag <= sky.limitingMag - 4 ? 'clear' : 'faint';
+          const want = tier === 'none' ? 0 : Math.min(0.6, 0.6 * (0.35 + 0.65 * Math.min(1, c.o.apertureMm / c.o.magnification / 7)) * (tier === 'clear' ? 1 : 0.5) * (1 - sb));
+          expect(d.opacity, `${t.id} | ${c.label} | ${sb}`).toBeCloseTo(want, 9);
+          expect(d.opacity).toBeLessThanOrEqual(0.6);
+        }
+      }
+    }
+  });
+
+  it('a brighter sky, a bright Moon or a high Sun, makes more targets none', () => {
+    const noneCount = (sky: (o: OpticsResult) => { limitingMag: number; skyBrightness: number }) =>
+      COMBOS.reduce((n, c) => n + FUZZY.filter((t) => fuzzyDetail(t, c.o, sky(c.o), c.o.trueFovDeg).visible === 'none').length, 0);
+    const base = noneCount(dark);
+    const moon = noneCount((o) => ({ limitingMag: o.limitingMag - 1.5, skyBrightness: 0.15 }));
+    const dusk = noneCount((o) => ({ limitingMag: o.limitingMag - 8, skyBrightness: 0.5 }));
+    expect(moon).toBeGreaterThan(base);
+    expect(dusk).toBeGreaterThan(moon);
+  });
+
+  it('a target without a magnitude is unknown: drawn faint with its own sentence', () => {
+    const t: Target = { ...need('m13'), mag: null, magBand: null };
+    const d = fuzzyDetail(t, T8_25.o, dark(T8_25.o), T8_25.o.trueFovDeg);
+    expect(d.visible).toBe('unknown');
+    expect(d.opacity).toBeCloseTo(0.6 * (0.35 + 0.65 * (T8_25.o.exitPupilMm / 7)) * 0.5, 9);
+    expect(texts(d)).toContain('이 대상은 밝기 자료가 없어서 흐리게 그렸어.');
+    expect(d.steps[0].textKo).toBe('이 대상은 밝기 자료가 없어서 흐리게 그렸어.');
+  });
+
+  it('none: only the visibility sentence; the sky sentence when the instrument alone would show it', () => {
+    const eye = fz('m13', EYE);
+    expect(texts(eye)).toEqual(['이 장비로는 보이지 않아.']);
+    expect(eye.opacity).toBe(0);
+    // 8" in a bright sky: the instrument limit (14) would show Orion (4), the sky limit does not
+    const bright = fuzzyDetail(need('orion-nebula'), T8_25.o, { limitingMag: 2, skyBrightness: 0.9 }, T8_25.o.trueFovDeg);
+    expect(bright.visible).toBe('none');
+    expect(texts(bright)).toEqual(['하늘이 밝아서 안 보여.']);
+    // Ring Nebula (8.8) in the binocular (7x50 limit 7.5 + 5·log10(5) = 11.0) is clear; at the sky limit 6 it is sky-hidden
+    expect(texts(fuzzyDetail(need('ring-nebula'), BINO.o, { limitingMag: 6, skyBrightness: 0.5 }, BINO.o.trueFovDeg))).toEqual(['하늘이 밝아서 안 보여.']);
+    for (const s of bright.steps) expect(s.basis).toBe('assumed');
+  });
+
+  it('pointLike is major axis < d: the Ring Nebula (76″) is point-like to the eye (d 120″) but not in the binocular (d 17.1″)', () => {
+    expect(fz('ring-nebula', EYE).pointLike).toBe(true);
+    const b = fz('ring-nebula', BINO);
+    expect(b.pointLike).toBe(false);
+    expect(76.2 < BINO.o.smallestDetailArcsec).toBe(false);
+    for (const c of COMBOS) for (const t of FUZZY) expect(fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg).pointLike, `${t.id} | ${c.label}`).toBe(t.sizeArcmin!.major * 60 < c.o.smallestDetailArcsec);
+    // visible and point-like: the sentence says so
+    const t: Target = { ...need('ring-nebula'), mag: 3 };
+    expect(texts(fuzzyDetail(t, EYE.o, dark(EYE.o), EYE.o.trueFovDeg))).toContain('작은 점처럼 보여.');
+  });
+
+  it('Andromeda in 8"·X-Cel does not fit; the sentence says only the middle shows. Smaller objects fit', () => {
+    const d = fz('andromeda', T8_X);
+    expect(d.fitsInField).toBe(false);
+    expect(texts(d)).toContain('시야보다 훨씬 커서 가운데만 보여.');
+    expect(fz('m82', T8_X).fitsInField).toBe(true);
+    for (const c of COMBOS) for (const t of FUZZY) expect(fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg).fitsInField, `${t.id} | ${c.label}`).toBe(t.sizeArcmin!.major / 60 <= c.o.trueFovDeg);
+  });
+
+  it('every nebula and galaxy that is visible says the eye sees it grey; globulars do not', () => {
+    for (const c of COMBOS) {
+      for (const t of FUZZY) {
+        const d = fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg);
+        const has = texts(d).includes('사진과 달리 눈으로는 회색으로 보여.');
+        expect(has, `${t.id} | ${c.label}`).toBe(d.visible !== 'none' && t.kind !== 'globular');
+      }
+    }
+  });
+
+  it('B-band target (Carina Nebula) says the magnitude is blue-light based, others do not', () => {
+    const d = fz('carina-nebula', BINO);
+    expect(d.visible).not.toBe('none');
+    expect(texts(d)).toContain('밝기는 파란빛 기준의 값이야.');
+    expect(texts(fz('orion-nebula', BINO))).not.toContain('밝기는 파란빛 기준의 값이야.');
+  });
+
+  it('orientation sentence only when the minor axis exists and differs from the major axis (a circle has no orientation to miss)', () => {
+    const NOORI = '방향 자료가 없어서 가로로 그렸어.';
+    for (const c of COMBOS) {
+      for (const t of FUZZY) {
+        const d = fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg);
+        const sz = t.sizeArcmin!;
+        const want = d.visible !== 'none' && !d.pointLike && sz.minor !== null && sz.minor !== sz.major && sz.paDeg === null;
+        expect(texts(d).includes(NOORI), `${t.id} | ${c.label}`).toBe(want);
+      }
+    }
+    expect(texts(fz('orion-nebula', BINO))).toContain(NOORI);
+    expect(texts(fz('carina-nebula', BINO))).not.toContain(NOORI);
+    expect(texts(fz('m13', T8_X))).not.toContain(NOORI);
+    expect(texts(fz('andromeda', BINO))).not.toContain(NOORI);
+  });
+
+  it('the unresolved-stars sentence: globulars only, aperture ≥ 100 mm and magnification ≥ 100', () => {
+    for (const c of COMBOS) {
+      for (const t of FUZZY) {
+        const d = fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg);
+        const want = t.kind === 'globular' && d.visible !== 'none' && c.o.apertureMm >= 100 && c.o.magnification >= 100;
+        expect(texts(d).includes(R19), `${t.id} | ${c.label}`).toBe(want);
+      }
+    }
+    expect(texts(fz('m13', T8_X))).toContain(R19);
+    expect(texts(fz('m13', T8_25))).not.toContain(R19); // 48x
+    expect(texts(fz('m13', T70_X))).not.toContain(R19); // 70 mm
+    expect(COMBOS.filter((c) => c.o.apertureMm >= 100 && c.o.magnification >= 100).length).toBeGreaterThan(0);
+  });
+
+  it('steps: order, no duplicates, and every step is assumed except the pure field geometry', () => {
+    for (const c of COMBOS) {
+      for (const t of [...FUZZY, { ...need('m13'), mag: null } as Target]) {
+        const d = fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg);
+        expect(new Set(d.steps.map((s) => s.id)).size).toBe(d.steps.length);
+        expect(new Set(texts(d)).size).toBe(d.steps.length);
+        for (const s of d.steps) {
+          if (s.id === 'fuzzy-fits' || s.id === 'fuzzy-larger') {
+            const field = c.o.trueFovBasis === 'calculated' || c.o.trueFovBasis === 'cited';
+            expect(s.basis, `${t.id} | ${c.label}`).toBe(field && t.sizeArcmin!.basis === 'cited' ? 'calculated' : 'derived');
+          } else expect(s.basis, `${t.id} | ${c.label} | ${s.id}`).toBe('assumed');
+        }
+        // visibility sentence first
+        if (d.visible === 'none' || d.visible === 'unknown') expect(d.steps[0].id).toMatch(/^fuzzy-(none|unknown)/);
+        // size sentence before the grey/band/orientation/R19 sentences
+        const ids = d.steps.map((s) => s.id);
+        const order = ['fuzzy-point', 'fuzzy-fits', 'fuzzy-larger', 'fuzzy-grey', 'fuzzy-band-b', 'fuzzy-no-orientation', 'fuzzy-globular-stars'];
+        const idx = ids.map((i) => order.indexOf(i)).filter((i) => i >= 0);
+        expect(idx).toEqual([...idx].sort((a, b) => a - b));
+        if (d.visible === 'none') expect(ids.length).toBe(1);
+      }
+    }
+  });
+
+  it('the pure visibility rule is the one in astro/observability (same call as the target sheet)', async () => {
+    const { detectability } = await import('../astro/observability');
+    for (const c of COMBOS) for (const t of FUZZY) expect(fuzzyDetail(t, c.o, dark(c.o), c.o.trueFovDeg).visible).toBe(detectability(t.kind, t.mag, c.o.limitingMag));
+  });
+
+  it('a size that is missing is not invented: a dot with its own sentence', () => {
+    const t: Target = { ...need('m13'), sizeArcmin: null };
+    const d = fuzzyDetail(t, BINO.o, dark(BINO.o), BINO.o.trueFovDeg);
+    expect(d.pointLike).toBe(false);
+    expect(d.fitsInField).toBe(false);
+    expect(texts(d)).toContain('크기를 몰라서 작은 점으로 그렸어.');
   });
 });

@@ -1,8 +1,9 @@
 // 관측 모습 기준표. 어떤 세부가 보이는지 정하는 순수 함수만 둔다. 그리는 함수는 여기서 나온 단계만 본다.
 // d = optics.smallestDetailArcsec = max(138 ÷ 구경, 120 ÷ 배율) 초각 (R4). 점 둘을 구별하는 가정이며 모든 것의 보이는 한계가 아니다.
 import { MOON_MAG_ASSUMED, type JupiterMoon, type MoonId } from '../astro/jupiter-moons';
+import { detectability } from '../astro/observability';
 import type { BodyId } from '../astro/types';
-import type { OpticsResult, Basis } from '../optics/optics';
+import { EYE_PUPIL_MM, type OpticsResult, type Basis } from '../optics/optics';
 import type { DoubleComponent, Target } from '../targets/targets';
 import { offsetFromCentre } from './eyepiece-geometry';
 import { CAPABILITIES, MOON_MAP, RING } from './reference-data';
@@ -378,4 +379,82 @@ export function planetHiddenReason(magnitude: number, instrumentLimitMag: number
   if (magnitude > instrumentLimitMag) return 'instrument';
   if (magnitude > skyLimitMag) return 'sky';
   return null;
+}
+
+// ---------------------------------------------------------------- 구상성단, 성운, 은하 (R19. 모두 가정이다)
+/** 'unknown': 등급 자료가 없다. */
+export type FuzzyVisibility = 'none' | 'faint' | 'clear' | 'unknown';
+export interface FuzzyDetail { visible: FuzzyVisibility; pointLike: boolean; fitsInField: boolean; opacity: number; steps: DetailStep[] }
+
+/** 얼룩의 가장 진한 곳의 최대 진하기(가정). */
+export const FUZZY_MAX_OPACITY = 0.6;
+/** 진하기가 사출동공에 따라 줄어드는 정도(가정): 0.35 + 0.65 × min(1, 사출동공 ÷ 7mm). 눈동자 7mm 이상이면 눈이 빛을 다 받는다고 본다. */
+export const FUZZY_PUPIL_BASE = 0.35;
+export const FUZZY_PUPIL_SLOPE = 0.65;
+/** 흐리게(faint, unknown) 보이는 대상의 진하기에 곱하는 값(가정). */
+export const FUZZY_FAINT_FACTOR = 0.5;
+/** 구상성단에서 낱별이 보이기 시작한다고 안내하는 구경(mm)과 배율(가정). */
+export const GLOBULAR_STARS_MIN_APERTURE_MM = 100;
+export const GLOBULAR_STARS_MIN_MAGNIFICATION = 100;
+
+export const FUZZY_TEXT = {
+  noneInstrument: '이 장비로는 보이지 않아.',
+  noneSky: '하늘이 밝아서 안 보여.',
+  unknown: '이 대상은 밝기 자료가 없어서 흐리게 그렸어.',
+  point: '작은 점처럼 보여.',
+  fits: '시야에 다 들어와.',
+  larger: '시야보다 훨씬 커서 가운데만 보여.',
+  sizeUnknown: '크기를 몰라서 작은 점으로 그렸어.',
+  grey: '사진과 달리 눈으로는 회색으로 보여.',
+  blueBand: '밝기는 파란빛 기준의 값이야.',
+  noOrientation: '방향 자료가 없어서 가로로 그렸어.',
+  globularStars: '큰 망원경으로는 가장자리의 별이 낱낱이 보이기 시작해. 이 화면에는 그 별들의 자료가 없어서 그리지 않았어.',
+} as const;
+
+/**
+ * 구상성단, 성운, 은하가 이 장비와 하늘에서 어떻게 보이는지(눈으로 본 근사. 사진이 아니다).
+ * sky 는 틀(ObserveFrame)의 값: 하늘 밝기를 뺀 한계 등급과 하늘 밝기(0~1). 보이는 정도는 대상 시트의 맨눈 안내와 같은 detectability 다.
+ * 진하기 = 0.6 × (0.35 + 0.65 × min(1, 사출동공 ÷ 7)) × (clear 1, faint·unknown 0.5) × (1 − 하늘 밝기). 0.6 을 넘지 않는다. none 은 0.
+ */
+export function fuzzyDetail(t: Target, o: OpticsResult, sky: { limitingMag: number; skyBrightness: number }, shownFieldDeg: number): FuzzyDetail {
+  const visible: FuzzyVisibility = detectability(t.kind, t.mag, sky.limitingMag);
+  const steps: DetailStep[] = [];
+  const size = t.sizeArcmin;
+  const majorArcsec = size ? size.major * 60 : null;
+  const pointLike = majorArcsec !== null && majorArcsec < o.smallestDetailArcsec;
+  const fitsInField = size !== null && size.major / 60 <= shownFieldDeg;
+  if (visible === 'none') {
+    // 장비 자체의 한계로는 보이는데 밝은 하늘이 가렸으면 하늘 탓이다.
+    const instrumentShows = detectability(t.kind, t.mag, o.limitingMag) !== 'none';
+    const step: DetailStep = instrumentShows
+      ? { id: 'fuzzy-none-sky', textKo: FUZZY_TEXT.noneSky, basis: 'assumed' }
+      : { id: 'fuzzy-none-instrument', textKo: FUZZY_TEXT.noneInstrument, basis: 'assumed' };
+    return { visible, pointLike, fitsInField, opacity: 0, steps: [step] };
+  }
+  if (visible === 'unknown') steps.push({ id: 'fuzzy-unknown', textKo: FUZZY_TEXT.unknown, basis: 'assumed' });
+
+  if (!size) {
+    steps.push({ id: 'fuzzy-size-unknown', textKo: FUZZY_TEXT.sizeUnknown, basis: 'assumed' });
+  } else if (pointLike) {
+    steps.push({ id: 'fuzzy-point', textKo: FUZZY_TEXT.point, basis: 'assumed' });
+  } else {
+    steps.push({
+      id: fitsInField ? 'fuzzy-fits' : 'fuzzy-larger',
+      textKo: fitsInField ? FUZZY_TEXT.fits : FUZZY_TEXT.larger,
+      // 시야가 계산이거나 출처가 있고 대상의 크기가 출처에서 온 것일 때만 계산이다(순수한 기하).
+      basis: fieldGeometryBasis(o) === 'calculated' && size.basis === 'cited' ? 'calculated' : 'derived',
+    });
+  }
+  if (t.kind === 'nebula' || t.kind === 'galaxy') steps.push({ id: 'fuzzy-grey', textKo: FUZZY_TEXT.grey, basis: 'assumed' });
+  if (t.magBand === 'B') steps.push({ id: 'fuzzy-band-b', textKo: FUZZY_TEXT.blueBand, basis: 'assumed' });
+  if (size && !pointLike && size.minor !== null && size.minor !== size.major && size.paDeg === null) {
+    steps.push({ id: 'fuzzy-no-orientation', textKo: FUZZY_TEXT.noOrientation, basis: 'assumed' });
+  }
+  if (t.kind === 'globular' && o.apertureMm >= GLOBULAR_STARS_MIN_APERTURE_MM && o.magnification >= GLOBULAR_STARS_MIN_MAGNIFICATION) {
+    steps.push({ id: 'fuzzy-globular-stars', textKo: FUZZY_TEXT.globularStars, basis: 'assumed' });
+  }
+  const pupil = FUZZY_PUPIL_BASE + FUZZY_PUPIL_SLOPE * Math.min(1, o.exitPupilMm / EYE_PUPIL_MM);
+  const factor = visible === 'clear' ? 1 : FUZZY_FAINT_FACTOR;
+  const opacity = Math.min(FUZZY_MAX_OPACITY, FUZZY_MAX_OPACITY * pupil * factor * (1 - sky.skyBrightness));
+  return { visible, pointLike, fitsInField, opacity: Math.max(0, opacity), steps };
 }

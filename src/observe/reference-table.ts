@@ -6,12 +6,13 @@ import { opticsOf } from '../optics/optics';
 import { targetById, type Target } from '../targets/targets';
 import { MOON_NAME_KO, type JupiterMoon } from '../astro/jupiter-moons';
 import type { BodyId } from '../astro/types';
-import { clusterDetail, doubleDetail, moonDetail, planetDetail, planetHiddenReason, saturnDetail, type RingTier, type SplitTier } from './detail';
+import { clusterDetail, doubleDetail, fuzzyDetail, moonDetail, planetDetail, planetHiddenReason, saturnDetail, type FuzzyVisibility, type RingTier, type SplitTier } from './detail';
 
 export const TABLE_MOON_DIAMETER_DEG = 0.5;
 export const TABLE_SATURN_RING_MAJOR_ARCSEC = 40;
 export const TABLE_SATURN_TILT_DEG = 20;
 export const TABLE_DOUBLE_IDS = ['albireo', 'mizar', 'epsilon-lyrae', 'almach', 'acrux'] as const;
+export const TABLE_FUZZY_IDS = ['m13', 'omega-centauri', '47-tucanae', 'orion-nebula', 'ring-nebula', 'lagoon-nebula', 'carina-nebula', 'andromeda', 'lmc', 'm81', 'm82'] as const;
 export const TABLE_CLUSTER_IDS = ['pleiades', 'hyades', 'beehive', 'double-cluster', 'jewel-box'] as const;
 /** 행성 표의 표본(각지름 ″, 조명 비율, 등급). 실제 어느 날의 값이 아니라 단계의 경계를 보이려고 고른 값이다. */
 export const TABLE_PLANETS: { label: string; body: BodyId; diamArcsec: number; fraction: number; mag: number }[] = [
@@ -53,6 +54,7 @@ export function mergedStarsFor(t: Target): SkyStar[] {
 }
 
 const RING_KO: Record<RingTier, string> = { none: '점', ears: '귀(길쭉)', ring: '고리가 따로', cassini: '카시니 간극' };
+const FUZZY_KO: Record<FuzzyVisibility, string> = { none: '안 보임', faint: '흐림', clear: '또렷', unknown: '자료 없음' };
 const SPLIT_KO: Record<SplitTier, string> = { single: '한 별', elongated: '길쭉', split: '갈라짐' };
 const n = (x: number, digits: number) => x.toFixed(digits);
 
@@ -120,6 +122,21 @@ export function renderReferenceTable(): string {
       ),
     );
   }
+  const fuzzy = TABLE_FUZZY_IDS.map((id) => targetById(id)).filter((t): t is Target => t !== undefined);
+  parts.push('### 구상성단, 성운, 은하 (어두운 밤, 확대 1, 칸: 보이는 정도, 가운데의 진하기. "점처럼"은 긴 축이 d보다 작은 것, "시야 넘침"은 긴 축이 보이는 시야보다 큰 것)');
+  parts.push(
+    table(
+      ['장비', 'd(″)', '사출동공(mm)', ...fuzzy.map((t) => `${t.nameKo} (${t.mag === null ? '밝기 없음' : `${n(t.mag, 2)}${t.magBand ?? ''}`})`)],
+      combos.map((c) => {
+        const cells = fuzzy.map((t) => {
+          const r = fuzzyDetail(t, c.o, { limitingMag: c.o.limitingMag, skyBrightness: 0 }, c.o.trueFovDeg);
+          if (r.visible === 'none') return FUZZY_KO.none;
+          return `${FUZZY_KO[r.visible]} ${n(r.opacity, 2)}${r.pointLike ? ' 점처럼' : ''}${r.fitsInField ? '' : ' 시야 넘침'}`;
+        });
+        return [c.label, n(c.o.smallestDetailArcsec, 2), n(c.o.exitPupilMm, 2), ...cells];
+      }),
+    ),
+  );
   const moonsText = TABLE_JUPITER_MOONS.map((m) => `${MOON_NAME_KO[m.id]} ${n(m.sepArcsec, 0)}″${m.state === 'visible' ? '' : '(목성 앞)'}`).join(', ');
   parts.push(`### 행성 (실제 크기, 어두운 밤의 기준 한계 등급. 목성의 위성: ${moonsText})`);
   parts.push(
