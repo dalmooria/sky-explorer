@@ -41,7 +41,9 @@ import { createTargetList } from './ui/target-list';
 import { createTargetSheet } from './ui/target-sheet';
 import { createTelescopePrompt } from './ui/telescope-prompt';
 import { createToast, type Toast } from './ui/toast';
-import { watchPanelRects } from './ui/panel-rects';
+import { visiblePanelRects, watchPanelRects } from './ui/panel-rects';
+import { createSkyCompare, type SkyCompare } from './ui/sky-compare';
+import { createSkyCompareView } from './ui/sky-compare-view';
 import { travelTo } from './ui/travel';
 
 /** 앱이 장면에 쓰는 것만. 시험에서는 가짜 장면을 넣는다. */
@@ -114,6 +116,8 @@ export interface App {
   journalScreen: JournalScreen;
   /** 비교 화면(두 관측창을 나란히). */
   compareScreen: CompareScreen;
+  /** 하늘 비교(작업 16): 처음의 하늘과 지금의 하늘. 하늘 자료가 없으면 null. 다시 보기와 미션이 같은 것을 쓴다. */
+  skyCompare: SkyCompare | null;
   destroy(): void;
 }
 
@@ -127,6 +131,7 @@ export const SKY_TAP_MIN_VISIBILITY = 0.3;
 export const SAME_EQUIPMENT_TEXT = '다른 장비를 골라야 비교할 수 있어.';
 export const NOT_READY_TEXT = '아직 준비 중이야.';
 export const COMPARE_CLOSED_TEXT = '조건이 바뀌어서 비교를 닫았어.';
+export const SKY_COMPARE_BUSY_TEXT = '이미 비교하고 있어.';
 
 /** 저장 실패의 까닭별 문장(관측 화면과 같은 문장). */
 const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
@@ -207,10 +212,18 @@ export function createApp(deps: AppDeps): App {
     store.setInstant(instant);
   };
   let onSkyTap: (xPx: number, yPx: number) => void = () => {};
+  let skyCompare: SkyCompare | null = null;
   const controls = createControls({
     container,
     store,
-    scene,
+    // 표시 설정이 바뀌는 길은 모두 이곳을 지난다(메뉴, setOptions): 하늘 비교의 정지 화면도 다시 찍는다.
+    scene: {
+      setOptions: (o) => {
+        scene.setOptions(o);
+        skyCompare?.optionsChanged();
+      },
+      setAdaptation: (v) => scene.setAdaptation(v),
+    },
     initialView,
     now: deps.now,
     requestFrame: deps.requestFrame,
@@ -373,6 +386,7 @@ export function createApp(deps: AppDeps): App {
     onObserve: (targetId) => observe(targetId),
     onGoTo: (instant) => goTo(instant),
     onOpenMap: () => map.open(),
+    ...(deps.sky ? { onSkyCompare: (subject: { type: 'target'; id: string }) => startSkyCompare('sameSubject', subject) } : {}),
     returnFocus: () => canvas, // 닫으면 초점이 <body> 로 떨어지지 않게 캔버스로
   });
   sheet = targetSheet;
@@ -518,13 +532,13 @@ export function createApp(deps: AppDeps): App {
     onClosed: (reason, zoom) => {
       const mode = compareMode;
       compareMode = null;
-      controls.setPlaybackLocked(false);
+      controls.setPlaybackLocked(skyCompare?.active() ?? false); // 하늘 비교 중이면 잠금을 그대로 둔다
       // 사용자가 닫았으면 그 대상의 접안경 화면으로 돌아간다(초점은 대상 이름). 다른 화면에 밀렸거나 앱이 닫았으면 그대로.
       if (reason === 'user' && mode === 'equipment') observeScreen.open({ zoom });
     },
   });
   disposers.push(() => {
-    if (compareMode !== null) controls.setPlaybackLocked(false);
+    if (compareMode !== null) controls.setPlaybackLocked(skyCompare?.active() ?? false);
     compareMode = null;
     compareScreen.destroy();
   });
@@ -567,8 +581,16 @@ export function createApp(deps: AppDeps): App {
       returnFocus: compareButton,
     });
   };
-  const compareConstellation = (_subject: { type: 'constellation'; iau: string }) => toast.show(NOT_READY_TEXT);
-  const openSkyCompare = () => toast.show(NOT_READY_TEXT);
+  const compareConstellation = (subject: { type: 'constellation'; iau: string }) => {
+    if (skyCompare) startSkyCompare('sameSubject', subject);
+    else toast.show(NOT_READY_TEXT);
+  };
+  // 메뉴의 "하늘 비교": 같은 방향. 이미 비교 중이면 다시 시작하지 않는다(처음을 잃지 않게).
+  const openSkyCompare = () => {
+    if (!skyCompare) toast.show(NOT_READY_TEXT);
+    else if (skyCompare.active()) toast.show(SKY_COMPARE_BUSY_TEXT);
+    else startSkyCompare('sameDirection', { type: 'sky' });
+  };
   const openMission = () => toast.show(NOT_READY_TEXT);
   const menuSheet = createMenuSheet({
     container,
@@ -598,6 +620,55 @@ export function createApp(deps: AppDeps): App {
     : null;
   info = infoSheet;
   if (infoSheet) disposers.push(() => infoSheet.destroy());
+
+  // 하늘 비교(작업 16): 상태(sky-compare.ts)와 보이기(sky-compare-view.ts). 살아 있는 하늘은 하나(SkyScene 하나)다.
+  const compareSlot = activityBar.slot('compare');
+  if (skyData) {
+    const sc = createSkyCompare({
+      container,
+      slot: compareSlot,
+      setActive: (on) => activityBar.setActive('compare', on),
+      store,
+      explorer: exp,
+      scene,
+      setViewButtonEnabled: (on) => hud.setModeEnabled(on),
+      controls,
+      sky: skyData,
+      factory: records,
+      journal,
+      overlays: ov,
+      viewport: () => ({ width: win.innerWidth, height: win.innerHeight }),
+      toast,
+      requestFrame: deps.requestFrame,
+      cancelFrame: deps.cancelFrame,
+    });
+    skyCompare = sc;
+    const view = createSkyCompareView({
+      root: container,
+      compare: sc,
+      slot: compareSlot,
+      linesHost: controls.dockUpper,
+      linesBefore: compareSlot.parentElement,
+      overlays: ov,
+      resizeScene: () => resize(),
+      resendOccluders: () => scene.setLabelOccluders(visiblePanelRects(container)),
+      win,
+      requestFrame: deps.requestFrame,
+      cancelFrame: deps.cancelFrame,
+    });
+    // 보이기를 먼저 걷고 상태를 멈춘다(disposers 는 거꾸로 돈다)
+    disposers.push(() => sc.destroy(), () => view.destroy());
+  }
+  /** 하늘 비교를 시작한다: 열린 시트(메뉴, 정보, 대상)를 닫고, 돌고 있던 비교는 상태가 먼저 멈춘다. */
+  function startSkyCompare(aim: 'sameDirection', subject: { type: 'sky' }): void;
+  function startSkyCompare(aim: 'sameSubject', subject: { type: 'constellation'; iau: string } | { type: 'target'; id: string }): void;
+  function startSkyCompare(aim: 'sameDirection' | 'sameSubject', subject: Parameters<SkyCompare['start']>[1]): void {
+    if (!skyCompare) return;
+    menu?.close();
+    sheet?.hide();
+    info?.hide();
+    skyCompare.start(aim, subject);
+  }
   const namedStars = skyData ? skyData.stars.filter((st) => skyData.names.has(st.id)) : [];
   /** 하늘을 눌렀다: 누른 자리 가까이의 대상(없으면 시트를 닫는다). 지평선 위의 모든 대상과 해가 누를 수 있는 점이다. */
   onSkyTap = (xPx, yPx) => {
@@ -661,6 +732,9 @@ export function createApp(deps: AppDeps): App {
     records,
     journalScreen,
     compareScreen,
+    get skyCompare() {
+      return skyCompare;
+    },
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
     },

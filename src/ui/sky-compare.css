@@ -1,0 +1,131 @@
+/*
+ * 하늘 비교(작업 16). 정지 화면은 3D 캔버스와 같은 상자를 채우는 2D 캔버스다(픽셀 크기는 살아 있는 캔버스와 같다).
+ * 나란히(.sky-compare-side, 넓은 화면): 3D 캔버스와 살아 있는 이름표 층이 오른쪽 절반, 정지 화면이 왼쪽 절반(같은 CSS 크기).
+ * 번갈아(좁은 화면): 정지 화면이 3D 위를 덮거나 걷힌다. 정지 화면은 누름을 받지 않아 끌기가 3D 캔버스에 닿는다.
+ */
+.sky-compare-still {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.sky-compare-still[hidden] { display: none; }
+
+/* 이름표 층은 장면이 인라인 style 로 inset: 0 을 주므로 !important 로 옮긴다. */
+.sky-compare-side #sky,
+.sky-compare-side .sky-labels {
+  left: 50% !important;
+  width: 50% !important;
+  right: auto !important;
+}
+.sky-compare-side .sky-compare-still {
+  left: 0;
+  width: 50%;
+}
+
+/* 쪽마다의 이름표 줄: 위 왼쪽 판 아래. 위 오른쪽 판(너비 132px, 좁으면 124px, 낮으면 216px)과 겹치지 않게 그만큼 비운다. */
+.sky-compare-caption {
+  top: calc(var(--top-panel-height, 124px) + 16px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
+  max-width: calc(100% - 16px - 140px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  padding: 4px 8px;
+  font-size: 13px;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.sky-compare-caption[hidden] { display: none; }
+.sky-compare-caption p { margin: 0; overflow-wrap: anywhere; }
+.scc-head { font-weight: 700; color: #ffd479; }
+.sky-compare-side .scc-a { max-width: calc(50% - 16px - env(safe-area-inset-left)); }
+.sky-compare-side .scc-b {
+  left: calc(50% + 8px);
+  max-width: calc(50% - 16px - 140px - env(safe-area-inset-right));
+}
+
+/* 찍기 실패: 정지 화면 쪽 가운데 */
+.ctl-panel.sky-compare-fail {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  text-align: center;
+}
+.ctl-panel.sky-compare-fail[hidden] { display: none; }
+.sky-compare-fail p { margin: 0; }
+.sky-compare-side .ctl-panel.sky-compare-fail { left: 25%; }
+
+/* "처음"·"지금"(번갈아): 받침에서 막대 바로 위 */
+.ctl-panel.sky-compare-toggle {
+  align-self: center;
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+}
+.ctl-panel.sky-compare-toggle[hidden] { display: none; }
+.sky-compare-toggle .ctl-btn { flex: 1 1 0; min-width: 88px; }
+
+/* 다른 점 문장(세 줄까지): 막대 밖, 받침의 막대 위. 넓은 화면에서는 왼쪽(정지 화면 쪽). 넘치면 이 안에서만 스크롤한다. */
+.sky-compare-lines {
+  align-self: center;
+  box-sizing: border-box;
+  width: min(520px, 100%);
+  max-height: 6.2em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 4px 8px 4px 24px;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sky-compare-lines[hidden], .sky-compare-lines.is-paused { display: none; }
+.sky-compare-side .sky-compare-lines { align-self: flex-start; width: min(460px, calc(50% - 16px)); }
+
+/* 활동 막대: 비교 자리일 때만 글 두 줄보다 높아질 수 있다(알림 줄 + 단추 줄). */
+.ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) {
+  max-height: min(13em, 42vh);
+  overflow-y: auto;
+}
+.activity-slot.activity-compare { max-height: none; overflow: visible; }
+.sky-compare-bar { display: flex; flex-direction: column; gap: 4px; }
+.sky-compare-bar p { margin: 0; }
+.sky-compare-bar [hidden] { display: none !important; }
+.sc-hint { font-weight: 700; color: #ffd479; }
+.sc-state { font-weight: 600; }
+.sc-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.sc-buttons .ctl-btn { flex: 0 1 auto; }
+.sc-save { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; font-weight: 600; }
+.sc-result:empty { display: none; }
+
+/*
+ * 낮은 화면(높이 480 이하): 받침의 위 칸이 가로로 놓인다. 위 판과 겹치지 않게 비교의 줄을 납작하게 한다:
+ * 다른 점 문장은 한 줄 높이(넘치면 그 안에서 스크롤), "처음"·"지금"은 막대 왼쪽에 나란히, 막대의 단추는 조금 작게(높이 44 는 그대로).
+ */
+@media (max-height: 480px) {
+  .ctl-dock-upper > .sky-compare-lines { flex: 0 0 100%; max-height: 2.3em; }
+  .ctl-dock-upper > .sky-compare-toggle { flex: 0 0 auto; align-self: stretch; align-items: center; }
+  .ctl-dock-upper > .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { flex: 1 1 0; min-width: 0; }
+  .sky-compare-toggle .ctl-btn { min-width: 52px; padding: 4px 8px; }
+  .sc-buttons .ctl-btn { padding: 4px 8px; font-size: 14px; }
+}
+/*
+ * 아주 낮은 화면(높이 340 이하, 예: 568×320): 위 칸은 위 오른쪽 판의 열을 비워 두므로(controls.css), 쪽 이름표는
+ * 그 열의 위 오른쪽 판(두 줄, 높이 108px) 아래로 옮긴다. 막대는 화면 높이의 38% 까지만 자라고 넘치면 스크롤한다.
+ */
+@media (max-height: 340px) {
+  .sky-compare-caption {
+    top: calc(8px + 108px + 8px + env(safe-area-inset-top));
+    left: auto;
+    right: calc(8px + env(safe-area-inset-right));
+    max-width: 216px;
+  }
+  .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { max-height: 38vh; }
+}

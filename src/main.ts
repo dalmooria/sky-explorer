@@ -16,6 +16,7 @@ import './ui/activity-bar.css';
 import './ui/toast.css';
 import './ui/journal-screen.css';
 import './ui/compare-screen.css';
+import './ui/sky-compare.css';
 import { createDebugOverlay, installDebugHook, type DebugHooks } from './ui/debug-overlay';
 import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 
@@ -47,7 +48,7 @@ async function start(): Promise<void> {
   const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data });
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
-  installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast,
+  installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast, ...(app.skyCompare ? { skyCompare: app.skyCompare } : {}),
     starScreen: (name) => {
       const id = [...data.names].find(([, n]) => n === name)?.[0];
       const star = data.stars.find((s) => s.id === id);

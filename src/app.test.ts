@@ -4,7 +4,8 @@ import { createApp, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppSc
 import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
-import type { Horizontal } from './astro/types';
+import type { Horizontal, Place } from './astro/types';
+import type { View } from './sky/orientation';
 import type { Star } from './data/load';
 import { PLACES } from './data/places';
 import { createFakeContext } from './observe/fake-context';
@@ -20,6 +21,11 @@ import { LAST_PLACE_KEY } from './state/last-place';
 import { SETTINGS_KEY } from './state/settings';
 import type { CameraPose } from './world/camera-rig';
 import { SITE } from './world/terrain';
+import shippedConstellations from '../public/data/constellations.v1.json';
+import shippedStars from '../public/data/stars.v1.json';
+import { loadSkyData } from './data/load';
+import { placeById } from './data/places';
+import { aimAtSubject } from './compare/subject';
 
 vi.mock('./sky/pick-sky', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sky/pick-sky')>();
@@ -1472,7 +1478,9 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     tap(300, 108);
     click(byText('이것으로 하늘 비교', info()));
     expect(infoShown()).toBe(false);
-    expect(document.querySelector('.toast')!.textContent).toBe('아직 준비 중이야.'); // 하늘 비교는 아직 자리표시 알림
+    // 작업 16B: 자리표시 알림 대신 그 별자리로 같은 대상 하늘 비교가 시작된다
+    expect(app.skyCompare!.snapshot()).toMatchObject({ aim: 'sameSubject', subject: { type: 'constellation', iau: 'Aaa' } });
+    expect(document.body.textContent!.split('아직 준비 중이야.').length - 1).toBe(0);
   });
 
   test('a found record has the constellation, the current place and instant, zoom 1; a second tap at the same place and instant says 방금 기록했어. and adds nothing', () => {
@@ -1910,5 +1918,333 @@ describe('createApp: 장비 비교 화면 (task 15B)', () => {
   test('the menu cannot open while the comparison is open', () => {
     openComparison();
     expect(q('.ctl-top-right').hasAttribute('inert')).toBe(true);
+  });
+});
+
+describe('createApp: sky comparison display and wiring (task 16B)', () => {
+  let realSky: SkyData;
+  let nowSpy: ReturnType<typeof vi.spyOn>;
+  let clockMs = 0;
+  const SEOUL = placeById('seoul')!;
+  const SYDNEY = placeById('sydney')!;
+  const T0 = new Date('2026-01-15T12:00:00Z');
+
+  beforeEach(async () => {
+    realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    // 다시 찍는 간격(100ms)을 재는 시계: 프레임을 돌릴 때마다(pump) 1초씩 간다. 누름의 길이(탭)는 0 으로 둔다.
+    clockMs = 0;
+    nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => clockMs);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+    fake = fakeScene();
+    storage = memoryStorage();
+    rafQueue = [];
+    app = createApp({
+      scene: fake.scene,
+      canvas: canvas as HTMLCanvasElement,
+      skyStars: STARS,
+      sky: realSky,
+      storage,
+      matchMedia: null,
+      now: () => NOW,
+      requestFrame: (cb) => rafQueue.push(cb),
+      cancelFrame: () => void (rafQueue = []),
+      observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
+      map: { createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D, mapArea: () => ({ width: 360, height: 180 }) },
+    });
+    app.store.setPlace(SEOUL);
+    app.store.setInstant(T0);
+  });
+  afterEach(() => {
+    nowSpy.mockRestore();
+  });
+
+  const pump = () => {
+    for (let i = 0; i < 20 && rafQueue.length > 0; i++) {
+      clockMs += 1000;
+      for (const cb of rafQueue.splice(0)) cb(clockMs);
+    }
+  };
+  const sc = () => app.skyCompare!;
+  const menuItem = (text: string) => byText(text, q('.menu-sheet'));
+  const openMenu = () => click(byText('메뉴', q('.ctl-top-right')));
+  const modeBtn = () => q('.explore-mode-btn');
+  const toastText = () => q('.toast-box').textContent;
+  const lastCapture = () => fake.scene.captureStill.mock.calls.at(-1) as unknown as [{ place: Place; when: Date; view: View; options: { lines: boolean; names: boolean } }, HTMLCanvasElement];
+  function tapTarget(id: string) {
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById(id)!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) => (Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null));
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(e, 'pointerId', { value: 21 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    }
+  }
+
+  test('menu "하늘 비교" starts a same-direction comparison of the sky: menu closes, the mode button and playback are disabled', () => {
+    expect(sc().active()).toBe(false);
+    openMenu();
+    click(menuItem('하늘 비교'));
+    expect(app.menu.isOpen()).toBe(false);
+    expect(sc().active()).toBe(true);
+    expect(sc().snapshot()).toMatchObject({ aim: 'sameDirection', subject: { type: 'sky' } });
+    expect(app.explorer.state().mode).toBe('sky');
+    expect(modeBtn().getAttribute('aria-disabled')).toBe('true');
+    click(modeBtn());
+    expect(app.explorer.state().mode).toBe('sky');
+    for (const b of q('.ctl-bottom').querySelectorAll('[aria-pressed]')) expect(b.getAttribute('aria-disabled')).toBe('true');
+    expect(q('.sky-compare-bar .sc-state').textContent).toBe('처음 하늘을 기억했어. 장소나 시간을 한 가지만 바꿔 봐.');
+    expect(fake.scene.setSteadyView).toHaveBeenLastCalledWith(true);
+  });
+
+  test('menu "하늘 비교" during an active comparison only shows "이미 비교하고 있어." and does not restart', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    const captures = fake.scene.captureStill.mock.calls.length;
+    const a = sc().snapshot()!.a;
+    app.store.setInstant(new Date(T0.getTime() + 3600_000));
+    openMenu();
+    click(menuItem('하늘 비교'));
+    expect(toastText()).toBe('이미 비교하고 있어.');
+    expect(sc().snapshot()!.a).toEqual({ ...a, view: sc().snapshot()!.a.view });
+    expect(sc().snapshot()!.varies).toBe('instant');
+    expect(fake.scene.captureStill.mock.calls.length).toBeGreaterThanOrEqual(captures); // 다시 시작하지 않았다(처음 그대로)
+    expect(sc().snapshot()!.a.instantIso).toBe(T0.toISOString());
+  });
+
+  test('the target sheet has "이것으로 하늘 비교" (not for the Sun): it closes the sheet and starts a same-subject comparison on that target', () => {
+    tapTarget('orion-nebula');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    const b = byText('이것으로 하늘 비교', q('.target-sheet'));
+    expect(b.classList.contains('ctl-btn')).toBe(true);
+    click(b);
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+    expect(sc().snapshot()).toMatchObject({ aim: 'sameSubject', subject: { type: 'target', id: 'orion-nebula' } });
+    sc().stop();
+    // 해: 단추가 숨는다
+    const { place, instant } = app.store.get();
+    const sun = bodyState('sun', place, instant).horizontal;
+    fake.scene.projectHorizontal.mockImplementation((h) => (Math.abs(h.azDeg - sun.azDeg) < 1e-6 && Math.abs(h.altDeg - sun.altDeg) < 1e-6 ? { x: 300, y: 200 } : null));
+    app.store.setInstant(new Date('2026-01-15T03:00:00Z')); // 서울 정오: 해가 떠 있다
+    const sunNow = bodyState('sun', app.store.get().place, app.store.get().instant).horizontal;
+    fake.scene.projectHorizontal.mockImplementation((h) => (Math.abs(h.azDeg - sunNow.azDeg) < 1e-6 && Math.abs(h.altDeg - sunNow.altDeg) < 1e-6 ? { x: 300, y: 200 } : null));
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(e, 'pointerId', { value: 22 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    }
+    expect(q('.target-sheet .ts-name').textContent).toBe('해');
+    const sunBtn = byText('이것으로 하늘 비교', q('.target-sheet'));
+    expect(sunBtn.closest('[hidden]')).not.toBeNull();
+  });
+
+  test('a second start replaces the running comparison (the state stops first); the menu and sheets close', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    tapTarget('orion-nebula');
+    click(byText('이것으로 하늘 비교', q('.target-sheet')));
+    expect(sc().snapshot()).toMatchObject({ aim: 'sameSubject', subject: { type: 'target', id: 'orion-nebula' } });
+    expect(app.menu.isOpen()).toBe(false);
+    expect(document.querySelectorAll('.sky-compare-bar').length).toBe(1);
+  });
+
+  test('wide: the body gets sky-compare-side, the scene is resized and occluders re-sent; the still is retaken on the next frame', () => {
+    fake.scene.resize.mockClear();
+    fake.scene.setLabelOccluders.mockClear();
+    openMenu();
+    click(menuItem('하늘 비교'));
+    expect(document.body.classList.contains('sky-compare-side')).toBe(true);
+    expect(fake.scene.resize).toHaveBeenCalled();
+    expect(fake.scene.setLabelOccluders).toHaveBeenCalled();
+    const n = fake.scene.captureStill.mock.calls.length;
+    pump();
+    expect(fake.scene.captureStill.mock.calls.length).toBe(n + 1);
+    expect(sc().still().hidden).toBe(false);
+    expect([...document.querySelectorAll('.sky-compare-caption .scc-head')].map((e) => e.textContent)).toEqual(['처음', '지금']);
+    expect(q('.scc-a .scc-line').textContent).toBe('서울 · 2026-01-15 21:00');
+    sc().stop();
+    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    expect(sc().still().hidden).toBe(true);
+    expect(document.querySelector('.sky-compare-caption')).toBeNull();
+    expect(modeBtn().getAttribute('aria-disabled')).toBeNull();
+    for (const b of q('.ctl-bottom').querySelectorAll('[aria-pressed]')) expect(b.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  test('narrow (360x640): no class, "처음"/"지금" switch the overlay', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    openMenu();
+    click(menuItem('하늘 비교'));
+    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    expect(sc().still().hidden).toBe(true);
+    click(byText('처음', q('.sky-compare-toggle')));
+    expect(sc().showing()).toBe('frozen');
+    expect(sc().still().hidden).toBe(false);
+    expect(byText('처음', q('.sky-compare-toggle')).getAttribute('aria-pressed')).toBe('true');
+    click(byText('지금', q('.sky-compare-toggle')));
+    expect(sc().still().hidden).toBe(true);
+  });
+
+  test('same subject (Orion), Seoul → Sydney through the map: "서울 → 시드니", lines in their own box with basis words, save lands in the journal and in its constellation cell', () => {
+    sc().start('sameSubject', { type: 'constellation', iau: 'Ori' });
+    expect(q('.sky-compare-bar .sc-aim').textContent).toBe('가운데에 오리온자리를 두고 보고 있어.');
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(true);
+    expect(sc().still().hidden).toBe(true); // 화면이 열린 동안 숨는다
+    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    app.store.setPlace(SYDNEY);
+    const captures = fake.scene.captureStill.mock.calls.length;
+    pump();
+    expect(fake.scene.captureStill.mock.calls.length).toBe(captures); // 화면이 열린 동안 찍지 않는다
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(false);
+    expect(document.body.classList.contains('sky-compare-side')).toBe(true);
+    pump();
+    expect(fake.scene.captureStill.mock.calls.length).toBeGreaterThan(captures);
+    // 정지 화면은 서울에서 처음 순간의 오리온자리로
+    const [req] = lastCapture();
+    expect(req.place.id).toBe('seoul');
+    expect(req.view.azDeg).toBeCloseTo(aimAtSubject({ type: 'constellation', iau: 'Ori' }, SEOUL, T0, realSky, req.view.fovDeg).view.azDeg, 6);
+    expect(q('.sky-compare-bar .sc-state').textContent).toBe('서울 → 시드니');
+    const box = q('.sky-compare-lines');
+    expect(box.getAttribute('role')).toBe('list');
+    expect(q('.activity-compare').querySelector('.sc-lines')).toBeNull();
+    const lines = [...box.querySelectorAll('.sc-line')];
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    for (const l of lines) expect(['계산', '출처 있음', '근사', '가정']).toContain(l.querySelector('.os-row-basis')!.textContent);
+    expect(q('.scc-b .scc-line').textContent).toMatch(/^시드니 · /);
+
+    click(byText('도감에 기록', q('.sky-compare-bar')));
+    expect(q('.sky-compare-bar .sc-result').textContent).toBe('비교를 도감에 기록했어!');
+    const all = app.journal.all();
+    expect(all).toHaveLength(1);
+    const rec = all[0];
+    expect(rec.kind === 'comparison' && isValidComparison(rec)).toBe(true);
+    expect(rec).toMatchObject({ kind: 'comparison', aim: 'sameSubject', varies: 'place', subject: { type: 'constellation', iau: 'Ori' } });
+
+    // 도감: 별자리 칸 → 오리온자리 칸에 "장소 비교"
+    app.journalScreen.open('constellations');
+    const cell = [...document.querySelectorAll<HTMLElement>('.journal-screen .js-cell')].find((c) => c.querySelector('.js-cell-name')?.textContent === '오리온자리')!;
+    expect(cell.tagName).toBe('BUTTON');
+    click(cell);
+    expect(q('.journal-screen .js-records').textContent).toContain('장소 비교');
+    expect(sc().still().hidden).toBe(true);
+    expect(q('.sky-compare-lines').classList.contains('is-paused')).toBe(true);
+    app.journalScreen.close();
+    expect(sc().active()).toBe(true);
+    expect(sc().still().hidden).toBe(false);
+  });
+
+  test('an instant comparison of the sky is saved and appears under "하늘 비교" as "시간 비교"', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    app.store.setInstant(new Date(T0.getTime() + 2 * 3600_000));
+    click(byText('도감에 기록', q('.sky-compare-bar')));
+    const all = app.journal.all();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ kind: 'comparison', varies: 'instant', subject: { type: 'sky' } });
+    app.journalScreen.open('sky');
+    expect(q('.journal-screen .js-scroll').textContent).toContain('시간 비교');
+  });
+
+  test('both conditions changed: the undo buttons show and save is off; undo time returns to a place comparison', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    app.store.setPlace(SYDNEY);
+    app.store.setInstant(new Date(T0.getTime() + 3600_000));
+    expect(q('.sky-compare-bar .sc-state').textContent).toBe('한 가지만 바꿔야 비교할 수 있어.');
+    const undoTime = byText('시간 되돌리기', q('.sky-compare-bar'));
+    expect(byText('장소 되돌리기', q('.sky-compare-bar')).hidden).toBe(false);
+    expect(byText('도감에 기록', q('.sky-compare-bar')).hidden).toBe(true);
+    click(undoTime);
+    expect(q('.sky-compare-bar .sc-state').textContent).toBe('서울 → 시드니');
+  });
+
+  test('toggling a display option calls optionsChanged and the next capture carries the new options', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    pump();
+    const spy = vi.spyOn(sc(), 'optionsChanged');
+    const n = fake.scene.captureStill.mock.calls.length;
+    openMenu();
+    click(menuItem('별자리 이름'));
+    expect(spy).toHaveBeenCalledTimes(1);
+    pump();
+    expect(fake.scene.captureStill.mock.calls.length).toBe(n + 1);
+    expect(lastCapture()[0].options).toEqual({ lines: true, names: true });
+    app.controls.setOptions({ lines: false, names: true }); // 메뉴 밖에서 바꿔도
+    expect(spy).toHaveBeenCalledTimes(2);
+    pump();
+    expect(lastCapture()[0].options).toEqual({ lines: false, names: true });
+  });
+
+  test('the eyepiece screen can open during a comparison; after it closes the comparison continues with playback locked and the steady view on', () => {
+    sc().start('sameSubject', { type: 'target', id: 'saturn' });
+    const lockSpy = vi.spyOn(app.controls, 'setPlaybackLocked');
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(sc().still().hidden).toBe(true);
+    expect(q('.activity-bar').hidden).toBe(true);
+    const n = fake.scene.captureStill.mock.calls.length;
+    app.observeScreen.close();
+    expect(sc().active()).toBe(true);
+    expect(sc().still().hidden).toBe(false);
+    expect(q('.activity-bar').hidden).toBe(false);
+    pump();
+    expect(fake.scene.captureStill.mock.calls.length).toBeGreaterThan(n);
+    expect(lockSpy).not.toHaveBeenCalledWith(false);
+    expect(fake.scene.setSteadyView).toHaveBeenLastCalledWith(true);
+    for (const b of q('.ctl-bottom').querySelectorAll('[aria-pressed]')) expect(b.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  test('an equipment comparison opened and closed during a sky comparison does not unlock playback', () => {
+    sc().start('sameSubject', { type: 'target', id: 'saturn' });
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(byText('장비 비교', q('.observe-screen')));
+    const items = [...q('.equipment-bag').querySelectorAll<HTMLElement>('.eb-item')];
+    const other = items.find((b) => b.getAttribute('aria-pressed') !== 'true' && b.getAttribute('aria-selected') !== 'true') ?? items[1];
+    click(other);
+    const eyepieces = [...q('.equipment-bag').querySelectorAll<HTMLButtonElement>('button')].filter((b) => /배$/.test(b.textContent ?? ''));
+    if (eyepieces[0]) click(eyepieces[0]);
+    click(q('.equipment-bag .eb-confirm'));
+    expect(app.compareScreen.isOpen()).toBe(true);
+    click(byText('닫기', q('.compare-screen')));
+    expect(app.compareScreen.isOpen()).toBe(false);
+    expect(sc().active()).toBe(true);
+    for (const b of q('.ctl-bottom').querySelectorAll('[aria-pressed]')) expect(b.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  test('a window resize during a comparison resizes the scene and retakes the still on the next frame', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    pump();
+    fake.scene.resize.mockClear();
+    const n = fake.scene.captureStill.mock.calls.length;
+    Object.defineProperty(window, 'innerWidth', { value: 800, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    pump();
+    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    expect(fake.scene.resize).toHaveBeenCalled();
+    expect(fake.scene.captureStill.mock.calls.length).toBe(n + 1);
+  });
+
+  test('destroy removes the class and the view nodes', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    app.destroy();
+    expect(document.body.classList.contains('sky-compare-side')).toBe(false);
+    expect(document.querySelector('.sky-compare-caption, .sky-compare-lines, .sky-compare-toggle, .sky-compare-still')).toBeNull();
+    // afterEach 가 다시 부르도록 새 앱을 둔다
+    start();
   });
 });

@@ -3,6 +3,7 @@ import type { SkyScene } from '../sky/sky-scene';
 import type { ConditionStore } from '../state/conditions';
 import { SYSTEM_FONT } from '../sky/labels';
 import type { ActivityBar } from './activity-bar';
+import type { SkyCompare } from './sky-compare';
 import type { Toast } from './toast';
 import './debug-overlay.css';
 
@@ -21,11 +22,13 @@ export interface DebugHookParts {
   toast?: Toast;
   /** 이름이 같은 별의 지금 화면 자리(앱이 쓰는 별 계산과 투영 그대로). */
   starScreen?: (name: string) => { x: number; y: number } | null;
+  /** 하늘 비교(작업 16)의 상태. */
+  skyCompare?: SkyCompare;
 }
 
 export function installDebugHook(win: { __sky?: DebugHooks }, debug: boolean, parts: DebugHookParts): void {
   if (!debug) return;
-  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer, activityBar: parts.activityBar, toast: parts.toast, ...(parts.starScreen ? { starScreen: parts.starScreen } : {}) };
+  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer, activityBar: parts.activityBar, toast: parts.toast, ...(parts.starScreen ? { starScreen: parts.starScreen } : {}), ...(parts.skyCompare ? { skyCompare: parts.skyCompare } : {}) };
 }
 
 export interface DebugHooks {
@@ -36,6 +39,8 @@ export interface DebugHooks {
   activityBar?: ActivityBar;
   toast?: Toast;
   starScreen?: (name: string) => { x: number; y: number } | null;
+  /** 하늘 비교(작업 16)의 상태. */
+  skyCompare?: SkyCompare;
 }
 
 /**

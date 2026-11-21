@@ -1,0 +1,243 @@
+import { button, div } from './dom';
+import type { Overlays } from './overlays';
+import type { SkyCompare } from './sky-compare';
+
+/**
+ * 하늘 비교의 보이기(16B): 상태(sky-compare.ts)가 주는 still()·layout()·showing()·captions()·stillFailed() 를 화면에 놓는다.
+ * - 나란히(side): root 에 `sky-compare-side` 를 달아 3D 캔버스와 살아 있는 이름표 층을 오른쪽 절반으로, 정지 화면을 왼쪽 절반으로(CSS).
+ * - 번갈아(alternate): 정지 화면이 3D 위를 덮거나 걷힌다("처음"·"지금", aria-pressed). 정지 화면은 누름을 받지 않는다.
+ * - 쪽마다 위쪽에 장소·현지 일시(이름표 줄). 다른 점 문장 목록(상태가 만든 ul)은 막대 밖, 받침의 막대 위로 옮긴다.
+ * - 배치가 바뀌면(시작, 끝, 크기·방향, 화면 닫힘) 캔버스 크기를 다시 재게 하고, 가림 정보를 다시 보내고, 다음 프레임에 다시 찍는다.
+ * 화면(지도, 도감, 접안경, 장비 비교)이나 대화 상자가 열려 있는 동안에는 모두 숨기고 클래스도 뗀다. 글은 모두 textContent.
+ */
+
+export const SKY_COMPARE_VIEW_TEXT = {
+  frozen: '처음',
+  live: '지금',
+  failed: '그림을 만들지 못했어.',
+  retry: '다시 시도',
+  toggleLabel: '보는 하늘',
+} as const;
+
+export const SKY_COMPARE_SIDE_CLASS = 'sky-compare-side';
+
+export interface SkyCompareViewDeps {
+  /** 캔버스·이름표 층·정지 화면이 함께 든 상자(앱의 container, 보통 body). 여기에 클래스와 이름표 줄이 붙는다. */
+  root: HTMLElement;
+  compare: Pick<SkyCompare, 'active' | 'subscribe' | 'still' | 'layout' | 'showing' | 'setShowing' | 'captions' | 'stillFailed' | 'retake'>;
+  /** 활동 막대의 'compare' 자리(상태가 막대를 넣는 곳). 다른 점 문장 목록을 여기서 꺼낸다. */
+  slot: HTMLElement;
+  /** 다른 점 문장 상자와 "처음"·"지금" 단추가 들어갈 곳(받침의 위 칸)과 그 앞에 둘 요소(활동 막대 줄). */
+  linesHost: HTMLElement;
+  linesBefore: HTMLElement | null;
+  overlays: Pick<Overlays, 'anyScreenOpen' | 'anyModalOpen' | 'subscribe'>;
+  /** 캔버스의 CSS 크기로 장면을 다시 맞춘다(앱의 resize). 바로 불러야 다시 찍는 그림이 새 픽셀 크기를 쓴다. */
+  resizeScene(): void;
+  /** 조절 판의 가림 정보를 이름표에 다시 보낸다(이름표 층이 옮겨 갔다). */
+  resendOccluders(): void;
+  win?: {
+    addEventListener(type: 'resize' | 'orientationchange', listener: () => void): void;
+    removeEventListener(type: 'resize' | 'orientationchange', listener: () => void): void;
+  };
+  requestFrame?: (cb: FrameRequestCallback) => number;
+  cancelFrame?: (id: number) => void;
+}
+
+export interface SkyCompareView {
+  destroy(): void;
+}
+
+interface Parts {
+  capA: HTMLElement;
+  capB: HTMLElement;
+  fail: HTMLElement;
+  toggle: HTMLElement;
+  first: HTMLButtonElement;
+  now: HTMLButtonElement;
+  /** 상태가 만든 다른 점 문장 목록(옮겨 온 것). */
+  lines: HTMLElement | null;
+  capSig: string;
+}
+
+const setHidden = (el: HTMLElement, hidden: boolean): void => {
+  if (el.hidden !== hidden) el.hidden = hidden;
+};
+const setPressed = (el: HTMLElement, on: boolean): void => {
+  const v = String(on);
+  if (el.getAttribute('aria-pressed') !== v) el.setAttribute('aria-pressed', v);
+};
+
+function caption(side: 'a' | 'b'): HTMLElement {
+  // ctl-panel: 살아 있는 이름표가 이 줄 밑으로 비쳐 보이지 않는다(가림 정보에 든다)
+  const el = div(`ctl-panel sky-compare-caption scc-${side}`);
+  el.hidden = true;
+  return el;
+}
+
+export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
+  const { root, compare, overlays } = deps;
+  const win = deps.win ?? window;
+  const requestFrame = deps.requestFrame ?? ((cb) => window.requestAnimationFrame(cb));
+  const cancelFrame = deps.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
+
+  let parts: Parts | null = null;
+  let frameId: number | null = null;
+  let paused = overlays.anyScreenOpen() || overlays.anyModalOpen();
+  let destroyed = false;
+
+  const onWindowResize = () => scheduleRelayout();
+
+  function mount(): Parts {
+    const capA = caption('a');
+    const capB = caption('b');
+    const fail = div('ctl-panel sky-compare-fail');
+    fail.hidden = true;
+    const failText = document.createElement('p');
+    failText.textContent = SKY_COMPARE_VIEW_TEXT.failed;
+    const retry = button('ctl-btn sky-compare-retry', SKY_COMPARE_VIEW_TEXT.retry);
+    retry.addEventListener('click', () => {
+      if (compare.active()) compare.retake();
+    });
+    fail.append(failText, retry);
+
+    const toggle = div('ctl-panel sky-compare-toggle');
+    toggle.hidden = true;
+    toggle.setAttribute('role', 'group');
+    toggle.setAttribute('aria-label', SKY_COMPARE_VIEW_TEXT.toggleLabel);
+    const first = button('ctl-btn ctl-toggle sct-frozen', SKY_COMPARE_VIEW_TEXT.frozen);
+    const now = button('ctl-btn ctl-toggle sct-live', SKY_COMPARE_VIEW_TEXT.live);
+    first.addEventListener('click', () => compare.setShowing('frozen'));
+    now.addEventListener('click', () => compare.setShowing('live'));
+    toggle.append(first, now);
+
+    root.append(capA, capB, fail);
+    deps.linesHost.insertBefore(toggle, deps.linesBefore && deps.linesBefore.parentElement === deps.linesHost ? deps.linesBefore : null);
+    win.addEventListener('resize', onWindowResize);
+    win.addEventListener('orientationchange', onWindowResize);
+    return { capA, capB, fail, toggle, first, now, lines: null, capSig: '' };
+  }
+
+  function unmount(p: Parts): void {
+    p.capA.remove();
+    p.capB.remove();
+    p.fail.remove();
+    p.toggle.remove();
+    p.lines?.remove();
+    win.removeEventListener('resize', onWindowResize);
+    win.removeEventListener('orientationchange', onWindowResize);
+    if (frameId !== null) cancelFrame(frameId);
+    frameId = null;
+  }
+
+  /** 상태가 만든 목록을 막대에서 꺼내 받침의 막대 위로(한 번). 다시 시작하면 상태가 새 목록을 만든다. */
+  function adoptLines(p: Parts): void {
+    const ul = deps.slot.querySelector<HTMLElement>('.sc-lines');
+    if (!ul || ul === p.lines) return;
+    p.lines?.remove();
+    ul.classList.add('ctl-panel', 'sky-compare-lines');
+    if (!ul.hasAttribute('role')) ul.setAttribute('role', 'list');
+    deps.linesHost.insertBefore(ul, p.toggle);
+    p.lines = ul;
+  }
+
+  function renderCaption(el: HTMLElement, head: string, lines: string[]): void {
+    const h = document.createElement('p');
+    h.className = 'scc-head';
+    h.textContent = head;
+    el.replaceChildren(
+      h,
+      ...lines.map((t) => {
+        const p = document.createElement('p');
+        p.className = 'scc-line';
+        p.textContent = t;
+        return p;
+      }),
+    );
+  }
+
+  /** 지금의 상태대로 보이기. 클래스가 바뀌었으면 true. */
+  function render(): boolean {
+    const active = compare.active();
+    if (active && !parts) parts = mount();
+    if (!active && parts) {
+      unmount(parts);
+      parts = null;
+    }
+    const side = active && !paused && compare.layout() === 'side';
+    const changed = root.classList.contains(SKY_COMPARE_SIDE_CLASS) !== side;
+    if (changed) root.classList.toggle(SKY_COMPARE_SIDE_CLASS, side);
+    const p = parts;
+    if (!p) return changed;
+
+    adoptLines(p);
+    const frozen = compare.showing() === 'frozen';
+    const showStill = !paused && (side || frozen);
+    setHidden(compare.still(), !showStill);
+
+    const caps = compare.captions();
+    const sig = JSON.stringify(caps);
+    if (sig !== p.capSig) {
+      p.capSig = sig;
+      renderCaption(p.capA, SKY_COMPARE_VIEW_TEXT.frozen, caps.a);
+      renderCaption(p.capB, SKY_COMPARE_VIEW_TEXT.live, caps.b);
+    }
+    setHidden(p.capA, paused || !(side || frozen));
+    setHidden(p.capB, paused || !(side || !frozen));
+
+    setHidden(p.fail, !(showStill && compare.stillFailed()));
+    setHidden(p.toggle, paused || side);
+    setPressed(p.first, frozen);
+    setPressed(p.now, !frozen);
+    if (p.lines) p.lines.classList.toggle('is-paused', paused);
+    return changed;
+  }
+
+  /** 캔버스 크기와 가림 정보는 바로, 다시 찍기는 다음 프레임에(한 프레임에 한 번). */
+  function relayoutNow(): void {
+    deps.resizeScene();
+    deps.resendOccluders();
+  }
+  function scheduleRelayout(): void {
+    if (frameId !== null || !parts) return;
+    frameId = requestFrame(onFrame);
+  }
+  function onFrame(): void {
+    frameId = null;
+    if (destroyed || !compare.active()) return;
+    render();
+    if (paused) return; // 화면이 닫힐 때 다시 청한다
+    relayoutNow();
+    compare.retake();
+  }
+
+  const offCompare = compare.subscribe(() => {
+    const wasActive = parts !== null;
+    const changed = render();
+    if (changed) relayoutNow();
+    // 시작했거나 배치가 바뀌었을 때만 다시 찍는다(다시 찍기의 알림은 배치를 바꾸지 않으므로 되먹임이 없다)
+    if (parts && (changed || !wasActive)) scheduleRelayout();
+  });
+  const offOverlays = overlays.subscribe(() => {
+    const was = paused;
+    paused = overlays.anyScreenOpen() || overlays.anyModalOpen();
+    const changed = render();
+    if (changed) relayoutNow();
+    if (parts && was && !paused) scheduleRelayout();
+  });
+  render();
+
+  return {
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      offCompare();
+      offOverlays();
+      if (parts) unmount(parts);
+      parts = null;
+      if (root.classList.contains(SKY_COMPARE_SIDE_CLASS)) {
+        root.classList.remove(SKY_COMPARE_SIDE_CLASS);
+        relayoutNow();
+      }
+    },
+  };
+}

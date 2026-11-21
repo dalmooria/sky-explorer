@@ -26,6 +26,8 @@ export interface ExploreHud {
   menuButton: HTMLButtonElement;
   /** 메뉴가 열려 있는지에 맞춰 aria-expanded 를 바꾼다. */
   setMenuOpen(open: boolean): void;
+  /** 시점 버튼을 쓸 수 있게 하거나 막는다(하늘 비교 중). 막으면 aria-disabled 이고 눌러도 아무 일도 없다. */
+  setModeEnabled(on: boolean): void;
   destroy(): void;
 }
 
@@ -39,7 +41,10 @@ export function createExploreHud(deps: Deps): ExploreHud {
     modeBtn.textContent = explorer.state().mode === 'walk' ? '하늘 보기' : '걷기';
   };
   syncMode();
-  modeBtn.addEventListener('click', () => explorer.toggleMode());
+  let modeEnabled = true;
+  modeBtn.addEventListener('click', () => {
+    if (modeEnabled) explorer.toggleMode();
+  });
 
   const menuBtn = button('ctl-btn explore-menu-btn', '메뉴');
   menuBtn.setAttribute('aria-haspopup', 'dialog');
@@ -108,6 +113,11 @@ export function createExploreHud(deps: Deps): ExploreHud {
     setMenuOpen(open) {
       const v = String(open);
       if (menuBtn.getAttribute('aria-expanded') !== v) menuBtn.setAttribute('aria-expanded', v);
+    },
+    setModeEnabled(on) {
+      modeEnabled = on;
+      if (on) modeBtn.removeAttribute('aria-disabled');
+      else modeBtn.setAttribute('aria-disabled', 'true');
     },
     destroy() {
       offState();

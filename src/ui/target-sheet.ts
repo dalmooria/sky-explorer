@@ -31,6 +31,7 @@ const CLEAR_OF_SUN_BUTTON = '해에서 멀어진 때로 이동';
 const CITY_BUTTON = '다른 도시 살펴보기';
 const SUN_NAME = '해';
 const LIST_LABEL = '하늘에서 고른 것';
+export const SKY_COMPARE_BUTTON = '이것으로 하늘 비교';
 
 /**
  * 제안의 글과 단추. 지금 이미 볼 수 있는 대상(ok)에게 "오늘은 보기 어려워"라고 하면 상태 문장과 어긋나므로
@@ -74,6 +75,8 @@ export interface TargetSheetDeps {
   /** 앱이 재생을 멈추고 순간을 옮긴다. */
   onGoTo: (instant: Date) => void;
   onOpenMap: () => void;
+  /** "이것으로 하늘 비교"(작업 16). 주면 대상의 시트에 단추가 생긴다(해에는 없다). */
+  onSkyCompare?: (subject: { type: 'target'; id: string }) => void;
   /** 사용자가 닫거나 관측을 눌렀을 때 초점을 돌려줄 곳(보통 캔버스). 부모가 닫은 때는 초점을 옮기지 않는다. */
   returnFocus?: () => HTMLElement | null;
   /** 제안을 다시 구하는 간격을 재는 시계(ms)와 예약. 시험이 바꿔 끼운다. */
@@ -131,8 +134,11 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   scroll.append(list, detail);
   const actions = div('ts-actions');
   const observeBtn = button('ctl-btn ts-observe', '관측');
+  const skyCompareBtn = deps.onSkyCompare ? button('ctl-btn ts-skycompare', SKY_COMPARE_BUTTON) : null;
   const closeBtn = button('ctl-btn ts-close', '닫기');
-  actions.append(observeBtn, closeBtn);
+  actions.append(observeBtn);
+  if (skyCompareBtn) actions.append(skyCompareBtn);
+  actions.append(closeBtn);
   root.append(scroll, actions);
   container.append(root);
 
@@ -181,6 +187,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       setHidden(goBtn, true);
       setHidden(cityBtn, true);
       setHidden(observeBtn, true);
+      if (skyCompareBtn) setHidden(skyCompareBtn, true);
       goInstant = null;
       return;
     }
@@ -240,6 +247,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     setHidden(goBtn, goLabel === null);
     setHidden(cityBtn, !showCity);
     setHidden(observeBtn, info.state === 'below' || close);
+    if (skyCompareBtn) setHidden(skyCompareBtn, false); // 땅 아래여도 비교할 수 있다(그쪽 그림에 "이때는 땅 아래에 있어.")
   }
 
   function select(id: string): void {
@@ -257,6 +265,9 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   cityBtn.addEventListener('click', () => deps.onOpenMap());
   observeBtn.addEventListener('click', () => {
     if (currentId && currentId !== 'sun') deps.onObserve(currentId);
+  });
+  skyCompareBtn?.addEventListener('click', () => {
+    if (currentId && currentId !== 'sun') deps.onSkyCompare?.({ type: 'target', id: currentId });
   });
   closeBtn.addEventListener('click', () => hide());
 
@@ -276,6 +287,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       suggestions.clear();
       if (known.length === 1) {
         setHidden(observeBtn, true);
+        if (skyCompareBtn) setHidden(skyCompareBtn, true);
         if (!open) {
           open = true;
           root.hidden = false;
@@ -295,6 +307,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       setHidden(list, false);
       setHidden(detail, true);
       setHidden(observeBtn, true);
+      if (skyCompareBtn) setHidden(skyCompareBtn, true);
       root.setAttribute('aria-label', LIST_LABEL);
       if (!open) {
         open = true;

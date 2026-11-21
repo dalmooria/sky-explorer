@@ -5,6 +5,16 @@ export interface PanelRect {
   bottom: number;
 }
 
+/** 지금 보이는 조절 판(`.ctl-panel`)의 화면 사각형(크기가 0 인 것은 뺀다). */
+export function visiblePanelRects(root: ParentNode): PanelRect[] {
+  const rects: PanelRect[] = [];
+  for (const el of root.querySelectorAll('.ctl-panel')) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  }
+  return rects;
+}
+
 /**
  * 보이는 조절 판(`.ctl-panel`)의 화면 사각형을 알린다. 매 프레임 재지 않고, 자리가 바뀔 수 있을 때만
  * (창 크기, 목록 열고 닫기, 안내 보이고 숨기기, 판 크기 변화) 다시 재서 알린다. 한 번에 몰리면 한 번만.
