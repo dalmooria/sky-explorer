@@ -306,6 +306,9 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   buttons.append(zoomBtn, numbersBtn, otherBtn);
   // 도감에 기록: 단추 줄 안에 단추, 꺼졌을 때의 안내, 알림(role=status)을 둔다(모두 단추 줄 높이로 잰다).
   // 읽어 주는 장치가 새 글을 알리려면 알림 영역이 늘 그려져 있어야 한다: 바깥 영역은 두고 안쪽 상자만 켜고 끈다.
+  let extraRedrawAllowed = true;
+  /** 그림판(2D 그리기)을 얻지 못했거나 크기가 0 이면 참: 이때 drew 가 거짓인 것은 "보이지 않아서"가 아니다. */
+  let noCanvas = false;
   let recordBtn: HTMLButtonElement | null = null;
   let recordHintEl: HTMLElement | null = null;
   let recordStatusEl: HTMLElement | null = null;
@@ -661,6 +664,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
         console.error(err);
       },
     };
+    noCanvas = !context;
     let drawnView: EyepieceResult | null = null;
     if (context) {
       const dpr = sizeCanvas(px.width, px.height);
@@ -688,10 +692,17 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     last = { source: c, snapshot: { conditions: { place, instant: new Date(instant.getTime()), equipment, targetId: c.targetId }, zoom, drew } };
     syncRecord();
     // 안내가 생기거나 없어지면 단추 줄 높이가 달라진다(drew 는 그린 뒤에야 안다): 관측창 크기가 바뀌었으면 한 번 더 그린다.
+    // 한 번만: 그 한 번의 다시 그리기에서 또 바뀌어도 더 잇지 않는다(drew 가 관측창 크기에 따라 달라지는 그리는 함수에서도 2 프레임 안에 멈춘다).
+    // 이때 onRendered 는 그 한 번 때문에 두 번 불릴 수 있다(두 번째가 확정된 장면이다).
     if (recordBtn) {
       const sideBefore = layoutSide;
       layoutIfChanged();
-      if (layoutSide !== sideBefore) markDirty();
+      if (layoutSide !== sideBefore && extraRedrawAllowed) {
+        extraRedrawAllowed = false;
+        markDirty();
+      } else {
+        extraRedrawAllowed = true;
+      }
     }
     deps.onRendered?.(copySnapshot(last.snapshot));
   }
@@ -769,7 +780,9 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       recordBtn.setAttribute('aria-disabled', 'true');
       recordBtn.setAttribute('aria-describedby', recordHintEl.id);
     }
-    setHidden(recordHintEl, enabled);
+    // 그릴 수 없는 기기(그림판 없음)에서는 "보일 때"라는 안내가 맞지 않는다: 단추만 꺼 둔다.
+    if (!enabled && noCanvas) recordBtn.removeAttribute('aria-describedby');
+    setHidden(recordHintEl, enabled || noCanvas);
     // 장면이 바뀌면 지난 알림은 맞지 않는다.
     if (statusKey !== null && (sn === null || sceneKey(sn) !== statusKey)) {
       if (sn !== null) setStatus('', null);
@@ -791,7 +804,10 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
         setStatus(RECORD_FAIL[r.reason], key);
       }
     }
+    // 알림 줄이 단추 줄 높이를 바꾸면 관측창 크기도 바뀐다: 숫자 단추와 같이 다시 그린다.
+    const before = layoutSide;
     layoutIfChanged();
+    if (layoutSide !== before) markDirty();
   });
   compareBtn?.addEventListener('click', () => {
     const sn = currentSnapshot();

@@ -1935,23 +1935,68 @@ describe('도감에 기록', () => {
     runFrame();
     expect(disabled()).toBe(false);
   });
-  test('지평선 아래에서는 꺼진다', () => {
+  /** 진짜 막힘 경로: 판정을 바꾸지 않고(mocks.obs = null) 진짜 그리는 함수와 진짜 renderEyepiece 를 쓴다. */
+  const realBlocked = (id: string, iso: string): void => {
     withRecord();
-    mocks.obs = () => info('below', { altDeg: -20 });
-    mocks.suggest = () => null;
-    drawerResult = { notes: [], drew: false };
+    mocks.obs = null;
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    onRecord = vi.fn<(s: import('./observe-screen').ObserveSnapshot) => SaveResult>(() => ({ ok: true }));
+    build({ targetId: id, drawers: recordingRealDrawers(), extra: { onRecord } });
+    mocks.obs = null;
+    store.setInstant(new Date(iso));
+  };
+  test('지평선 아래(진짜 막힘 경로)에서는 꺼진다: 그리는 함수는 불리지 않는다', () => {
+    realBlocked('saturn', '2026-11-22T21:00:00Z'); // 서울 06:00: 토성은 져 있다
     screen.open();
+    expect(drawn).toHaveLength(0);
+    expect(screen.snapshot()!.drew).toBe(false);
     expect(disabled()).toBe(true);
     expect(hintEl().textContent).toBe(HINT);
     expect(hintEl().hidden).toBe(false);
+    click(recBtn());
+    expect(onRecord).not.toHaveBeenCalled();
   });
-  test('해 가까이에서는 꺼진다', () => {
-    withRecord();
-    mocks.obs = () => info('ok', { sunAltDeg: 30, sunSeparationDeg: 3 });
+  test('해 가까이(진짜 막힘 경로: 수성, 2026-12-20T03:00Z)에서는 꺼진다', () => {
+    realBlocked('mercury', '2026-12-20T03:00:00Z');
     mocks.clear = () => null;
-    drawerResult = { notes: [], drew: false };
+    screen.open();
+    expect(drawn).toHaveLength(0);
+    expect(disabled()).toBe(true);
+    expect(recBtn().getAttribute('aria-describedby')).toBe(hintEl().id);
+    click(recBtn());
+    expect(onRecord).not.toHaveBeenCalled();
+  });
+  test('그리는 함수가 던지면(failed) 꺼지고 안내가 보인다', () => {
+    withRecord();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+      onRecord = vi.fn<(s: import('./observe-screen').ObserveSnapshot) => SaveResult>(() => ({ ok: true }));
+      const throwing = Object.fromEntries(ALL_KINDS.map((k) => [k, () => { throw new Error('boom'); }])) as unknown as typeof DRAWERS;
+      build({ drawers: throwing, extra: { onRecord } });
+      mocks.obs = () => info('good');
+      screen.open();
+      expect(disabled()).toBe(true);
+      expect(hintEl().hidden).toBe(false);
+      click(recBtn());
+      expect(onRecord).not.toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+    }
+  });
+  test.each([
+    ['그림판이 없다', () => null, { width: 300, height: 300 }],
+    ['캔버스 크기가 0 이다', undefined, { width: 0, height: 0 }],
+  ])('%s: 보이는 대상이어도 단추는 꺼지고 "보일 때" 안내는 나오지 않는다', (_n, ctxFn, sz) => {
+    withRecord();
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    onRecord = vi.fn<(s: import('./observe-screen').ObserveSnapshot) => SaveResult>(() => ({ ok: true }));
+    build({ extra: { onRecord, ...(ctxFn ? { createContext: ctxFn } : {}), canvasSize: () => sz } });
+    mocks.obs = () => info('good');
     screen.open();
     expect(disabled()).toBe(true);
+    expect(hintEl().hidden).toBe(true);
+    expect(recBtn().hasAttribute('aria-describedby')).toBe(false);
     click(recBtn());
     expect(onRecord).not.toHaveBeenCalled();
   });
@@ -2048,6 +2093,45 @@ describe('도감에 기록', () => {
     click(recBtn());
     expect(onRecord).toHaveBeenCalledTimes(2);
   });
+  /** 알림 줄(또는 안내)이 보이면 관측창이 260, 아니면 300 이 되는 배치. 크기는 배치 결과(--os-side)에서 온다. */
+  const shrinkingLayout = (): Partial<Parameters<typeof createObserveScreen>[0]> => ({
+    canvasSize: undefined,
+    measure: () => ({ availW: 344, availH: 408, fixedRowsH: 106, warnH: 0, guidanceH: 0, wide: false }),
+    layout: () => {
+      const st = !!root().querySelector('.os-record-status.has-text');
+      const hint = !(root().querySelector('.os-record-hint') as HTMLElement).hidden;
+      return { side: st || hint ? 260 : 300, tight: false, sideBySide: false };
+    },
+  });
+  test('누른 뒤 알림 줄 때문에 배치가 바뀌면 다시 그리기가 예약되고 새 크기로 그린다', () => {
+    withRecord();
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    onRecord = vi.fn<(s: import('./observe-screen').ObserveSnapshot) => SaveResult>(() => ({ ok: true }));
+    build({ extra: { onRecord, ...shrinkingLayout() } });
+    mocks.obs = () => info('good');
+    drawerResult = { notes: [], drew: true };
+    screen.open();
+    runFrame();
+    expect(q<HTMLCanvasElement>('canvas').style.width).toBe('300px');
+    expect(pendingFrames()).toBe(0);
+    click(recBtn());
+    expect(pendingFrames()).toBe(1);
+    runFrame();
+    expect(q<HTMLCanvasElement>('canvas').style.width).toBe('260px');
+    expect(root().style.getPropertyValue('--os-side')).toBe('260px');
+  });
+  test('drew 가 관측창 크기에 따라 달라져도 다시 그리기는 한 번만 이어지고 2 프레임 안에 멈춘다', () => {
+    withRecord();
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    onRecord = vi.fn<(s: import('./observe-screen').ObserveSnapshot) => SaveResult>(() => ({ ok: true }));
+    // 300 에서는 못 그리고(drew 거짓 → 안내가 보여 260), 260 에서는 그린다(안내가 사라져 300).
+    const flip = Object.fromEntries(ALL_KINDS.map((k) => [k, (_c: CanvasRenderingContext2D, frame: ObserveFrame) => ({ notes: [], drew: frame.cx < 140 })])) as unknown as typeof DRAWERS;
+    build({ drawers: flip, extra: { onRecord, ...shrinkingLayout() } });
+    mocks.obs = () => info('good');
+    screen.open();
+    for (let i = 0; i < 2; i++) runFrame();
+    expect(pendingFrames()).toBe(0);
+  });
   test('단추 줄(그 안의 알림과 안내 포함)이 배치 함수의 고정 줄 높이에 든다', () => {
     const H = 20;
     const proto = HTMLElement.prototype;
@@ -2057,6 +2141,7 @@ describe('도감에 기록', () => {
       get(this: HTMLElement): number {
         if (this.hidden) return 0;
         if (this.classList.contains('os-approx')) return [...this.children].reduce((a, c) => a + (c as HTMLElement).offsetHeight, 0);
+        if (this.classList.contains('os-record-status')) return this.classList.contains('has-text') ? H : 0; // 비어 있으면 자리를 차지하지 않는다(css)
         if (this.classList.contains('os-buttons')) return Math.max(H, [...this.children].filter((c) => (c as HTMLElement).classList.contains('os-record-hint') || (c as HTMLElement).classList.contains('os-record-status')).reduce((a, c) => a + (c as HTMLElement).offsetHeight, H));
         return H;
       },
@@ -2076,6 +2161,13 @@ describe('도감에 기록', () => {
       store.setInstant(new Date(T0.getTime() + 60_000));
       runFrame();
       expect(seen.at(-1)!).toBeGreaterThan(enabled); // 안내 줄이 단추 줄 높이에 더해진다
+      // 알림 줄도 단추 줄 높이에 든다(진짜 재기: screen 의 measureBox 가 offsetHeight 를 읽는다).
+      drawerResult = { notes: [], drew: true };
+      store.setInstant(new Date(T0.getTime() + 120_000));
+      runFrame();
+      const hintGone = seen.at(-1)!;
+      click(btn('도감에 기록'));
+      expect(seen.at(-1)!).toBeGreaterThan(hintGone);
     } finally {
       for (const [k, d] of saved) {
         if (d) Object.defineProperty(proto, k, d);

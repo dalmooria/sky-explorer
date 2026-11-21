@@ -5,6 +5,7 @@ import type { ObserveSnapshot } from '../ui/observe-screen';
 import type { Conditions } from '../state/conditions';
 import { captureState, createRecordFactory } from './capture';
 import { DATA_VERSION, parseRecord } from './record';
+import { MY_LOCATION_ID } from '../location/my-location';
 
 const SEOUL = PLACES.find((p) => p.id === 'seoul')!;
 const INSTANT = new Date('1899-12-31T15:32:08.000Z');
@@ -47,7 +48,41 @@ describe('captureState', () => {
   });
 });
 
+describe('captureState: 내 위치와 한계', () => {
+  const mine = { id: MY_LOCATION_ID, nameKo: '내 위치', latDeg: 37.56651, lonDeg: 126.97812, elevationM: 123, timeZone: 'Asia/Seoul' };
+  test('내 위치는 0.1° 로 반올림하고 고도는 0 이며 parseRecord 를 통과한다', () => {
+    const s = captureState({ conditions: cond({ place: mine }), view: VIEW, mode: 'walk', zoom: 1, options: OPTS });
+    expect(s.place.latDeg).toBe(37.6);
+    expect(s.place.lonDeg).toBe(127);
+    expect(s.place.elevationM).toBe(0);
+    const rec = { kind: 'found' as const, id: 'r1', savedAt: '2026-11-21T00:00:00.000Z', iau: 'Ori', state: s };
+    expect(parseRecord(rec)).toEqual(rec);
+  });
+  test('다른 장소의 좌표와 고도는 그대로', () => {
+    const s = captureState({ conditions: cond(), view: VIEW, mode: 'walk', zoom: 1, options: OPTS });
+    expect(s.place.latDeg).toBe(SEOUL.latDeg);
+    expect(s.place.elevationM).toBe(SEOUL.elevationM);
+  });
+  test('시선을 범위로 자른다(고도 ±90, 시야각 10~120, 숫자가 아니면 안전한 값)', () => {
+    const f = (view: { azDeg: number; altDeg: number; fovDeg: number }) => captureState({ conditions: cond(), view, mode: 'sky', zoom: 1, options: OPTS }).view;
+    expect(f({ azDeg: 0, altDeg: 95, fovDeg: 200 })).toMatchObject({ altDeg: 90, fovDeg: 120 });
+    expect(f({ azDeg: 0, altDeg: -95, fovDeg: 1 })).toMatchObject({ altDeg: -90, fovDeg: 10 });
+    expect(f({ azDeg: NaN, altDeg: NaN, fovDeg: NaN })).toMatchObject({ azDeg: 0, altDeg: -90, fovDeg: 10 });
+    expect(f({ azDeg: 720.5, altDeg: 0, fovDeg: 70 }).azDeg).toBe(0.5);
+  });
+});
+
 describe('createRecordFactory', () => {
+  test('taken: 이미 있는 id 이면 한 번 다시 뽑는다', () => {
+    const cur = () => ({ conditions: cond({ targetId: null }), view: VIEW, mode: 'sky' as const, options: OPTS });
+    const first = createRecordFactory({ now: () => new Date(0), random: () => 0.1, current: cur }).found('Ori').id;
+    let n = 0;
+    const seq = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]; // 처음 여섯은 같은 id, 다시 뽑으면 다르다
+    const taken = new Set([first]);
+    const second = createRecordFactory({ now: () => new Date(0), random: () => seq[n++], taken: (id) => taken.has(id), current: cur }).found('Ori').id;
+    expect(second).not.toBe(first);
+    expect(n).toBe(12);
+  });
   const NOW = new Date('2026-11-21T10:00:00.000Z');
   const current = () => ({ conditions: cond({ targetId: null }), view: VIEW, mode: 'sky' as const, options: OPTS });
   const snap = (over: Partial<ObserveSnapshot> = {}): ObserveSnapshot => ({ conditions: cond(), zoom: 4, drew: true, ...over });

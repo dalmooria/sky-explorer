@@ -1279,6 +1279,23 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(q('.journal-screen .js-notice').textContent).toBe('이 기록은 이 기기의 브라우저에만 저장돼. 브라우저 데이터를 지우면 사라질 수 있어.');
   });
 
+  test('an id that is already in the journal is drawn again, so a second save is never silently dropped', () => {
+    const calls: number[] = [];
+    const A = 0.1 * 4294967296;
+    const B = 0.6 * 4294967296;
+    // 첫 기록의 꼬리 여섯 글자, 둘째 기록의 첫 뽑기(같은 꼬리 = 이미 있는 id), 다시 뽑기(다른 꼬리)
+    const seq = [A, A, A, A, A, A, A, A, A, A, A, A, B, B, B, B, B, B];
+    const spy = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(((arr: Uint32Array) => { arr[0] = seq[calls.length]; calls.push(1); return arr; }) as never);
+    try {
+      expect(app.journal.add(app.records.found('Ori')).ok).toBe(true);
+      expect(app.journal.add(app.records.found('Ori')).ok).toBe(true);
+      expect(app.journal.all()).toHaveLength(2);
+      expect(new Set(app.journal.all().map((r) => r.id)).size).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('a record made on the eyepiece screen lands in the journal with the drawn scene, and the journal screen shows it under that target', () => {
     app.store.setTarget('saturn');
     app.observeScreen.open({ zoom: 4 });
@@ -1441,7 +1458,7 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     expect(infoShown()).toBe(false);
   });
 
-  test('a tap on the middle of a line opens the constellation sheet; 도감에 기록 saves a found record, the comparison button still shows the placeholder', () => {
+  test('a tap on the middle of a line opens the constellation sheet; 도감에 기록 saves a found record without the placeholder toast', () => {
     layout();
     tap(300, 108);
     expect(info().querySelector('.is-name')!.textContent).toBe('가나자리');
@@ -1454,6 +1471,7 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     tap(300, 108);
     click(byText('이것으로 하늘 비교', info()));
     expect(infoShown()).toBe(false);
+    expect(document.querySelector('.toast')!.textContent).toBe('아직 준비 중이야.'); // 하늘 비교는 아직 자리표시 알림
   });
 
   test('a found record has the constellation, the current place and instant, zoom 1; a second tap at the same place and instant says 방금 기록했어. and adds nothing', () => {

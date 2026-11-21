@@ -469,6 +469,7 @@ export function createApp(deps: AppDeps): App {
   const records = createRecordFactory({
     now,
     random: secureRandom,
+    taken: (id) => journal.all().some((r) => r.id === id),
     current: () => ({ conditions: store.get(), view: exp.state().view, mode: exp.state().mode, options: controls.options() }),
   });
   /** 같은 별자리를 같은 곳, 같은 순간에 바로 이어서 또 기록하지 않는다(가장 새 기록이 그것이면 "방금 기록했어."). */

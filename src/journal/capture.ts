@@ -7,7 +7,7 @@ import type { View } from '../sky/orientation';
 import type { SkyOptions } from '../sky/sky-options';
 import type { ObserveSnapshot } from '../ui/observe-screen';
 import type { ViewMode } from '../world/camera-rig';
-import { MY_LOCATION_ID } from '../location/my-location';
+import { MY_LOCATION_ID, roundCoord } from '../location/my-location';
 import {
   DATA_VERSION, newRecordId,
   type Aim, type ComparisonRecord, type FoundRecord, type ObservationRecord, type SavedPlace, type SavedState, type Subject,
@@ -28,7 +28,9 @@ export function captureState(input: { conditions: Conditions; view: View; mode: 
   const { conditions: c, view, mode, zoom, options } = input;
   const mine = c.place.id === MY_LOCATION_ID;
   const place: SavedPlace = {
-    id: c.place.id, nameKo: c.place.nameKo, latDeg: c.place.latDeg, lonDeg: c.place.lonDeg,
+    id: c.place.id, nameKo: c.place.nameKo,
+    // 내 위치는 0.1° 로 반올림하고 고도는 저장하지 않는다(가져오기 검사와 같은 규칙).
+    latDeg: mine ? roundCoord(c.place.latDeg) : c.place.latDeg, lonDeg: mine ? roundCoord(c.place.lonDeg) : c.place.lonDeg,
     elevationM: mine ? 0 : c.place.elevationM, timeZone: c.place.timeZone,
   };
   return {
@@ -53,12 +55,16 @@ export interface RecordFactory {
 export function createRecordFactory(deps: {
   now(): Date;
   random(): number;
+  /** 이미 있는 id 인가(있으면 새 id 를 한 번 다시 뽑는다: 같은 id 의 저장은 조용히 버려지므로). */
+  taken?(id: string): boolean;
   current(): { conditions: Conditions; view: View; mode: ViewMode; options: SkyOptions };
 }): RecordFactory {
   /** 한 기록의 id 와 savedAt 은 같은 한 번의 now() 에서 나온다. */
   const stamp = (): { id: string; savedAt: string } => {
     const now = deps.now();
-    return { id: newRecordId(now, deps.random), savedAt: now.toISOString() };
+    let id = newRecordId(now, deps.random);
+    if (deps.taken?.(id)) id = newRecordId(now, deps.random);
+    return { id, savedAt: now.toISOString() };
   };
   return {
     observation(s) {
