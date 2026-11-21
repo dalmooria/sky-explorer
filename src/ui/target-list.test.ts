@@ -263,6 +263,46 @@ function watchMoves(): { moved(): number; stop(): void } {
     stop: () => mo.disconnect(),
   };
 }
+/** 옮겨진 노드가 초점을 가졌으면 브라우저처럼 blur 한다. 그랬는지 돌려주는 함수를 준다. */
+function blurWhenMoved(): () => boolean {
+  let did = false;
+  const el = listEl();
+  const orig = el.insertBefore.bind(el);
+  vi.spyOn(el, 'insertBefore').mockImplementation(((n: Node, ref: Node | null) => {
+    const wasActive = document.activeElement === n;
+    const r = orig(n, ref);
+    if (wasActive) {
+      (n as HTMLElement).blur();
+      did = true;
+    }
+    return r;
+  }) as never);
+  return () => did;
+}
+let minute = 0;
+/** 모든 대상을 good 으로 두고 고도로 순서를 정한다. */
+function setOrder(order: string[]): void {
+  plan = Object.fromEntries(order.map((id, i) => [id, info('good', 100 - i)]));
+  clock += 1100;
+  tick(++minute + 1000);
+}
+function lisLength(seq: number[]): number {
+  const best = seq.map(() => 1);
+  for (let i = 0; i < seq.length; i++) for (let j = 0; j < i; j++) if (seq[j] < seq[i]) best[i] = Math.max(best[i], best[j] + 1);
+  return Math.max(...best);
+}
+function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function setOrderBeforeOpen(order: string[]): void {
+  plan = Object.fromEntries(order.map((id, i) => [id, info('good', 100 - i)]));
+}
 const tick = (min: number) => store.setInstant(new Date(T0.getTime() + min * 60_000));
 
 describe('target list: playback stability', () => {
@@ -300,6 +340,7 @@ describe('target list: playback stability', () => {
     const before = rows();
     before[0].focus();
     const focus = vi.spyOn(before[0], 'focus');
+    const blurred = blurWhenMoved();
     const w = watchMoves();
     plan = { [ids[0]]: info('ok', 40), [ids[1]]: info('good', 60) };
     clock += 1100;
@@ -313,7 +354,9 @@ describe('target list: playback stability', () => {
     expect(after[1]).toBe(before[0]);
     for (let i = 2; i < 29; i++) expect(after[i]).toBe(before[i]);
     expect(document.activeElement).toBe(before[0]);
-    if (focus.mock.calls.length) expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    // 초점이 있던 줄이 옮겨져 빠졌으면 preventScroll 로 되돌렸고, 안 옮겨졌으면 건드리지 않았다.
+    expect(focus).toHaveBeenCalledTimes(blurred() ? 1 : 0);
+    for (const c of focus.mock.calls) expect(c).toEqual([{ preventScroll: true }]);
   });
 
   test('focus is restored with preventScroll when moving a node drops it', () => {
@@ -334,6 +377,79 @@ describe('target list: playback stability', () => {
     tick(1);
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     expect(document.activeElement).toBe(before[1]);
+  });
+
+  test('moving one row from index 3 to 20 moves exactly one node and keeps focus with preventScroll', () => {
+    setOrderBeforeOpen(ids);
+    list.open();
+    const before = rows();
+    expect(rowIds()).toEqual(ids);
+    before[3].focus();
+    const focus = vi.spyOn(before[3], 'focus');
+    const blurred = blurWhenMoved();
+    const w = watchMoves();
+    const next = ids.filter((_, i) => i !== 3);
+    next.splice(20, 0, ids[3]);
+    setOrder(next);
+    expect(rowIds()).toEqual(next);
+    expect(w.moved()).toBe(1);
+    w.stop();
+    expect(new Set(rows())).toEqual(new Set(before));
+    expect(rows()[20]).toBe(before[3]);
+    expect(blurred()).toBe(true);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(before[3]);
+  });
+
+  test('swapping rows 0 and 28 moves at most two nodes', () => {
+    setOrderBeforeOpen(ids);
+    list.open();
+    const before = rows();
+    before[0].focus();
+    const blurred = blurWhenMoved();
+    const focus = vi.spyOn(before[0], 'focus');
+    const w = watchMoves();
+    const next = [...ids];
+    [next[0], next[28]] = [next[28], next[0]];
+    setOrder(next);
+    expect(rowIds()).toEqual(next);
+    expect(w.moved()).toBeLessThanOrEqual(2);
+    w.stop();
+    expect(document.activeElement).toBe(before[0]);
+    expect(focus).toHaveBeenCalledTimes(blurred() ? 1 : 0);
+    for (const c of focus.mock.calls) expect(c).toEqual([{ preventScroll: true }]);
+  });
+
+  test('50 seeded random permutations end in the target order, move at most 29 - LIS nodes and lose or create none', () => {
+    setOrderBeforeOpen(ids);
+    list.open();
+    const all = new Set(rows());
+    const rnd = seeded(12345);
+    for (let k = 0; k < 50; k++) {
+      const order = [...ids];
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      const pos = new Map(order.map((id, i) => [id, i]));
+      const seq = rowIds().map((id) => pos.get(id!)!);
+      const focused = rows()[Math.floor(rnd() * 29)];
+      focused.focus();
+      const blurred = blurWhenMoved();
+      const focus = vi.spyOn(focused, 'focus');
+      const w = watchMoves();
+      setOrder(order);
+      expect(rowIds()).toEqual(order);
+      expect(w.moved()).toBeLessThanOrEqual(29 - lisLength(seq));
+      w.stop();
+      expect(rows()).toHaveLength(29);
+      expect(new Set(rows())).toEqual(all);
+      expect(rows().every((r) => all.has(r))).toBe(true);
+      expect(document.activeElement).toBe(focused);
+      expect(focus).toHaveBeenCalledTimes(blurred() ? 1 : 0);
+      for (const c of focus.mock.calls) expect(c).toEqual([{ preventScroll: true }]);
+      vi.restoreAllMocks();
+    }
   });
 
   test('120 ticks inside 0.9 s that would change the order re-order 0 times, then exactly once after the window', () => {

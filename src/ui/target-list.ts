@@ -50,6 +50,26 @@ interface Row {
   stateEl: HTMLElement;
 }
 
+/** 가장 긴 증가 부분열의 위치들(오름차순). 값은 서로 다르다. */
+function longestIncreasing(seq: number[]): number[] {
+  const tails: number[] = []; // 길이 k+1 인 증가열의 끝 위치 중 값이 가장 작은 것
+  const prev: number[] = new Array(seq.length).fill(-1);
+  for (let i = 0; i < seq.length; i++) {
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (seq[tails[mid]] < seq[i]) lo = mid + 1;
+      else hi = mid;
+    }
+    prev[i] = lo > 0 ? tails[lo - 1] : -1;
+    tails[lo] = i;
+  }
+  const out: number[] = [];
+  for (let k = tails.length ? tails[tails.length - 1] : -1; k >= 0; k = prev[k]) out.push(k);
+  return out.reverse();
+}
+
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
 
 /** 관측 대상 목록 화면: 지금 보기 좋은 순서로 모든 대상을 보여 준다. 지도 화면처럼 위 왼쪽 판과 아래 판 사이를 채운다. */
@@ -146,14 +166,23 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     setHidden(goBtn, goInstant === null);
   }
 
-  /** 자리가 달라진 줄만 옮긴다(누르는 중인 줄을 떼었다 붙이지 않는다). 새로 만들지 않는다. 초점은 같은 줄에 남는다. */
+  /**
+   * 옮겨야 하는 줄만 옮긴다. 지금 DOM 순서에서 목표 자리가 늘어나는 가장 긴 부분열(LIS)은 서로의 순서가 이미 맞으므로
+   * 떼지 않고, 나머지 줄만 제 자리(목표 순서의 다음 줄 앞)에 끼운다. 누르는 중인 줄을 쓸데없이 떼었다 붙이지 않는다.
+   * 새로 만들지 않는다. 옮겨서 초점이 빠졌으면 같은 줄에 되돌린다.
+   */
   function reorder(sorted: string[]): void {
     const active = document.activeElement;
-    sorted.forEach((id, i) => {
-      const node = rows.get(id)!.btn;
-      const at = listEl.children[i];
-      if (at !== node) listEl.insertBefore(node, at ?? null);
-    });
+    const target = new Map(sorted.map((id, i) => [id, i]));
+    const current = [...listEl.children].map((el) => (el as HTMLElement).dataset.id!);
+    const seq = current.map((id) => target.get(id)!);
+    const keep = new Set(longestIncreasing(seq).map((i) => current[i]));
+    let next: Element | null = null;
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const node = rows.get(sorted[i])!.btn;
+      if (!keep.has(sorted[i])) listEl.insertBefore(node, next);
+      next = node;
+    }
     if (active instanceof HTMLElement && listEl.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
   }
 
