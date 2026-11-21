@@ -24,10 +24,10 @@ describe('observing reference document', () => {
     expect(tableBlock().trim()).toBe(renderReferenceTable().trim());
   });
 
-  it('has four tables of 12 combinations', () => {
+  it('has five tables of 12 combinations (moon, Saturn, doubles, cluster, planets)', () => {
     const block = tableBlock();
-    expect(block.match(/^### /gm)).toHaveLength(4);
-    expect(block.match(/^\| 맨눈 \|/gm)).toHaveLength(4);
+    expect(block.match(/^### /gm)).toHaveLength(5);
+    expect(block.match(/^\| 맨눈 \|/gm)).toHaveLength(5);
   });
 
   it('has the owner check list and the cited Epsilon Lyrae override, without the unsourced remark', () => {

@@ -1,5 +1,7 @@
 // 관측 모습 기준표. 어떤 세부가 보이는지 정하는 순수 함수만 둔다. 그리는 함수는 여기서 나온 단계만 본다.
 // d = optics.smallestDetailArcsec = max(138 ÷ 구경, 120 ÷ 배율) 초각 (R4). 점 둘을 구별하는 가정이며 모든 것의 보이는 한계가 아니다.
+import { MOON_MAG_ASSUMED, type JupiterMoon, type MoonId } from '../astro/jupiter-moons';
+import type { BodyId } from '../astro/types';
 import type { OpticsResult, Basis } from '../optics/optics';
 import type { DoubleComponent, Target } from '../targets/targets';
 import { offsetFromCentre } from './eyepiece-geometry';
@@ -13,6 +15,7 @@ export type SplitTier = 'single' | 'elongated' | 'split';
 export interface DoubleDetail { components: { label: string; tier: SplitTier; inField: boolean }[]; steps: DetailStep[] }
 /** visibleStars: 성단 안(중심에서 긴 축 ÷ 2 이내)이면서 보이는 시야 안이고 한계 등급 이내인 별의 수. 화면에는 성단 밖의 별도 함께 그려진다. */
 /** atLeast: 자료의 한계 때문에 visibleStars 가 "이 수 이상"인 경우(= dataLimited). 화면도 같은 말로 안내한다. */
+export interface PlanetDetail { disk: 'point' | 'disk'; phase: boolean; moonsShown: MoonId[]; steps: DetailStep[] }
 export interface ClusterDetail { visibleStars: number; fitsInField: boolean; dataLimited: boolean; atLeast: boolean; steps: DetailStep[] }
 
 /** 찾아본 안내 자료(2026-11-21 확인). 문서 docs/observing-reference.md 에 인용문을 적었다. */
@@ -305,4 +308,73 @@ export function clusterDetail(
 /** 그 단계의 세부가 이 틀에서 2px 이상으로 보이는가. 아니면 ZOOM_HINT 를 안내한다. */
 export function isDrawable(featureArcsec: number, frame: { px(angleDeg: number): number }): boolean {
   return frame.px(featureArcsec / 3600) >= MIN_DRAWABLE_PX;
+}
+
+/** 이 조명 비율보다 작을 때만 위상(둥글지 않은 모양)을 그린다(가정. 출처에서 찾지 못했다). */
+export const PHASE_FRACTION_MAX = 0.95;
+/** 위상이 눈에 띄게 바뀌는 행성(지구보다 안쪽의 수성·금성과, 가까운 화성). */
+const PHASE_BODIES: ReadonlySet<BodyId> = new Set(['mercury', 'venus', 'mars']);
+const PLANET_NAME_KO: Partial<Record<BodyId, string>> = {
+  mercury: '수성',
+  venus: '금성',
+  mars: '화성',
+  jupiter: '목성',
+  saturn: '토성',
+  uranus: '천왕성',
+  neptune: '해왕성',
+};
+
+/**
+ * 행성의 단계. 원판: 각지름 ≥ d 이면 'disk', 아니면 'point'.
+ * 위상: 수성·금성·화성이 'disk' 이고 조명 비율 < 0.95 일 때.
+ * 위성(목성): 맨눈에서는 없다. 그 밖에는 'visible' 이고 목성 중심에서의 간격 ≥ d 이며 위성의 등급(가정)이
+ * 한계 등급(부르는 쪽이 넘긴다. 화면은 하늘 밝기를 뺀 값, 기준표는 장비의 값) 안인 것.
+ */
+export function planetDetail(
+  input: { body: BodyId; angularDiameterArcsec: number; illuminatedFraction: number; moons?: readonly JupiterMoon[]; limitingMag?: number },
+  o: OpticsResult,
+): PlanetDetail {
+  const d = o.smallestDetailArcsec;
+  const name = PLANET_NAME_KO[input.body] ?? '이 행성';
+  const disk: PlanetDetail['disk'] = input.angularDiameterArcsec >= d ? 'disk' : 'point';
+  const steps: DetailStep[] = [
+    {
+      id: `planet-${disk}`,
+      textKo: disk === 'disk' ? `${name}은 작은 원판으로 보여.` : `${name}은 별처럼 작은 점으로 보여.`,
+      basis: 'derived',
+    },
+  ];
+  const phaseBody = PHASE_BODIES.has(input.body);
+  const phase = phaseBody && disk === 'disk' && input.illuminatedFraction < PHASE_FRACTION_MAX;
+  if (phaseBody && disk === 'disk') {
+    steps.push(
+      phase
+        ? { id: 'planet-phase', textKo: '해를 받은 쪽만 밝아서 둥글지 않은 모양으로 보여.', basis: 'assumed' }
+        : { id: 'planet-round', textKo: '지금은 거의 둥글게 다 밝아 보여.', basis: 'assumed' },
+    );
+  }
+  const moonsShown: MoonId[] = [];
+  if (input.body === 'jupiter' && o.kind !== 'eye' && input.moons) {
+    const limit = input.limitingMag ?? o.limitingMag;
+    for (const m of input.moons) {
+      if (m.state === 'visible' && m.sepArcsec >= d && MOON_MAG_ASSUMED <= limit) moonsShown.push(m.id);
+    }
+    steps.push({
+      id: 'planet-moons',
+      textKo: moonsShown.length > 0 ? `목성 곁의 위성 ${moonsShown.length}개를 따로 알아볼 수 있어.` : '목성의 위성은 지금 따로 알아볼 수 없어.',
+      // 위성의 등급이 가정이고 간격은 d 와 견주었다
+      basis: 'assumed',
+    });
+  }
+  return { disk, phase, moonsShown, steps };
+}
+
+/**
+ * 행성이 보이지 않는 이유. 장비의 한계 등급보다 어두우면 'instrument', 장비로는 보이는데 하늘이 밝아 줄어든 한계보다
+ * 어두우면 'sky', 보이면 null. 화면과 기준표가 함께 쓴다.
+ */
+export function planetHiddenReason(magnitude: number, instrumentLimitMag: number, skyLimitMag: number): 'instrument' | 'sky' | null {
+  if (magnitude > instrumentLimitMag) return 'instrument';
+  if (magnitude > skyLimitMag) return 'sky';
+  return null;
 }

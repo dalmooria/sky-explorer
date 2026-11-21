@@ -124,8 +124,8 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
   return { notes };
 }
 
-/** 행성: 지금은 토성만 그린다. 다른 행성은 작업 14가 더한다. */
-export function drawPlanet(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
+/** 행성 그리기(draw-planet.ts 의 drawPlanet)의 토성 갈래: 그 순간의 토성. 토성이 아닌 대상은 그리지 않고 "준비 중". */
+export function drawSaturn(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
   if (input.target.body !== 'saturn') return { notes: [{ text: PLANET_PENDING_NOTE }] };
   const v = saturnView(input.place, input.when);
   return drawSaturnView(ctx, frame, { ...v, magnitude: bodyState('saturn', input.place, input.when).magnitude });

@@ -14,7 +14,8 @@ import { clusterDetail, saturnDetail } from './detail';
 import { drawCluster } from './draw-cluster';
 import { drawDouble } from './draw-double';
 import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
-import { CASSINI_THINNER_NOTE, drawPlanet, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
+import { drawPlanet } from './draw-planet';
+import { CASSINI_THINNER_NOTE, drawSaturn, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { createFakeContext, type Call, type Shape } from './fake-context';
 import { starsInView } from './field-stars';
@@ -656,12 +657,15 @@ describe('그리기: 토성', () => {
     expect(filledCircles(r.draws)).toHaveLength(1);
   });
 
-  it('다른 행성은 그리지 않고 "이 대상의 관측 화면은 아직 준비 중이야."', () => {
+  it('토성 갈래(drawSaturn)는 토성이 아닌 대상을 그리지 않고 "이 대상의 관측 화면은 아직 준비 중이야." 행성 그리기(drawPlanet)는 목성을 그린다(작업 14)', () => {
     const f = frameOf(S70, 1);
-    const r = run((ctx) => drawPlanet(ctx, f, { target: targetById('jupiter')!, place: seoul, when: OPEN.when, skyStars: SKY }), f);
+    const r = run((ctx) => drawSaturn(ctx, f, { target: targetById('jupiter')!, place: seoul, when: OPEN.when, skyStars: SKY }), f);
     expect(r.draws).toEqual([]);
     expect(r.texts).toEqual([PLANET_PENDING_NOTE]);
     expect(PLANET_PENDING_NOTE).toBe('이 대상의 관측 화면은 아직 준비 중이야.');
+    const j = run((ctx) => drawPlanet(ctx, f, { target: targetById('jupiter')!, place: seoul, when: OPEN.when, skyStars: SKY }), f);
+    expect(j.draws.length).toBeGreaterThan(0);
+    expect(j.texts).not.toContain(PLANET_PENDING_NOTE);
   });
 });
 

@@ -4,13 +4,32 @@ import shippedStars from '../../public/data/stars.v1.json';
 import { allEquipment, equipmentLabel } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
 import { targetById, type Target } from '../targets/targets';
-import { clusterDetail, doubleDetail, moonDetail, saturnDetail, type RingTier, type SplitTier } from './detail';
+import { MOON_NAME_KO, type JupiterMoon } from '../astro/jupiter-moons';
+import type { BodyId } from '../astro/types';
+import { clusterDetail, doubleDetail, moonDetail, planetDetail, planetHiddenReason, saturnDetail, type RingTier, type SplitTier } from './detail';
 
 export const TABLE_MOON_DIAMETER_DEG = 0.5;
 export const TABLE_SATURN_RING_MAJOR_ARCSEC = 40;
 export const TABLE_SATURN_TILT_DEG = 20;
 export const TABLE_DOUBLE_IDS = ['albireo', 'mizar', 'epsilon-lyrae', 'almach', 'acrux'] as const;
 export const TABLE_CLUSTER_ID = 'pleiades';
+/** 행성 표의 표본(각지름 ″, 조명 비율, 등급). 실제 어느 날의 값이 아니라 단계의 경계를 보이려고 고른 값이다. */
+export const TABLE_PLANETS: { label: string; body: BodyId; diamArcsec: number; fraction: number; mag: number }[] = [
+  { label: '금성 40″·조명 0.25', body: 'venus', diamArcsec: 40, fraction: 0.25, mag: -4.5 },
+  { label: '금성 12″·조명 0.9', body: 'venus', diamArcsec: 12, fraction: 0.9, mag: -3.9 },
+  { label: '화성 20″·조명 0.99', body: 'mars', diamArcsec: 20, fraction: 0.99, mag: -2 },
+  { label: '화성 5″·조명 0.9', body: 'mars', diamArcsec: 5, fraction: 0.9, mag: 1.5 },
+  { label: '목성 45″', body: 'jupiter', diamArcsec: 45, fraction: 0.99, mag: -2.5 },
+  { label: '천왕성 3.7″', body: 'uranus', diamArcsec: 3.7, fraction: 1, mag: 5.7 },
+  { label: '해왕성 2.3″', body: 'neptune', diamArcsec: 2.3, fraction: 1, mag: 7.8 },
+];
+/** 목성의 위성 표본(45″ 목성의 중심에서의 간격). 이오는 목성 앞을 지나는 중이다. */
+export const TABLE_JUPITER_MOONS: JupiterMoon[] = [
+  { id: 'io', sepArcsec: 15, paDeg: 90, state: 'transit' },
+  { id: 'europa', sepArcsec: 60, paDeg: 270, state: 'visible' },
+  { id: 'ganymede', sepArcsec: 300, paDeg: 90, state: 'visible' },
+  { id: 'callisto', sepArcsec: 590, paDeg: 270, state: 'visible' },
+];
 
 export interface SkyStar { id: number; raHours: number; decDeg: number; mag: number }
 
@@ -100,5 +119,26 @@ export function renderReferenceTable(): string {
       ),
     );
   }
+  const moonsText = TABLE_JUPITER_MOONS.map((m) => `${MOON_NAME_KO[m.id]} ${n(m.sepArcsec, 0)}″${m.state === 'visible' ? '' : '(목성 앞)'}`).join(', ');
+  parts.push(`### 행성 (실제 크기, 어두운 밤의 기준 한계 등급. 목성의 위성: ${moonsText})`);
+  parts.push(
+    table(
+      ['장비', 'd(″)', '한계 등급', ...TABLE_PLANETS.map((p) => `${p.label} (${n(p.mag, 1)}등급)`), '목성의 위성'],
+      combos.map((c) => {
+        const cells = TABLE_PLANETS.map((p) => {
+          if (planetHiddenReason(p.mag, c.o.limitingMag, c.o.limitingMag)) return '안 보임';
+          const r = planetDetail({ body: p.body, angularDiameterArcsec: p.diamArcsec, illuminatedFraction: p.fraction }, c.o);
+          return r.disk === 'point' ? '점' : r.phase ? '원판·위상' : '원판';
+        });
+        const jupiter = TABLE_PLANETS.find((p) => p.body === 'jupiter')!;
+        const moons = planetDetail(
+          { body: 'jupiter', angularDiameterArcsec: jupiter.diamArcsec, illuminatedFraction: jupiter.fraction, moons: TABLE_JUPITER_MOONS },
+          c.o,
+        ).moonsShown;
+        const moonCell = c.o.kind === 'eye' ? '없음(맨눈)' : moons.length === 0 ? '없음' : moons.map((id) => MOON_NAME_KO[id]).join(', ');
+        return [c.label, n(c.o.smallestDetailArcsec, 2), n(c.o.limitingMag, 1), ...cells, moonCell];
+      }),
+    ),
+  );
   return parts.join('\n\n') + '\n';
 }

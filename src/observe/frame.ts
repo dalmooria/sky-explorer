@@ -8,7 +8,7 @@ import type { Target, TargetKind } from '../targets/targets';
 import { drawCluster } from './draw-cluster';
 import { drawDouble } from './draw-double';
 import { drawMoon } from './draw-moon';
-import { drawPlanet } from './draw-saturn';
+import { drawPlanet } from './draw-planet';
 
 /** R5: 확대 단계. 장비와 상관없이 같다. */
 export const ZOOM_STEPS = [1, 4, 16] as const;

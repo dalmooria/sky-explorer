@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { bodyState } from './bodies';
 import horizons from '../../tests/fixtures/horizons.v1.json';
+import horizonsPhase3 from '../../tests/fixtures/horizons-phase3.v1.json';
+import { CAPABILITIES } from '../observe/reference-data';
 import type { BodyId, Place } from './types';
 
 interface Row {
@@ -50,4 +52,27 @@ describe('bodyState vs Horizons fixture', () => {
       expect(Math.abs(s.angularDiameterArcsec / row.diamArcsec - 1)).toBeLessThanOrEqual(0.05);
     });
   }
+});
+
+describe('천왕성·해왕성 vs Horizons (horizons-phase3)', () => {
+  test.runIf(CAPABILITIES.horizonsIceGiantDiameters)('각지름이 5% 이내, 등급이 0.3 이내 (2 행성 × 4곳 × 6시각)', () => {
+    expect(horizonsPhase3.iceGiants).toHaveLength(48);
+    const worst: Record<string, { diam: number; mag: number }> = { uranus: { diam: 0, mag: 0 }, neptune: { diam: 0, mag: 0 } };
+    for (const r of horizonsPhase3.iceGiants) {
+      const s = bodyState(r.body as BodyId, places[r.place], new Date(r.utc));
+      const label = `${r.body} ${r.place} ${r.utc}`;
+      const dDiam = Math.abs(s.angularDiameterArcsec / r.angDiamArcsec - 1);
+      const dMag = Math.abs(s.magnitude - r.mag);
+      expect(dDiam, label).toBeLessThanOrEqual(0.05);
+      expect(dMag, label).toBeLessThanOrEqual(0.3);
+      worst[r.body].diam = Math.max(worst[r.body].diam, dDiam);
+      worst[r.body].mag = Math.max(worst[r.body].mag, dMag);
+    }
+    console.info(
+      `Horizons 대조(천왕성·해왕성): ${Object.entries(worst).map(([b, w]) => `${b} max 각지름 차 ${(w.diam * 100).toFixed(3)}%, max 등급 차 ${w.mag.toFixed(3)}`).join('; ')}`,
+    );
+  });
+  test.skipIf(CAPABILITIES.horizonsIceGiantDiameters)('대조하지 못함', () => {
+    expect(horizonsPhase3.iceGiants).toHaveLength(0);
+  });
 });

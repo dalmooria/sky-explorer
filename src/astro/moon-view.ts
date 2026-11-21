@@ -1,7 +1,7 @@
 // 관측창에 그릴 달의 값. 적경·적위와 방향각은 모두 J2000 이다(관측창의 시차각도 J2000 북쪽에서 잰다).
 import { Body, GeoMoon, Libration, Observer, ObserverVector, RotationAxis, type Vector } from 'astronomy-engine';
 import { offsetFromCentre } from '../observe/eyepiece-geometry';
-import { bodyJ2000, bodyState } from './bodies';
+import { bodyJ2000, bodyState, brightLimbPaDeg } from './bodies';
 import type { Horizontal, Place } from './types';
 
 export interface MoonView {
@@ -26,7 +26,6 @@ export interface MoonView {
 export function moonView(place: Place, when: Date): MoonView {
   const centre = bodyJ2000('moon', place, when);
   const state = bodyState('moon', place, when);
-  const sun = bodyJ2000('sun', place, when);
   const axis = RotationAxis(Body.Moon, when);
   const lib = Libration(when);
   const observer = new Observer(place.latDeg, place.lonDeg, place.elevationM);
@@ -39,7 +38,7 @@ export function moonView(place: Place, when: Date): MoonView {
     horizontal: state.horizontal,
     angularDiameterDeg: state.angularDiameterArcsec / 3600,
     illuminatedFraction: state.illuminatedFraction,
-    brightLimbPaDeg: offsetFromCentre(centre, sun).paDeg,
+    brightLimbPaDeg: brightLimbPaDeg('moon', place, when),
     northPolePaDeg: offsetFromCentre(centre, { raHours: axis.ra, decDeg: axis.dec }).paDeg,
     librationDeg: topo,
     librationGeocentricDeg: { lon: lib.elon, lat: lib.elat },

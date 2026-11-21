@@ -1,4 +1,5 @@
 import { Body, Equator, Horizon, Illumination, KM_PER_AU, Libration, Observer } from 'astronomy-engine';
+import { offsetFromCentre } from '../observe/eyepiece-geometry';
 import type { BodyId, BodyState, Place } from './types';
 
 const BODY_MAP: Record<BodyId, Body> = {
@@ -15,7 +16,7 @@ const BODY_MAP: Record<BodyId, Body> = {
 
 // 적도 반지름(km). 출처: NASA Planetary Fact Sheet. 해는 IAU 공칭 반지름.
 // 수성~토성은 JPL Horizons 기준값과 0.01% 이내로 확인했고, 천왕성·해왕성은 기준값이 없어 검증하지 못했다.
-const EQUATORIAL_RADIUS_KM: Record<Exclude<BodyId, 'moon'>, number> = {
+export const EQUATORIAL_RADIUS_KM: Record<Exclude<BodyId, 'moon'>, number> = {
   sun: 695700,
   mercury: 2440.5,
   venus: 6051.8,
@@ -62,4 +63,12 @@ export function bodyJ2000(body: BodyId, place: Place, when: Date): { raHours: nu
   const observer = new Observer(place.latDeg, place.lonDeg, place.elevationM);
   const eq = Equator(BODY_MAP[body], when, observer, false, true);
   return { raHours: eq.ra, decDeg: eq.dec };
+}
+
+/**
+ * 밝은 쪽(해 쪽)의 방향각: 천체의 중심(J2000)에서 해(J2000)로 가는 방향, 북에서 동으로 [0, 360).
+ * 달과 행성이 같은 식을 쓴다.
+ */
+export function brightLimbPaDeg(body: Exclude<BodyId, 'sun'>, place: Place, when: Date): number {
+  return offsetFromCentre(bodyJ2000(body, place, when), bodyJ2000('sun', place, when)).paDeg;
 }

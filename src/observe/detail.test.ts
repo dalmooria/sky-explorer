@@ -5,7 +5,8 @@ import { targetById, type DoubleComponent, type Target } from '../targets/target
 import { offsetFromCentre } from './eyepiece-geometry';
 import { makeFrame, ZOOM_STEPS } from './frame';
 import { CAPABILITIES, RING } from './reference-data';
-import { clusterDetail, doubleDetail, EDGE_ON_HIDDEN_TILT_DEG, isDrawable, moonDetail, saturnDetail, type DetailStep, type RingTier } from './detail';
+import { clusterDetail, doubleDetail, EDGE_ON_HIDDEN_TILT_DEG, isDrawable, moonDetail, PHASE_FRACTION_MAX, planetDetail, planetHiddenReason, saturnDetail, type DetailStep, type RingTier } from './detail';
+import type { JupiterMoon } from '../astro/jupiter-moons';
 import { mergedStarsFor } from './reference-table';
 
 const COMBOS: { label: string; eq: Equipment; o: OpticsResult }[] = allEquipment().map((eq) => ({
@@ -37,6 +38,24 @@ const need = (id: string): Target => {
   return t;
 };
 const allSteps = (s: { steps: DetailStep[] }) => s.steps;
+
+/** 목성의 위성 표본(간격 ″). 이오는 원판 안(뒤). */
+const SAMPLE_MOONS: JupiterMoon[] = [
+  { id: 'io', sepArcsec: 10, paDeg: 250, state: 'behind' },
+  { id: 'europa', sepArcsec: 15, paDeg: 70, state: 'visible' },
+  { id: 'ganymede', sepArcsec: 300, paDeg: 250, state: 'visible' },
+  { id: 'callisto', sepArcsec: 590, paDeg: 70, state: 'visible' },
+];
+const PLANET_SAMPLES: Parameters<typeof planetDetail>[0][] = [
+  { body: 'venus', angularDiameterArcsec: 40, illuminatedFraction: 0.25 },
+  { body: 'venus', angularDiameterArcsec: 12, illuminatedFraction: 0.9 },
+  { body: 'mars', angularDiameterArcsec: 20, illuminatedFraction: 0.99 },
+  { body: 'mars', angularDiameterArcsec: 5, illuminatedFraction: 0.9 },
+  { body: 'mercury', angularDiameterArcsec: 7, illuminatedFraction: 0.5 },
+  { body: 'jupiter', angularDiameterArcsec: 45, illuminatedFraction: 0.99, moons: SAMPLE_MOONS },
+  { body: 'uranus', angularDiameterArcsec: 3.7, illuminatedFraction: 1 },
+  { body: 'neptune', angularDiameterArcsec: 2.3, illuminatedFraction: 1 },
+];
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -192,6 +211,71 @@ describe('saturnDetail', () => {
     const s = saturnDetail({ ringMajorArcsec: null, ringTiltDeg: 20 }, T8_X.o);
     expect(s.ring).toBe('none');
     expect(s.steps.some((x) => x.textKo.includes('고리'))).toBe(true);
+  });
+});
+
+describe('planetDetail', () => {
+  const pd = (c: { o: OpticsResult }, body: Parameters<typeof planetDetail>[0]['body'], diam: number, k = 1, extra: Partial<Parameters<typeof planetDetail>[0]> = {}) =>
+    planetDetail({ body, angularDiameterArcsec: diam, illuminatedFraction: k, ...extra }, c.o);
+
+  it('원판은 각지름 ≥ d 일 때, 아니면 점 (경계 포함)', () => {
+    for (const c of COMBOS) {
+      const d = c.o.smallestDetailArcsec;
+      expect(pd(c, 'uranus', d).disk).toBe('disk');
+      expect(pd(c, 'uranus', d * 0.999).disk).toBe('point');
+    }
+    expect(pd(EYE, 'jupiter', 45).disk).toBe('point'); // 120″ > 45″
+    expect(pd(BINO, 'jupiter', 40).disk).toBe('disk'); // 40″ ≥ 17.1″
+    expect(pd(BINO, 'venus', 12).disk).toBe('point');
+    expect(pd(T8_X, 'neptune', 2.3).disk).toBe('disk');
+    expect(pd(T130_25, 'uranus', 3.7).disk).toBe('point'); // d = 4.6″
+  });
+
+  it('위상은 수성·금성·화성에서 원판이고 조명 비율 < 0.95 일 때만', () => {
+    expect(PHASE_FRACTION_MAX).toBe(0.95);
+    expect(pd(T70_10, 'venus', 40, 0.25).phase).toBe(true);
+    expect(pd(T70_10, 'venus', 40, 0.95).phase).toBe(false);
+    expect(pd(T70_10, 'venus', 40, 0.9499).phase).toBe(true);
+    expect(pd(T70_10, 'mercury', 7, 0.5).phase).toBe(true);
+    expect(pd(T70_10, 'mars', 5, 0.9).phase).toBe(true);
+    expect(pd(T70_10, 'mars', 20, 0.99).phase).toBe(false);
+    expect(pd(BINO, 'venus', 12, 0.25).phase).toBe(false); // 점
+    expect(pd(EYE, 'venus', 40, 0.25).phase).toBe(false);
+    for (const body of ['jupiter', 'uranus', 'neptune'] as const) expect(pd(T8_X, body, 40, 0.5).phase).toBe(false);
+  });
+
+  it('위성: 맨눈에서는 없고, 그 밖에는 visible 이며 목성 중심에서 간격 ≥ d 이고 등급이 한계 등급 안인 것', () => {
+    expect(pd(EYE, 'jupiter', 45, 1, { moons: SAMPLE_MOONS }).moonsShown).toEqual([]);
+    expect(pd(EYE, 'jupiter', 45, 1, { moons: SAMPLE_MOONS }).steps.some((s) => s.id === 'planet-moons')).toBe(false);
+    // 쌍안경 d = 17.1″: 유로파(15″)는 못 가르고 이오는 뒤에 있다
+    expect(pd(BINO, 'jupiter', 45, 1, { moons: SAMPLE_MOONS }).moonsShown).toEqual(['ganymede', 'callisto']);
+    expect(pd(T70_10, 'jupiter', 45, 1, { moons: SAMPLE_MOONS }).moonsShown).toEqual(['europa', 'ganymede', 'callisto']);
+    // 경계: 간격 = d 이면 보인다
+    const d = BINO.o.smallestDetailArcsec;
+    const at = (sep: number): JupiterMoon[] => [{ id: 'europa', sepArcsec: sep, paDeg: 0, state: 'visible' }];
+    expect(pd(BINO, 'jupiter', 45, 1, { moons: at(d) }).moonsShown).toEqual(['europa']);
+    expect(pd(BINO, 'jupiter', 45, 1, { moons: at(d * 0.999) }).moonsShown).toEqual([]);
+    // 한계 등급(부르는 쪽이 넘긴다)이 위성보다 밝으면 안 보인다
+    expect(pd(T70_10, 'jupiter', 45, 1, { moons: SAMPLE_MOONS, limitingMag: 4 }).moonsShown).toEqual([]);
+    expect(pd(T70_10, 'jupiter', 45, 1, { moons: SAMPLE_MOONS, limitingMag: 7 }).moonsShown).toEqual(['europa', 'ganymede', 'callisto']);
+    // 목성이 아니면 위성 없음
+    expect(pd(T70_10, 'mars', 20, 1, { moons: SAMPLE_MOONS }).moonsShown).toEqual([]);
+  });
+
+  it('단계의 근거: d 와 견준 것은 계산이 아니다', () => {
+    for (const c of COMBOS) {
+      for (const p of PLANET_SAMPLES) {
+        for (const s of planetDetail(p, c.o).steps) expect(['derived', 'assumed']).toContain(s.basis);
+      }
+    }
+  });
+
+  it('보이지 않는 이유: 장비의 한계 등급보다 어두우면 장비, 하늘에 줄어든 한계보다만 어두우면 하늘', () => {
+    expect(planetHiddenReason(7.8, 6.5, 6.5)).toBe('instrument');
+    expect(planetHiddenReason(5.7, 6.5, 6.5)).toBeNull();
+    expect(planetHiddenReason(5.7, 6.5, 3)).toBe('sky');
+    expect(planetHiddenReason(6.5, 6.5, 6.5)).toBeNull();
+    expect(planetHiddenReason(-4, 6.5, -5)).toBe('sky');
   });
 });
 
@@ -370,6 +454,7 @@ describe('basis', () => {
       }
       const p = need('pleiades');
       steps.push(...allSteps(clusterDetail(p, mergedStarsFor(p), c.o.limitingMag, c.o.trueFovDeg)));
+      for (const pi of PLANET_SAMPLES) steps.push(...allSteps(planetDetail(pi, c.o)));
     }
     expect(steps.length).toBeGreaterThan(50);
     for (const s of steps) {
@@ -506,6 +591,7 @@ describe('fix round 1', () => {
         ...doubleDetail(eps(), c.o, c.o.trueFovDeg).steps,
         ...clusterDetail(need('pleiades'), mergedStarsFor(need('pleiades')), c.o.limitingMag, c.o.trueFovDeg).steps,
         ...moonDetail(0.5, c.o, c.o.trueFovDeg).steps,
+        ...PLANET_SAMPLES.flatMap((pi) => planetDetail(pi, c.o).steps),
       ].map((s) => s.textKo);
       for (const x of texts) expect(x).not.toMatch(/[(（]|″/);
     }
