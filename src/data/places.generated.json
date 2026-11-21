@@ -1,0 +1,280 @@
+{
+  "source": "Natural Earth 10m Populated Places (geojson/ne_10m_populated_places.geojson) in https://github.com/nvkelso/natural-earth-vector at commit ca96624a56bd078437bca8184e78163e5039ad19. Coordinates are LATITUDE/LONGITUDE rounded to 2 decimals; the five places from phase 1 keep their earlier coordinates and elevations; other elevations are 0.",
+  "sourceUrl": "https://github.com/nvkelso/natural-earth-vector/blob/ca96624a56bd078437bca8184e78163e5039ad19/geojson/ne_10m_populated_places.geojson",
+  "sourceCommit": "ca96624a56bd078437bca8184e78163e5039ad19",
+  "licence": "Public domain (https://www.naturalearthdata.com/about/terms-of-use/)",
+  "checked": "2026-11-21",
+  "timeZoneSource": "IANA 시간대 이름은 이 저장소에서 직접 적었다 (원본의 TIMEZONE 필드는 쓰지 않았다).",
+  "places": [
+    {
+      "id": "seoul",
+      "nameKo": "서울",
+      "latDeg": 37.57,
+      "lonDeg": 126.98,
+      "elevationM": 50,
+      "timeZone": "Asia/Seoul",
+      "climate": "temperate"
+    },
+    {
+      "id": "tokyo",
+      "nameKo": "도쿄",
+      "latDeg": 35.69,
+      "lonDeg": 139.75,
+      "elevationM": 0,
+      "timeZone": "Asia/Tokyo",
+      "climate": "temperate"
+    },
+    {
+      "id": "beijing",
+      "nameKo": "베이징",
+      "latDeg": 39.93,
+      "lonDeg": 116.39,
+      "elevationM": 0,
+      "timeZone": "Asia/Shanghai",
+      "climate": "temperate"
+    },
+    {
+      "id": "bangkok",
+      "nameKo": "방콕",
+      "latDeg": 13.75,
+      "lonDeg": 100.51,
+      "elevationM": 0,
+      "timeZone": "Asia/Bangkok",
+      "climate": "tropical"
+    },
+    {
+      "id": "singapore",
+      "nameKo": "싱가포르",
+      "latDeg": 1.29,
+      "lonDeg": 103.85,
+      "elevationM": 0,
+      "timeZone": "Asia/Singapore",
+      "climate": "tropical"
+    },
+    {
+      "id": "newdelhi",
+      "nameKo": "뉴델리",
+      "latDeg": 28.6,
+      "lonDeg": 77.2,
+      "elevationM": 0,
+      "timeZone": "Asia/Kolkata",
+      "climate": "arid"
+    },
+    {
+      "id": "dubai",
+      "nameKo": "두바이",
+      "latDeg": 25.23,
+      "lonDeg": 55.28,
+      "elevationM": 0,
+      "timeZone": "Asia/Dubai",
+      "climate": "arid"
+    },
+    {
+      "id": "istanbul",
+      "nameKo": "이스탄불",
+      "latDeg": 41.11,
+      "lonDeg": 29.01,
+      "elevationM": 0,
+      "timeZone": "Europe/Istanbul",
+      "climate": "temperate"
+    },
+    {
+      "id": "moscow",
+      "nameKo": "모스크바",
+      "latDeg": 55.75,
+      "lonDeg": 37.61,
+      "elevationM": 0,
+      "timeZone": "Europe/Moscow",
+      "climate": "temperate"
+    },
+    {
+      "id": "cairo",
+      "nameKo": "카이로",
+      "latDeg": 30.05,
+      "lonDeg": 31.25,
+      "elevationM": 0,
+      "timeZone": "Africa/Cairo",
+      "climate": "arid"
+    },
+    {
+      "id": "nairobi",
+      "nameKo": "나이로비",
+      "latDeg": -1.28,
+      "lonDeg": 36.81,
+      "elevationM": 0,
+      "timeZone": "Africa/Nairobi",
+      "climate": "tropical"
+    },
+    {
+      "id": "lagos",
+      "nameKo": "라고스",
+      "latDeg": 6.45,
+      "lonDeg": 3.39,
+      "elevationM": 0,
+      "timeZone": "Africa/Lagos",
+      "climate": "tropical"
+    },
+    {
+      "id": "capetown",
+      "nameKo": "케이프타운",
+      "latDeg": -33.92,
+      "lonDeg": 18.43,
+      "elevationM": 0,
+      "timeZone": "Africa/Johannesburg",
+      "climate": "temperate"
+    },
+    {
+      "id": "london",
+      "nameKo": "런던",
+      "latDeg": 51.5,
+      "lonDeg": -0.12,
+      "elevationM": 0,
+      "timeZone": "Europe/London",
+      "climate": "temperate"
+    },
+    {
+      "id": "paris",
+      "nameKo": "파리",
+      "latDeg": 48.87,
+      "lonDeg": 2.33,
+      "elevationM": 0,
+      "timeZone": "Europe/Paris",
+      "climate": "temperate"
+    },
+    {
+      "id": "rome",
+      "nameKo": "로마",
+      "latDeg": 41.9,
+      "lonDeg": 12.48,
+      "elevationM": 0,
+      "timeZone": "Europe/Rome",
+      "climate": "temperate"
+    },
+    {
+      "id": "reykjavik",
+      "nameKo": "레이캬비크",
+      "latDeg": 64.15,
+      "lonDeg": -21.95,
+      "elevationM": 0,
+      "timeZone": "Atlantic/Reykjavik",
+      "climate": "polar"
+    },
+    {
+      "id": "tromso",
+      "nameKo": "트롬쇠",
+      "latDeg": 69.65,
+      "lonDeg": 18.96,
+      "elevationM": 50,
+      "timeZone": "Europe/Oslo",
+      "climate": "polar"
+    },
+    {
+      "id": "newyork",
+      "nameKo": "뉴욕",
+      "latDeg": 40.71,
+      "lonDeg": -74.01,
+      "elevationM": 10,
+      "timeZone": "America/New_York",
+      "climate": "temperate"
+    },
+    {
+      "id": "losangeles",
+      "nameKo": "로스앤젤레스",
+      "latDeg": 33.99,
+      "lonDeg": -118.18,
+      "elevationM": 0,
+      "timeZone": "America/Los_Angeles",
+      "climate": "arid"
+    },
+    {
+      "id": "vancouver",
+      "nameKo": "밴쿠버",
+      "latDeg": 49.28,
+      "lonDeg": -123.12,
+      "elevationM": 0,
+      "timeZone": "America/Vancouver",
+      "climate": "temperate"
+    },
+    {
+      "id": "mexicocity",
+      "nameKo": "멕시코시티",
+      "latDeg": 19.44,
+      "lonDeg": -99.13,
+      "elevationM": 0,
+      "timeZone": "America/Mexico_City",
+      "climate": "temperate"
+    },
+    {
+      "id": "anchorage",
+      "nameKo": "앵커리지",
+      "latDeg": 61.22,
+      "lonDeg": -149.9,
+      "elevationM": 0,
+      "timeZone": "America/Anchorage",
+      "climate": "polar"
+    },
+    {
+      "id": "honolulu",
+      "nameKo": "호놀룰루",
+      "latDeg": 21.31,
+      "lonDeg": -157.86,
+      "elevationM": 0,
+      "timeZone": "Pacific/Honolulu",
+      "climate": "tropical"
+    },
+    {
+      "id": "quito",
+      "nameKo": "키토",
+      "latDeg": -0.18,
+      "lonDeg": -78.47,
+      "elevationM": 2850,
+      "timeZone": "America/Guayaquil",
+      "climate": "tropical"
+    },
+    {
+      "id": "rio",
+      "nameKo": "리우데자네이루",
+      "latDeg": -22.92,
+      "lonDeg": -43.23,
+      "elevationM": 0,
+      "timeZone": "America/Sao_Paulo",
+      "climate": "tropical"
+    },
+    {
+      "id": "buenosaires",
+      "nameKo": "부에노스아이레스",
+      "latDeg": -34.6,
+      "lonDeg": -58.4,
+      "elevationM": 0,
+      "timeZone": "America/Argentina/Buenos_Aires",
+      "climate": "temperate"
+    },
+    {
+      "id": "ushuaia",
+      "nameKo": "우수아이아",
+      "latDeg": -54.79,
+      "lonDeg": -68.31,
+      "elevationM": 0,
+      "timeZone": "America/Argentina/Ushuaia",
+      "climate": "polar"
+    },
+    {
+      "id": "sydney",
+      "nameKo": "시드니",
+      "latDeg": -33.87,
+      "lonDeg": 151.21,
+      "elevationM": 50,
+      "timeZone": "Australia/Sydney",
+      "climate": "temperate"
+    },
+    {
+      "id": "auckland",
+      "nameKo": "오클랜드",
+      "latDeg": -36.85,
+      "lonDeg": 174.76,
+      "elevationM": 0,
+      "timeZone": "Pacific/Auckland",
+      "climate": "temperate"
+    }
+  ]
+}

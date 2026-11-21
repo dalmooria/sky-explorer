@@ -1,3 +1,5 @@
+export type Climate = 'temperate' | 'tropical' | 'arid' | 'polar';
+
 export interface Place {
   id: string;
   nameKo: string;
@@ -5,6 +7,8 @@ export interface Place {
   lonDeg: number;
   elevationM: number;
   timeZone: string;
+  /** 기후대. 없으면 위도로 정한다(`climateOf`). */
+  climate?: Climate;
 }
 
 /** 방위는 북 0°, 동 90°. */

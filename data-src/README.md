@@ -36,3 +36,16 @@ Source, pinned:
 
 The script reads `public/data/constellations.v1.json`, so run `build-constellations.mjs` first.
 
+## Cities (`tools/build-places.mjs`)
+
+Re-download and rebuild:
+
+    node tools/build-places.mjs --fetch
+
+Source, pinned:
+
+- Natural Earth vector data, repository https://github.com/nvkelso/natural-earth-vector, commit `ca96624a56bd078437bca8184e78163e5039ad19` (master HEAD on 2026-11-21)
+  - https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a56bd078437bca8184e78163e5039ad19/geojson/ne_10m_populated_places.geojson -> `ne_10m_populated_places.geojson` (about 19 MB, not committed)
+  - sha256 `9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b` (the script refuses any other file).
+  - Licence: public domain. Terms of use read on 2026-11-21 (https://www.naturalearthdata.com/about/terms-of-use/): "All versions of Natural Earth raster + vector map data found on this website are in the public domain. You may use the maps in any manner, including modifying the content and design, electronic dissemination, and offset printing." and "No permission is needed to use Natural Earth. Crediting the authors is unnecessary."
+- Properties used: `NAME`, `LATITUDE`, `LONGITUDE`, `POP_MAX` (the larger `POP_MAX` wins when a name appears twice). The `TIMEZONE` field is not used; IANA names are written in the script.
