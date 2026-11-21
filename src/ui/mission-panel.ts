@@ -8,7 +8,8 @@ import { subjectSky, suggestForSubject } from '../compare/subject';
 import type { SkyData } from '../data/load';
 import type { JournalStore } from '../journal/journal-store';
 import type { JournalRecord, Subject } from '../journal/record';
-import { judge, nextMission, orderForMission, shortfallText, type Known, type Mission, type Shortfall } from '../missions/missions';
+import { judge, MISSIONS, missionsDone, nextMission, orderForMission, shortfallText, type Known, type Mission, type Shortfall } from '../missions/missions';
+import { equipmentShortLabel, eyepiecesFor } from '../optics/equipment';
 import type { ConditionStore } from '../state/conditions';
 import { opticsOf } from '../optics/optics';
 import { targetById } from '../targets/targets';
@@ -57,6 +58,8 @@ export interface MissionPanelDeps {
    * 닫히면 결과가 바로 열린다. 없거나 화면이 남아 있으면 화면이 닫힐 때까지 기다린다.
    */
   onFound?: () => void;
+  /** 미션을 시작한 때를 재는 시계(기본 new Date). 그때 이후에 저장된 기록만 그 미션의 결과로 본다. */
+  now?: () => Date;
 }
 
 export const MISSION_TEXT = {
@@ -90,7 +93,6 @@ export const MISSION_TEXT = {
   hard: '가까운 날에는 보기 어려워. 다른 도시로 가 볼까?',
   observeFirst: (name: string) => `먼저 ${name}${objectParticle(name)} 관측하자.`,
   goObserve: '관측하러 가기',
-  pickEquipment: "'장비 비교'를 눌러 다른 장비를 골라 봐.",
   // ---- 재확인 뒤의 판정에서 더한 문장(새 문구, 사용자 확인 필요)
   /** 새 문구, 사용자 확인 필요: 하늘 비교 막대(글만)에 보이는 장소 줄. 그 막대에는 "지도 열기"가 없다. */
   farCityTextOnly: '위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.',
@@ -99,16 +101,29 @@ export const MISSION_TEXT = {
   /** 새 문구, 사용자 확인 필요: 미션과 다른 주제·방식의 하늘 비교(또는 다시 보기)가 돌고 있다(비교 막대의 글). */
   foreignCompare: "이 미션은 새 하늘 비교가 필요해. '그만두기'를 누르고 다시 시작해 봐.",
   /** 새 문구, 사용자 확인 필요: 장비 미션, 관측 화면이 그 대상으로 열려 있을 때 지금 장비에 따라. */
-  saturnPickScope: '먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.',
+  /** 새 문구, 사용자 확인 필요: {버튼}은 위 왼쪽 판의 장비 버튼에 지금 보이는 글자(equipmentShortLabel). */
+  pickScopeWith: (button: string) => `위쪽의 '${button}' 버튼을 눌러 망원경을 골라 봐.`,
+  pickBinocularWith: (button: string) => `위쪽의 '${button}' 버튼을 눌러 쌍안경을 골라 봐.`,
+  /** 새 문구, 사용자 확인 필요: 같은 망원경에서 배율이 두 배 넘게 다른 접안렌즈(이름은 장비 가방의 이름). */
+  saturnSameScope: (eyepiece: string) => `'장비 비교'를 눌러 같은 망원경에 ${eyepiece}${eyepieceParticle(eyepiece)} 골라 봐.`,
+  /** 같은 망원경에 맞는 접안렌즈가 없을 때(지금 목록에서는 일어나지 않는다). */
   saturnCompare: "'장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐.",
-  pleiadesPickBinocular: '먼저 위쪽의 장비 버튼으로 쌍안경을 골라 봐.',
   pleiadesCompareScope: "'장비 비교'를 눌러 망원경을 골라 봐.",
   pleiadesCompareBinocular: "'장비 비교'를 눌러 쌍안경을 골라 봐.",
   // 제안의 한 줄(종류별)
   offerPlace: (name: string) => `두 곳에서 ${name}${objectParticle(name)} 견줘 보자.`,
   offerInstant: (name: string) => `두 때의 ${name}${objectParticle(name)} 견줘 보자.`,
   offerEquipment: (name: string) => `두 장비로 ${name}${objectParticle(name)} 견줘 보자.`,
+  /** 새 문구, 사용자 확인 필요: 도감 가져오기로 들어온 기록이 진행 중인 미션을 끝냈다. */
+  doneByImport: '이 미션은 가져온 기록으로 이미 끝났어.',
 } as const;
+
+/** 접안렌즈 이름의 목적격 조사: "mm"는 "밀리미터"로 읽어 "를"(9mm를), 그 밖에는 읽는 소리대로. */
+function eyepieceParticle(name: string): '을' | '를' {
+  return /mm$/i.test(name.trim()) ? '를' : objectParticle(name);
+}
+/** 배율이 이만큼 달라야 saturnTwoScopes 를 끝낸다(missions.ts 의 판정과 같은 값). */
+const SATURN_RATIO = 2;
 
 /**
  * 별자리 주제가 "잘 보인다"고 보는 가장 낮은 별의 보임 정도(starVisibility). 앱의 하늘 누르기 기준(SKY_TAP_MIN_VISIBILITY)과 같은 값이다.
@@ -119,8 +134,8 @@ const HOUR_MS = 3_600_000;
 
 type Phase = 'idle' | 'offer' | 'predict' | 'doing' | 'found' | 'explain' | 'allDone';
 interface Action { label: string; run: () => void }
-/** compareText: 하늘 비교 막대(글만, 단추 없음)에 보일 때의 글. 없으면 text. */
-interface Step { text: string; action: Action | null; compareText?: string }
+/** textOnly: 단추 없이 글만 보이는 곳(하늘 비교 막대, 관측 화면)에 보일 때의 글. 없으면 text. */
+interface Step { text: string; action: Action | null; textOnly?: string }
 interface Result { lines: DifferenceLine[]; verdict: string }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -164,6 +179,9 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
   let choice: number | null = null;
   /** doing 에 들어설 때 이미 있던 기록의 id: 그 뒤에 들어온 것만 본다. */
   let seen = new Set<string>();
+  /** doing 에 들어선 때(ms). 이때 이후에 저장된 기록만 이 미션의 결과로 본다. */
+  let startedMs = 0;
+  const now = deps.now ?? (() => new Date());
   let result: Result | null = null;
   /** found 를 화면·대화 상자가 닫히면 연다. */
   let pendingOpen = false;
@@ -172,6 +190,12 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
   /** 패널에 지금 그려 둔 것(같으면 다시 만들지 않는다: 초점이 남게). */
   let drawnSig = '';
   let routing = false;
+  /** 마지막으로 두 곳에 쓴 글(null: 쓰지 않았거나 지웠다). */
+  let sentObserve: string | null = null;
+  let sentObserveOpen = false;
+  let sentCompare: string | null = null;
+  /** 하늘 비교의 알림 가운데 미션에 상관있는 것만 본다(시선이 바뀌는 알림은 건너뛴다). */
+  let compareSig = '';
 
   const handle = deps.overlays.register('mission-panel', 'sheet', (reason) => {
     hide();
@@ -233,12 +257,23 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
 
   /** 장비 미션, 관측 화면이 그 대상으로 열려 있다: 지금 장비로 미션에 맞는 짝을 고르게 한다. */
   function equipmentLine(m: Mission): string {
-    const kind = opticsOf(store.get().equipment).kind;
-    if (m.id === 'saturnTwoScopes') return kind === 'telescope' ? MISSION_TEXT.saturnCompare : MISSION_TEXT.saturnPickScope;
-    if (m.id === 'pleiadesTwoViews') {
-      return kind === 'eye' ? MISSION_TEXT.pleiadesPickBinocular : kind === 'binocular' ? MISSION_TEXT.pleiadesCompareScope : MISSION_TEXT.pleiadesCompareBinocular;
+    const eq = store.get().equipment;
+    const kind = opticsOf(eq).kind;
+    const button = equipmentShortLabel(eq); // 위 왼쪽 판의 장비 버튼과 같은 글자
+    if (m.id === 'saturnTwoScopes') {
+      if (kind !== 'telescope' || eq.kind !== 'scope') return MISSION_TEXT.pickScopeWith(button);
+      // 같은 망원경에서: 지금이 가장 낮은 배율의 접안렌즈면 가장 높은 배율의 것, 아니면 가장 낮은 배율의 것
+      const options = eyepiecesFor(eq.scopeId).map((ep) => ({ ep, mag: opticsOf({ kind: 'scope', scopeId: eq.scopeId, eyepieceId: ep.id }).magnification }));
+      if (options.length === 0) return MISSION_TEXT.saturnCompare;
+      const low = options.reduce((x, y) => (y.mag < x.mag ? y : x));
+      const high = options.reduce((x, y) => (y.mag > x.mag ? y : x));
+      const pick = eq.eyepieceId === low.ep.id ? high : low;
+      const mine = opticsOf(eq).magnification;
+      const ratio = Math.max(pick.mag, mine) / Math.min(pick.mag, mine);
+      return pick.ep.id !== eq.eyepieceId && ratio >= SATURN_RATIO ? MISSION_TEXT.saturnSameScope(pick.ep.nameKo) : MISSION_TEXT.saturnCompare;
     }
-    return MISSION_TEXT.pickEquipment;
+    // pleiadesTwoViews
+    return kind === 'eye' ? MISSION_TEXT.pickBinocularWith(button) : kind === 'binocular' ? MISSION_TEXT.pleiadesCompareScope : MISSION_TEXT.pleiadesCompareBinocular;
   }
 
   /** 지금 상태에서 계산한 "다음에 할 일". null 이면 보일 것이 없다(하늘 비교에서 두 조건을 모두 바꿨을 때: 비교 막대가 스스로 말한다). */
@@ -261,10 +296,10 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
       };
       const step = !subjectSeen(m, place, instant) ? (visibleStep(m, place, instant) ?? start) : start;
       // 다른 비교가 돌고 있으면 비교 막대에는 "하늘 비교 시작" 단추가 없다: 그 비교를 그만두게 한다
-      return snap ? { ...step, compareText: MISSION_TEXT.foreignCompare } : step;
+      return snap ? { ...step, textOnly: MISSION_TEXT.foreignCompare } : step;
     }
     const change: Step = m.kind === 'place'
-      ? { text: MISSION_TEXT.farCity, action: { label: MISSION_TEXT.openMap, run: () => deps.onOpenMap() }, compareText: MISSION_TEXT.farCityTextOnly }
+      ? { text: MISSION_TEXT.farCity, action: { label: MISSION_TEXT.openMap, run: () => deps.onOpenMap() }, textOnly: MISSION_TEXT.farCityTextOnly }
       : { text: m.id === 'halfYearOrion' ? MISSION_TEXT.halfYear : MISSION_TEXT.night, action: null };
     if (snap.varies === m.kind) {
       // 방금 저장한 쌍이 미션에 못 미쳤다(그대로 있으면 found 로 갔다): 다시 바꾸게 한다
@@ -284,10 +319,21 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
       const m = mission;
       const step = phase === 'doing' && m ? nextStep(m) : null;
       const where = step === null || !m ? 'none' : deps.observeScreen.isOpen() ? 'observe' : deps.skyCompare.active() ? 'compare' : 'bar';
-      const line = step ? (where === 'compare' ? (step.compareText ?? step.text) : step.text) : '';
+      const line = step ? (where === 'bar' ? step.text : (step.textOnly ?? step.text)) : '';
       const text = step && m ? `${m.title}: ${line}` : null;
-      deps.observeScreen.setHint(where === 'observe' ? text : null);
-      deps.skyCompare.setHint(where === 'compare' ? text : null);
+      // 바뀐 때만 쓴다(다른 기능의 글을 지우지 않게, 매 프레임 쓰지 않게). 관측 화면은 닫힐 때 스스로 지우므로 다시 열리면 다시 쓴다.
+      const os = where === 'observe' ? text : null;
+      const osOpen = deps.observeScreen.isOpen();
+      if (os !== sentObserve || (os !== null && osOpen !== sentObserveOpen)) {
+        deps.observeScreen.setHint(os);
+        sentObserve = os;
+      }
+      sentObserveOpen = osOpen;
+      const cs = where === 'compare' ? text : null;
+      if (cs !== sentCompare) {
+        deps.skyCompare.setHint(cs);
+        sentCompare = cs;
+      }
       const showBar = where === 'bar' && !opened;
       if (showBar && step && text) {
         barStep = step;
@@ -410,12 +456,16 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     if (focusInside) heading.focus(); // 누른 단추가 없어졌다: 초점이 <body> 로 떨어지지 않게
   }
 
-  /** "다른 미션"이 보일 다음 미션. 같은 것이거나 없으면 null. */
+  /** "다른 미션": 표의 순서로 지금 미션 다음의 하지 않은 미션(끝에서 처음으로). 보이는지는 보지 않는다("모두" 줄이 안내한다). 하지 않은 것이 지금 것뿐이면 null. */
   function otherMission(): Mission | null {
     if (!mission) return null;
-    const { place, instant } = store.get();
-    const n = nextMission(journal.all(), { place, instant }, sky, known, mission.id);
-    return n && n.id !== mission.id ? n : null;
+    const done = new Set(missionsDone(journal.all(), known));
+    const i = MISSIONS.findIndex((x) => x.id === mission!.id);
+    for (let k = 1; k < MISSIONS.length; k++) {
+      const n = MISSIONS[(i + k) % MISSIONS.length];
+      if (!done.has(n.id)) return n;
+    }
+    return null;
   }
 
   // ---- 단계 옮기기
@@ -429,6 +479,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     choice = i;
     phase = 'doing';
     seen = new Set(journal.all().map((r) => r.id));
+    startedMs = now().getTime();
     close();
   }
   function quit(): void {
@@ -531,14 +582,31 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
       const fresh = journal.all().filter((r) => !seen.has(r.id));
       for (const r of fresh) seen.add(r.id);
       let short: Exclude<Shortfall, null> | null = null;
+      let doneByOld = false;
       for (const r of fresh) {
         if (r.kind !== 'comparison') continue;
         const j = judge(mission, r, known);
+        // 미션을 시작한 뒤에 저장한 기록만 이 미션의 결과다(가져온 옛 기록은 아니다)
+        const mine = Date.parse(r.savedAt) >= startedMs;
+        if (!mine) {
+          if (j.done) doneByOld = true;
+          continue;
+        }
         if (j.done) {
           toFound(r);
           return;
         }
         if (r.varies === mission.kind && j.shortfall) short = j.shortfall;
+      }
+      if (doneByOld) {
+        // 가져온 기록으로 이미 끝났다: 결과 없이 조용히 끝낸다(스탬프와 missionsDone 은 기록에서 센다)
+        phase = 'idle';
+        mission = null;
+        choice = null;
+        if (opened) closeQuietly();
+        route();
+        deps.toast.show(MISSION_TEXT.doneByImport);
+        return;
       }
       if (short) deps.toast.show(shortfallText(short));
     }
@@ -549,7 +617,14 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
       if (phase === 'doing' && (changed.place || changed.instant || changed.target || changed.equipment)) route();
     }),
     deps.skyCompare.subscribe(() => {
-      if (phase === 'doing') route();
+      if (phase !== 'doing') return;
+      const snap = deps.skyCompare.active() ? deps.skyCompare.snapshot() : null;
+      const sig = snap
+        ? JSON.stringify([snap.aim, snap.subject, snap.varies, snap.saved, snap.replay, snap.a.place, snap.a.instantIso, snap.b.place, snap.b.instantIso])
+        : 'off';
+      if (sig === compareSig) return;
+      compareSig = sig;
+      route();
     }),
     journal.subscribe(() => onJournal()),
     deps.overlaysChanged(() => {
@@ -572,8 +647,8 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
       }
       phase = 'idle';
       mission = null;
-      deps.observeScreen.setHint(null);
-      deps.skyCompare.setHint(null);
+      if (sentObserve !== null) deps.observeScreen.setHint(null);
+      if (sentCompare !== null) deps.skyCompare.setHint(null);
       deps.setActive(false);
       if (bar.parentElement === deps.slot) deps.slot.replaceChildren();
       destroyed = true;

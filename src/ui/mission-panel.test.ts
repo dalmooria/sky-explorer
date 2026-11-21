@@ -13,7 +13,9 @@ import { loadSkyData, type SkyData } from '../data/load';
 import { placeById } from '../data/places';
 import { createJournalStore, type JournalStore } from '../journal/journal-store';
 import { DATA_VERSION, type ComparisonRecord, type SavedPlace, type SavedState, type Subject } from '../journal/record';
-import { MISSIONS, missionsDone, nextMission, orderForMission, type Mission, type MissionId } from '../missions/missions';
+import { judge, MISSIONS, missionsDone, nextMission, orderForMission, type Mission, type MissionId } from '../missions/missions';
+import { eyepiecesFor, SCOPES } from '../optics/equipment';
+import { opticsOf } from '../optics/optics';
 import type { Equipment } from '../optics/equipment';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
 import { targetById } from '../targets/targets';
@@ -146,6 +148,9 @@ function memory() {
   return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k), data };
 }
 
+/** 미션을 시작한 때(패널의 now). 시험의 기록은 모두 이보다 뒤에 저장된 것이다. */
+let panelNow = new Date('2026-01-01T00:00:00Z');
+const observeSetHint = vi.fn((t: string | null) => void (observeHint = t === '' ? null : t));
 function make(at: { place?: Place; instant?: Date } = {}, extra: { onFound?: () => void } = {}): void {
   panel?.destroy();
   overlays?.destroy();
@@ -167,7 +172,7 @@ function make(at: { place?: Place; instant?: Date } = {}, extra: { onFound?: () 
     store,
     sky,
     skyCompare: sc,
-    observeScreen: { isOpen: () => observeOpen, setHint: (t) => void (observeHint = t === '' ? null : t) },
+    observeScreen: { isOpen: () => observeOpen, setHint: observeSetHint },
     overlaysChanged: (l) => overlays.subscribe(l),
     observe,
     onGoTo,
@@ -176,6 +181,7 @@ function make(at: { place?: Place; instant?: Date } = {}, extra: { onFound?: () 
     toast: { show: (t: string) => void toasts.push(t), destroy: () => {} },
     returnFocus,
     onOpen,
+    now: () => panelNow,
     ...extra,
   });
 }
@@ -189,6 +195,8 @@ beforeEach(() => {
   journal = createJournalStore({ storage: memory() });
   toasts = [];
   for (const f of [observe, onGoTo, onOpenMap, returnFocus, onOpen]) f.mockClear();
+  observeSetHint.mockClear();
+  panelNow = new Date('2026-01-01T00:00:00Z');
   suggestSpy.mockClear();
   make();
 });
@@ -272,23 +280,39 @@ describe('offer, other mission, all done', () => {
     });
   });
 
-  test('"다른 미션" goes to nextMission(after: current) and wraps around', () => {
-    const now = { place: SEOUL, instant: JAN };
-    const expected: MissionId[] = [];
-    let m = nextMission([], now, sky, known)!;
-    for (let i = 0; i < 8; i++) {
-      expected.push(m.id);
-      m = nextMission([], now, sky, known, m.id)!;
-    }
+  test('"다른 미션" goes to the next undone mission in TABLE order and wraps around (ignoring visibility)', () => {
     panel.open();
+    const first = root().querySelector('.mp-name')!.textContent!;
+    const start = MISSIONS.findIndex((m) => m.title === first);
     const seen: string[] = [];
     for (let i = 0; i < 8; i++) {
       seen.push(root().querySelector('.mp-name')!.textContent!);
       click(btn('다른 미션'));
     }
-    expect(seen).toEqual(expected.map((id) => mission(id).title));
-    expect(new Set(seen).size).toBe(6); // 여섯을 모두 돌고 처음으로 돌아온다
-    expect(seen[6]).toBe(seen[0]);
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map((k) => MISSIONS[(start + k) % 6].title));
+  });
+
+  test('"다른 미션" from Sydney at night reaches every undone mission, also ones not visible there; done ones are skipped', () => {
+    journal.add(DONE.halfYearOrion());
+    make({ place: SYDNEY, instant: new Date('2026-01-15T12:00:00Z') }); // 시드니 23:00
+    panel.open();
+    const seen = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      seen.add(root().querySelector('.mp-name')!.textContent!);
+      click(btn('다른 미션'));
+    }
+    expect([...seen].sort()).toEqual(MISSIONS.filter((m) => m.id !== 'halfYearOrion').map((m) => m.title).sort());
+  });
+
+  test('"다른 미션" stays while two undone missions remain, even if only one is visible now', () => {
+    for (const id of ['placeOrion', 'halfYearOrion', 'saturnTwoScopes', 'pleiadesTwoViews'] as const) journal.add(DONE[id]());
+    make({ place: SYDNEY });
+    panel.open();
+    expect(hasBtn('다른 미션')).toBe(true);
+    const a = root().querySelector('.mp-name')!.textContent;
+    click(btn('다른 미션'));
+    const b = root().querySelector('.mp-name')!.textContent;
+    expect(new Set([a, b])).toEqual(new Set(['북쪽과 남쪽의 작은곰자리', '밤사이의 큰곰자리']));
   });
 
   test('"다른 미션" is hidden when only one mission is left', () => {
@@ -532,7 +556,7 @@ describe('"다음에 할 일": every row of the table, verbatim', () => {
     expect(sc.hint).toBe(`${T('nightGreatBear')}: 한 가지만 바꿔야 해. '장소 되돌리기'나 '시간 되돌리기'를 눌러 봐.`);
   });
 
-  test('equipment: eyepiece closed → "먼저 토성을 관측하자." + "관측하러 가기" (→ observe(saturn)); open (naked eye) → "먼저 위쪽의 장비 버튼으로 망원경을 골라 봐." inside the eyepiece screen', () => {
+  test('equipment: eyepiece closed → "먼저 토성을 관측하자." + "관측하러 가기" (→ observe(saturn)); open (naked eye) → the equipment-button line inside the eyepiece screen', () => {
     const info = observability(targetById('saturn')!, SEOUL, new Date('2026-01-15T10:00:00Z'));
     expect(['ok', 'good']).toContain(info.state);
     make({ instant: new Date('2026-01-15T10:00:00Z') });
@@ -542,7 +566,7 @@ describe('"다음에 할 일": every row of the table, verbatim', () => {
     expect(observe).toHaveBeenCalledWith('saturn');
     store.setTarget('saturn');
     openObserve();
-    expect(hints()).toEqual({ bar: null, compare: null, observe: `${T('saturnTwoScopes')}: 먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.` });
+    expect(hints()).toEqual({ bar: null, compare: null, observe: `${T('saturnTwoScopes')}: 위쪽의 '맨눈' 버튼을 눌러 망원경을 골라 봐.` });
     closeObserve();
     expect(hints()).toEqual({ bar: `${T('saturnTwoScopes')}: 먼저 토성을 관측하자.`, compare: null, observe: null });
   });
@@ -778,10 +802,94 @@ describe('completion, result and explanation', () => {
     expect(panel.isOpen()).toBe(false);
   });
 
-  test('everything is text: strings go in through textContent (no markup)', () => {
-    openOffer('placeOrion');
-    for (const el of root().querySelectorAll('*')) expect(el.children.length === 0 || el.tagName !== 'P' || el.querySelector('script') === null).toBe(true);
-    expect(root().innerHTML).not.toContain('<script');
+  test('everything is text: a title with markup is shown as text, not parsed', () => {
+    const m = mission('placeOrion') as { title: string };
+    const old = m.title;
+    m.title = '<b id="x">굵게</b>';
+    try {
+      panel.open();
+      expect(root().querySelector('.mp-name')!.textContent).toBe('<b id="x">굵게</b>');
+      expect(root().querySelector('#x')).toBeNull();
+      click(btn('시작'));
+      click(btn('똑같이'));
+      expect(barLine()).toBe('<b id="x">굵게</b>: 먼저 이 하늘을 기억하자.');
+      expect(slot.querySelector('#x')).toBeNull();
+    } finally {
+      m.title = old;
+    }
+  });
+
+  test('a result arriving while the panel is open (doing) re-renders in place', () => {
+    begin('placeOrion');
+    panel.open();
+    expect(root().querySelector('.mp-line')!.textContent).toBe('먼저 이 하늘을 기억하자.');
+    const opens = onOpen.mock.calls.length;
+    journal.add(DONE.placeOrion());
+    expect(panel.isOpen()).toBe(true);
+    expect(root().querySelector('.mp-verdict')).not.toBeNull();
+    expect(onOpen.mock.calls.length).toBe(opens); // 열려 있던 패널을 그 자리에서 다시 그린다(다시 열지 않는다)
+    expect(document.activeElement).toBe(root().querySelector('.mp-title'));
+  });
+
+  test('only records saved during the mission count: an imported old qualifying record does not open the result; the mission ends quietly with a toast', () => {
+    panelNow = new Date('2026-06-01T00:00:00Z');
+    begin('placeOrion');
+    const old = DONE.placeOrion(); // savedAt 2026-01-15: 미션을 시작하기 전
+    journal.add(old);
+    expect(panel.isOpen()).toBe(false);
+    expect(toasts).toEqual(['이 미션은 가져온 기록으로 이미 끝났어.']);
+    expect(hints()).toEqual({ bar: null, compare: null, observe: null });
+    expect(missionsDone(journal.all(), known)).toContain('placeOrion');
+    panel.open(); // 진행이 없다: 새 제안
+    expect(root().querySelector('.mp-name')!.textContent).not.toBe('지구 반대편의 오리온자리');
+  });
+
+  test('an imported old short record fires no shortfall toast and keeps the mission', () => {
+    panelNow = new Date('2026-06-01T00:00:00Z');
+    begin('placeOrion');
+    journal.add(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10', latDeg: -10 }));
+    expect(toasts).toEqual([]);
+    expect(barLine()).toBe('지구 반대편의 오리온자리: 먼저 이 하늘을 기억하자.');
+    // 미션 중에 만든 기록은 센다
+    journal.add(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10b', latDeg: -10 }, '2026-06-01T00:00:00.000Z'));
+    expect(toasts).toEqual(['위도가 50도 넘게 다른 두 곳을 비교해 봐.']);
+  });
+
+  test('comparison + eyepiece screen: the eyepiece shows the text-only variant', () => {
+    begin('placeOrion');
+    sc.begin(ORI, seoulState(), seoulState());
+    openObserve();
+    expect(hints()).toEqual({ bar: null, compare: null, observe: '지구 반대편의 오리온자리: 위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.' });
+    closeObserve();
+    sc.begin({ type: 'sky' }, seoulState(), seoulState(), { aim: 'sameDirection' });
+    openObserve();
+    expect(observeHint).toBe("지구 반대편의 오리온자리: 이 미션은 새 하늘 비교가 필요해. '그만두기'를 누르고 다시 시작해 봐.");
+  });
+
+  test('hints are written only on change: 60 view-change notifications in a sameDirection comparison → no further setHint', () => {
+    begin('placeOrion');
+    sc.begin({ type: 'sky' }, seoulState(), seoulState(), { aim: 'sameDirection' });
+    const scCalls = sc.setHint.mock.calls.length;
+    const osCalls = observeSetHint.mock.calls.length;
+    for (let i = 0; i < 60; i++) {
+      sc.snap = { ...sc.snap!, a: { ...sc.snap!.a, view: { ...sc.snap!.a.view, azDeg: i } }, b: { ...sc.snap!.b, view: { ...sc.snap!.b.view, azDeg: i } } };
+      sc.notify();
+    }
+    expect(sc.setHint.mock.calls.length).toBe(scCalls);
+    expect(observeSetHint.mock.calls.length).toBe(osCalls);
+  });
+
+  test('never writes null to a place when no mission is in progress (another feature may use it)', () => {
+    sc.hint = 'other';
+    observeHint = 'other';
+    panel.open();
+    click(btn('닫기'));
+    store.setPlace(SYDNEY);
+    openObserve();
+    closeObserve();
+    sc.notify();
+    expect(sc.setHint).not.toHaveBeenCalled();
+    expect(observeSetHint).not.toHaveBeenCalled();
   });
 });
 
@@ -789,10 +897,12 @@ describe('equipment missions follow the current equipment (rulings)', () => {
   const T = (id: MissionId) => mission(id).title;
   const at = new Date('2026-01-15T10:00:00Z');
   test.each([
-    ['saturnTwoScopes', 'saturn', EYE, '먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.'],
-    ['saturnTwoScopes', 'saturn', BINO, '먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.'],
-    ['saturnTwoScopes', 'saturn', S70_20, "'장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐."],
-    ['pleiadesTwoViews', 'pleiades', EYE, '먼저 위쪽의 장비 버튼으로 쌍안경을 골라 봐.'],
+    ['saturnTwoScopes', 'saturn', EYE, "위쪽의 '맨눈' 버튼을 눌러 망원경을 골라 봐."],
+    ['saturnTwoScopes', 'saturn', BINO, "위쪽의 '쌍안경' 버튼을 눌러 망원경을 골라 봐."],
+    ['saturnTwoScopes', 'saturn', S70_20, "'장비 비교'를 눌러 같은 망원경에 X-Cel LX 9mm를 골라 봐."],
+    ['saturnTwoScopes', 'saturn', S70_10, "'장비 비교'를 눌러 같은 망원경에 20mm를 골라 봐."],
+    ['saturnTwoScopes', 'saturn', S130_25, "'장비 비교'를 눌러 같은 망원경에 X-Cel LX 9mm를 골라 봐."],
+    ['pleiadesTwoViews', 'pleiades', EYE, "위쪽의 '맨눈' 버튼을 눌러 쌍안경을 골라 봐."],
     ['pleiadesTwoViews', 'pleiades', BINO, "'장비 비교'를 눌러 망원경을 골라 봐."],
     ['pleiadesTwoViews', 'pleiades', S130_25, "'장비 비교'를 눌러 쌍안경을 골라 봐."],
   ] as const)('%s with %s, equipment %j → "%s" inside the eyepiece screen', (id, target, eq, text) => {
@@ -809,7 +919,7 @@ describe('equipment missions follow the current equipment (rulings)', () => {
     begin('pleiadesTwoViews');
     store.setTarget('pleiades');
     openObserve();
-    expect(observeHint).toBe(`${T('pleiadesTwoViews')}: 먼저 위쪽의 장비 버튼으로 쌍안경을 골라 봐.`);
+    expect(observeHint).toBe(`${T('pleiadesTwoViews')}: 위쪽의 '맨눈' 버튼을 눌러 쌍안경을 골라 봐.`);
     store.setEquipment(BINO);
     expect(observeHint).toBe(`${T('pleiadesTwoViews')}: '장비 비교'를 눌러 망원경을 골라 봐.`);
   });
@@ -839,4 +949,26 @@ describe('onFound: the result shows right after saving (rulings)', () => {
     expect(panel.isOpen()).toBe(true);
     expect(sc.on).toBe(true);
   });
+});
+
+describe('Saturn: the line names the eyepiece to pick on the same telescope (ruling)', () => {
+  const combos = SCOPES.flatMap((sc0) => eyepiecesFor(sc0.id).map((ep) => ({ kind: 'scope' as const, scopeId: sc0.id, eyepieceId: ep.id })));
+  test.each(combos)('from %j following the line gives a qualifying pair', (eq) => {
+    make({ instant: new Date('2026-01-15T10:00:00Z') });
+    store.setEquipment(eq);
+    begin('saturnTwoScopes');
+    store.setTarget('saturn');
+    openObserve();
+    const m = /^배율이 다른 두 장비로 본 토성: '장비 비교'를 눌러 같은 망원경에 (.+)(을|를) 골라 봐\.$/.exec(observeHint ?? '');
+    expect(m, observeHint ?? '').not.toBeNull();
+    const name = m![1];
+    expect(m![2]).toBe(/mm$/.test(name) ? '를' : m![2]);
+    const pick = eyepiecesFor(eq.scopeId).find((e) => e.nameKo === name)!;
+    expect(pick).toBeDefined();
+    const other = { kind: 'scope' as const, scopeId: eq.scopeId, eyepieceId: pick.id };
+    const ratio = opticsOf(other).magnification / opticsOf(eq).magnification;
+    expect(Math.max(ratio, 1 / ratio)).toBeGreaterThanOrEqual(2);
+    expect(judge(mission('saturnTwoScopes'), equipPair('saturn', eq, other), known).done).toBe(true);
+  });
+  test('combos cover every telescope', () => expect(new Set(combos.map((c) => c.scopeId)).size).toBe(SCOPES.length));
 });

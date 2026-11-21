@@ -761,6 +761,7 @@ export function createApp(deps: AppDeps): App {
       onOpenMap: () => map.open(),
       known: knownConstellations,
       toast,
+      now, // 기록 공장과 같은 시계: 미션을 시작한 뒤에 만든 기록만 결과로 본다
       returnFocus: () => hud.menuButton.focus(),
       // 패널이 열리면(결과가 스스로 열릴 때도) 다른 시트를 닫는다
       onOpen: () => {

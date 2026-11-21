@@ -2939,7 +2939,7 @@ describe('createApp: 미션 (task 18)', () => {
     app.store.setEquipment({ kind: 'eye' });
     app.store.setInstant(new Date('2026-01-15T10:00:00Z')); // 서울 19:00: 토성과 플레이아데스가 떠 있고 어둡다
     openMissions();
-    for (let i = 0; i < 6 && name !== undefined && panel().querySelector('.mp-name')!.textContent !== title; i++) click(inPanel('다른 미션'));
+    for (let i = 0; i < 6 && panel().querySelector('.mp-name')!.textContent !== title; i++) click(inPanel('다른 미션'));
     expect(panel().querySelector('.mp-name')!.textContent).toBe(title);
     click(inPanel('시작'));
     click(inPanel(guess));
@@ -2954,26 +2954,29 @@ describe('createApp: 미션 (task 18)', () => {
     click(byText('관측하러 가기', q('.activity-mission')));
     expect(app.observeScreen.isOpen()).toBe(true);
     // 2) 위쪽의 장비 버튼(관측 화면이 열린 채로 쓴다)
-    const want = id === 'saturnTwoScopes' ? '망원경' : '쌍안경';
-    expect(note()).toEqual(['eyepiece', `${title}: 먼저 위쪽의 장비 버튼으로 ${want}${want === '망원경' ? '을' : '을'} 골라 봐.`]);
+    const line2 = id === 'saturnTwoScopes' ? "위쪽의 '맨눈' 버튼을 눌러 망원경을 골라 봐." : "위쪽의 '맨눈' 버튼을 눌러 쌍안경을 골라 봐.";
+    expect(note()).toEqual(['eyepiece', `${title}: ${line2}`]);
     const eqBtn = q('.ctl-equipment');
     expect(eqBtn.closest('[inert]')).toBeNull();
     click(eqBtn);
     if (id === 'saturnTwoScopes') {
       click(bagItem('70mm 굴절 망원경'));
-      click(byText('20mm · 35배', q('.equipment-bag')) ?? [...q('.equipment-bag').querySelectorAll('button')].find((b) => b.textContent!.startsWith('20mm'))!);
+      click(byText('20mm · 45배', q('.equipment-bag')));
     } else {
       click(bagItem('쌍안경'));
     }
     if (app.overlays.isOpen('equipment-bag')) click(eqBtn);
     expect(app.observeScreen.isOpen()).toBe(true);
     // 3) 장비 비교
-    const line3 = id === 'saturnTwoScopes' ? "'장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐." : "'장비 비교'를 눌러 망원경을 골라 봐.";
+    const line3 = id === 'saturnTwoScopes' ? "'장비 비교'를 눌러 같은 망원경에 X-Cel LX 9mm를 골라 봐." : "'장비 비교'를 눌러 망원경을 골라 봐.";
     expect(note()).toEqual(['eyepiece', `${title}: ${line3}`]);
     for (const cb of rafQueue.splice(0)) cb(0);
     click(byText('장비 비교', q('.observe-screen')));
-    click(bagItem('203mm 반사 망원경'));
-    click(byText('X-Cel LX 9mm · 133배', q('.equipment-bag')));
+    if (id === 'saturnTwoScopes') click(byText('X-Cel LX 9mm · 100배', q('.equipment-bag'))); // 같은 70mm 에 X-Cel
+    else {
+      click(bagItem('203mm 반사 망원경'));
+      click(byText('X-Cel LX 9mm · 133배', q('.equipment-bag')));
+    }
     click(q('.equipment-bag .eb-confirm'));
     expect(app.compareScreen.isOpen()).toBe(true);
     // 4) 도감에 기록 → 화면이 닫히고 결과가 바로 열린다
@@ -3015,11 +3018,11 @@ describe('createApp: 미션 (task 18)', () => {
       click(inPanel(guess));
       click(byText('관측하러 가기', q('.activity-mission')));
       const line = q('.observe-screen .os-hint').textContent!;
-      if (line.includes('장비 버튼')) {
+      if (line.includes("' 버튼을 눌러")) {
         click(q('.ctl-equipment'));
         if (pick === 'scope') {
           click(bagItem('70mm 굴절 망원경'));
-          click([...q('.equipment-bag').querySelectorAll('button')].find((b) => b.textContent!.startsWith('20mm'))!);
+          click(byText('20mm · 45배', q('.equipment-bag')));
         } else click(bagItem('쌍안경'));
         if (app.overlays.isOpen('equipment-bag')) click(q('.ctl-equipment'));
       }
@@ -3027,7 +3030,9 @@ describe('createApp: 미션 (task 18)', () => {
       const compareLine = q('.observe-screen .os-hint').textContent!;
       lines.push(line, compareLine);
       click(byText('장비 비교', q('.observe-screen')));
-      if (compareLine.endsWith("'장비 비교'를 눌러 쌍안경을 골라 봐.")) click(bagItem('쌍안경'));
+      const same = /같은 망원경에 (.+)(을|를) 골라 봐\.$/.exec(compareLine);
+      if (same) click([...q('.equipment-bag').querySelectorAll('.eb-eyepiece')].find((b) => b.textContent!.startsWith(`${same[1]} ·`))!);
+      else if (compareLine.endsWith("'장비 비교'를 눌러 쌍안경을 골라 봐.")) click(bagItem('쌍안경'));
       else {
         click(bagItem('203mm 반사 망원경'));
         click(byText('X-Cel LX 9mm · 133배', q('.equipment-bag')));
@@ -3042,14 +3047,39 @@ describe('createApp: 미션 (task 18)', () => {
     expect(toastSpy.mock.calls.filter(([t]) => t !== '')).toEqual([]);
     // 둘째 미션은 첫 미션의 망원경(70mm·20mm)을 들고 시작한다: 쌍안경과 비교하라는 줄을 따른다
     expect(lines).toEqual([
-      '배율이 다른 두 장비로 본 토성: 먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.',
-      "배율이 다른 두 장비로 본 토성: '장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐.",
+      "배율이 다른 두 장비로 본 토성: 위쪽의 '맨눈' 버튼을 눌러 망원경을 골라 봐.",
+      "배율이 다른 두 장비로 본 토성: '장비 비교'를 눌러 같은 망원경에 X-Cel LX 9mm를 골라 봐.",
       "쌍안경과 망원경의 플레이아데스: '장비 비교'를 눌러 쌍안경을 골라 봐.",
       "쌍안경과 망원경의 플레이아데스: '장비 비교'를 눌러 쌍안경을 골라 봐.",
     ]);
   });
 
-  test('a place comparison less than 50° apart: the shortfall toast, the mission stays in progress', () => {
+  test('two cities in opposite hemispheres less than 50° apart (Singapore → Nairobi): the latitudeFar toast, the mission stays in progress', () => {
+    app.store.setPlace(placeById('singapore')!); // 1.4°N
+    openMissions();
+    for (let i = 0; i < 6 && panel().querySelector('.mp-name')!.textContent !== '지구 반대편의 오리온자리'; i++) click(inPanel('다른 미션'));
+    click(inPanel('시작'));
+    click(inPanel('똑같이'));
+    click(byText('하늘 비교 시작', q('.activity-mission')));
+    app.store.setPlace(placeById('nairobi')!); // 1.3°S: 적도 건너편, 위도 차 2.6°
+    click(byText('도감에 기록', q('.sky-compare-bar')));
+    expect(q('.toast-box').textContent).toBe('위도가 50도 넘게 다른 두 곳을 비교해 봐.');
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    expect(q('.sky-compare-bar .sc-hint').textContent).toBe('지구 반대편의 오리온자리: 위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.');
+  });
+
+  test('"다른 미션" from Sydney at night cycles through every undone mission', () => {
+    app.store.setPlace(placeById('sydney')!); // 2026-01-15T12:00Z = 시드니 23:00
+    openMissions();
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      seen.add(panel().querySelector('.mp-name')!.textContent!);
+      click(inPanel('다른 미션'));
+    }
+    expect(seen.size).toBe(6);
+  });
+
+  test('a place comparison in the same hemisphere: the hemisphere toast, the mission stays in progress', () => {
     openMissions();
     click(inPanel('시작'));
     click(inPanel('똑같이'));
