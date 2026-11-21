@@ -7,7 +7,6 @@ import { loadGuideDone, saveGuideDone } from '../state/guide-store';
 import type { ConditionStore } from '../state/conditions';
 import { TARGETS, type Target } from '../targets/targets';
 import { button } from './dom';
-import { instantToLocal } from '../time/zoned';
 import { objectParticle, subjectParticle } from './sky-compare';
 import { suggestionText } from './target-sheet';
 import type { Toast } from './toast';
@@ -18,7 +17,7 @@ export const WALK_STEP_M = 1;
 export const FINISH_TOAST_MS = 8000;
 /** 건너뛰기의 알림(한 문장). */
 export const SKIP_TOAST_MS = 6000;
-/** 3단계를 다시 계산하는 가장 짧은 간격. */
+/** 3단계를 다시 계산하는 가장 짧은 간격. 무엇이 바뀌었든(장소, 순간) 이 간격에 한 번, 늘 가장 새 상태로 계산한다. */
 export const RECOMPUTE_MIN_MS = 500;
 
 export const FIRST_GUIDE_TEXT = {
@@ -91,6 +90,8 @@ export function createFirstGuide(deps: {
   now?: () => number;
   setTimer?: (cb: () => void, ms: number) => number;
   clearTimer?: (id: number) => void;
+  /** 초점이 안내 막대 안에 있는 채로 안내가 끝나 막대가 사라지면 부른다(앱은 "메뉴" 단추로). 다른 곳에 있었으면 부르지 않는다. */
+  returnFocus?: () => void;
 }): FirstGuide | null {
   if (loadGuideDone(deps.storage)) return null;
   const { slot, explorer, store, toast } = deps;
@@ -111,9 +112,10 @@ export function createFirstGuide(deps: {
   let shownKey = '';
   /** 누르면 하는 일: 단추는 다시 만들지 않아도 늘 지금의 제안을 따른다. */
   let currentRun: () => void = () => {};
-  /** 마지막으로 3단계를 계산한 때(ms)와 (장소, 현지 시각의 시) 열쇠 */
+  let currentLabel: string | null = null;
+  /** 마지막으로 3단계를 계산한 때(ms). 그 뒤에 장소나 순간이 바뀌었으면 dirty. */
   let lastAt = -Infinity;
-  let lastKey = '';
+  let dirty = false;
   /** 해·달 표는 장소마다 하나를 다시 쓴다(표가 스스로 크기를 제한한다). */
   const tables = new Map<string, SkyTable>();
   const offs: (() => void)[] = [];
@@ -121,9 +123,13 @@ export function createFirstGuide(deps: {
   /** 줄 하나와 단추들. 같은 내용이면 다시 만들지 않는다(눌러 둔 단추의 초점을 지키려고). */
   function show(line: string, action: { label: string; run: () => void } | null): void {
     if (action) currentRun = action.run;
+    currentLabel = action?.label ?? null;
     const key = `${line}|${action?.label ?? ''}`;
     if (key === shownKey) return;
     shownKey = key;
+    // 막대 안에 초점이 있었으면 새 막대의 같은 자리(일 단추 또는 건너뛰기)로 옮긴다: 사라진 단추와 함께 <body> 로 떨어지지 않게
+    const active = document.activeElement;
+    const hadFocus = active instanceof HTMLElement && slot.contains(active) ? (active.classList.contains('fg-skip') ? 'skip' : 'action') : null;
     const p = document.createElement('p');
     p.className = 'fg-line';
     p.textContent = line;
@@ -131,7 +137,8 @@ export function createFirstGuide(deps: {
     row.className = 'fg-buttons';
     if (action) {
       const a = button('ctl-btn fg-action', action.label);
-      a.addEventListener('click', () => currentRun());
+      const label = action.label;
+      a.addEventListener('click', () => press(label));
       row.append(a);
     }
     const skip = button('ctl-btn fg-skip', T.skip);
@@ -141,19 +148,28 @@ export function createFirstGuide(deps: {
     bar.className = 'first-guide';
     bar.append(p, row);
     slot.replaceChildren(bar);
+    if (hadFocus) (row.querySelector<HTMLElement>(hadFocus === 'skip' ? '.fg-skip' : '.fg-action') ?? skip).focus();
   }
 
-  /** 같은 id 라도 내 위치는 좌표가 다를 수 있다. */
+  /**
+   * 일 단추를 눌렀다. "관측하러 가기"는 지금의 순간으로 첫 대상을 먼저 다시 본다(미뤄 둔 계산을 기다리지 않는다):
+   * 답이 여전히 관측이면 그 대상(바뀌었을 수 있다)을 관측하고, 바뀌었으면 새 줄만 보인다. 다른 단추는 마지막 계산을 따른다.
+   */
+  function press(label: string): void {
+    if (finished) return;
+    if (step === 3 && label === T.observe) {
+      renderStep3();
+      if (currentLabel !== label) return;
+    }
+    currentRun();
+  }
+
+  /** 같은 id 라도 내 위치는 좌표가 다를 수 있다. 해·달 표는 장소마다 하나. */
   const placeKeyOf = (p: Place): string => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.elevationM}`;
-  const computeKey = (): string => {
-    const { place, instant } = store.get();
-    const l = instantToLocal(place.timeZone, instant);
-    return `${placeKeyOf(place)}|${l.year}-${l.month}-${l.day}T${l.hour}`;
-  };
 
   function renderStep3(): void {
     lastAt = now();
-    lastKey = computeKey();
+    dirty = false;
     const { place, instant } = store.get();
     let table = tables.get(placeKeyOf(place));
     if (!table) tables.set(placeKeyOf(place), (table = createSkyTable(place)));
@@ -179,9 +195,12 @@ export function createFirstGuide(deps: {
     }
   }
 
-  /** 열쇠(장소, 현지 시각의 시)가 바뀌었을 때만, 마지막 계산에서 500 ms 가 지난 뒤에 다시 계산한다. 이르면 타이머로 미룬다. */
+  /**
+   * 장소나 순간이 바뀌었으면(dirty) 다시 계산한다: 마지막 계산에서 500 ms 가 지났으면 바로, 아니면 그때까지 타이머로 미룬다.
+   * 타이머가 돌 때는 그때의 가장 새 상태로 계산하므로 마지막 상태는 늘 계산된다.
+   */
   function maybeRecompute(): void {
-    if (finished || step !== 3 || computeKey() === lastKey) return;
+    if (finished || step !== 3 || !dirty) return;
     const wait = lastAt + RECOMPUTE_MIN_MS - now();
     if (wait <= 0) {
       renderStep3();
@@ -216,8 +235,11 @@ export function createFirstGuide(deps: {
     if (finished) return;
     finished = true;
     saveGuideDone(deps.storage);
+    const active = document.activeElement;
+    const focusInside = active instanceof HTMLElement && slot.contains(active);
     deps.setActive(false);
     slot.replaceChildren();
+    if (focusInside) deps.returnFocus?.(); // 누른 단추가 막대와 함께 사라졌다: 보이는 곳으로
     for (const off of offs.splice(0)) off();
     stopPending();
     // 끝 알림과 내 위치 안내는 한 알림으로: 둘째가 첫째를 지우지 않게
@@ -241,7 +263,9 @@ export function createFirstGuide(deps: {
       if (s.mode === 'sky' && step < 3) goStep(3);
     }),
     store.subscribe((_c, changed) => {
-      if (finished || step !== 3 || !(changed.place || changed.instant) || pending !== null) return;
+      if (finished || step !== 3 || !(changed.place || changed.instant)) return;
+      dirty = true;
+      if (pending !== null) return;
       pending = requestFrame(() => {
         pending = null;
         maybeRecompute();

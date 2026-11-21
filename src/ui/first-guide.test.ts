@@ -117,7 +117,7 @@ const slot = () => bar.slot('guide');
 const buttons = () => [...slot().querySelectorAll('button')].map((b) => b.textContent);
 const press = (label: string) => [...slot().querySelectorAll('button')].find((b) => b.textContent === label)!.click();
 
-function make(opts: { touch?: boolean; storage?: Parameters<typeof createFirstGuide>[0]['storage']; instant?: Date } = {}) {
+function make(opts: { touch?: boolean; storage?: Parameters<typeof createFirstGuide>[0]['storage']; instant?: Date; returnFocus?: () => void } = {}) {
   store = createConditionStore({ place: SEOUL, instant: opts.instant ?? NIGHT });
   guide = createFirstGuide({
     slot: slot(),
@@ -142,6 +142,7 @@ function make(opts: { touch?: boolean; storage?: Parameters<typeof createFirstGu
       cleared.push(id);
       timers = timers.filter((t) => t.id !== id);
     },
+    ...(opts.returnFocus ? { returnFocus: opts.returnFocus } : {}),
   });
 }
 
@@ -410,7 +411,7 @@ describe('first guide flow', () => {
     expect(b.instant.getTime() === a.getTime() || goTo.mock.calls[0][0] !== a).toBe(true);
   });
 
-  test('120 instant changes within one simulated second cost at most 2 suggest calls; an hour change after 500 ms costs one more', () => {
+  test('120 instant changes within one simulated second cost at most 2 suggest calls; a change after 500 ms costs one more, also within the same hour', () => {
     make({ instant: NOON });
     ex.setMode('sky');
     expect(suggestSpy).toHaveBeenCalledTimes(1);
@@ -427,12 +428,12 @@ describe('first guide flow', () => {
     flush();
     advance(0);
     expect(suggestSpy.mock.calls.length).toBe(before + 1);
-    // 같은 시각 안에서 더 움직여도 다시 계산하지 않는다
+    // 같은 시 안에서 움직여도 500 ms 가 지났으면 다시 계산한다(고친 것: 시 열쇠는 같은 시 안의 변화를 놓쳤다)
     advance(600);
     store.setInstant(new Date(NOON.getTime() + 4 * 3_600_000 + 60_000));
     flush();
     advance(600);
-    expect(suggestSpy.mock.calls.length).toBe(before + 1);
+    expect(suggestSpy.mock.calls.length).toBe(before + 2);
   });
 
   test('a changed place is recomputed (after the 500 ms) even within the same hour; one sky table is reused per place', () => {
@@ -514,5 +515,126 @@ describe('first guide flow', () => {
     bar.setActive('mission', false);
     expect(slot().hidden).toBe(false);
     expect(slot().textContent).toContain('하늘을 올려다보자');
+  });
+});
+
+describe('fix wave C: a time throttle instead of the hour key (13) and focus when the bar goes away (16)', () => {
+  // 서울 2026-01-09: 07:00 KST 에는 달이 보기 좋고, 07:59 KST 에는 해가 떠서(약 +1.2°) 달이 너무 밝은 하늘에 있다
+  const AT_0700 = new Date('2026-01-08T22:00:00Z');
+  const AT_0759 = new Date('2026-01-08T22:59:00Z');
+  const moon = TARGETS.find((t) => t.body === 'moon')!;
+  /** 3단계의 글이 그때 정말 맞는가: 이름을 댄 대상의 상태를 observability 로 다시 본다. */
+  function expectLineTrueAt(when: Date): void {
+    const line = slot().querySelector('.fg-line')!.textContent ?? '';
+    const good = /^첫 관측을 해 보자\. 지금은 (.+?)(이|가) 보기 좋아\.$/.exec(line);
+    const ok = /^첫 관측을 해 보자\. 지금은 (.+?)(을|를) 볼 수 있어\.$/.exec(line);
+    const named = (name: string) => TARGETS.find((t) => t.nameKo === name)!;
+    if (good) expect(observability(named(good[1]), SEOUL, when).state).toBe('good');
+    else if (ok) {
+      expect(observability(named(ok[1]), SEOUL, when).state).toBe('ok');
+      expect(TARGETS.filter((t) => t.body !== 'sun').some((t) => observability(t, SEOUL, when).state === 'good')).toBe(false);
+    } else expect(TARGETS.filter((t) => t.body !== 'sun').some((t) => observability(t, SEOUL, when).state === 'good')).toBe(false);
+  }
+
+  test('preconditions: the Moon is good at 07:00 and too bright at 07:59, the same local hour', () => {
+    expect(observability(moon, SEOUL, AT_0700).state).toBe('good');
+    expect(observability(moon, SEOUL, AT_0759).state).toBe('tooBright');
+    expect(bodyState('sun', SEOUL, AT_0759).horizontal.altDeg).toBeGreaterThan(0.5);
+  });
+
+  test('Seoul 2026-01-09, step 3 at 07:00 says the Moon is good; at 07:59 (same hour) the line changes within 500 ms to one that is true then', () => {
+    make({ instant: AT_0700 });
+    ex.setMode('sky');
+    expect(firstTarget(SEOUL, AT_0700)!.target.body).toBe('moon');
+    expect(slot().textContent).toContain('지금은 달이 보기 좋아.');
+    expectLineTrueAt(AT_0700);
+    advance(1000);
+    store.setInstant(AT_0759);
+    flush();
+    advance(500);
+    flush();
+    expect(slot().textContent).not.toContain('달이 보기 좋아');
+    expectLineTrueAt(AT_0759);
+  });
+
+  test('120 changes in one second cost at most 3 suggest calls (leading, one throttled, trailing) and the last state is always evaluated', () => {
+    make({ instant: NOON });
+    ex.setMode('sky');
+    advance(1000);
+    suggestSpy.mockClear();
+    let last = NOON;
+    for (let i = 1; i <= 120; i++) {
+      last = new Date(NOON.getTime() + i * 20_000); // 같은 시 안에서 40분 훑는다
+      store.setInstant(last);
+      advance(8);
+      flush();
+    }
+    advance(1000);
+    flush();
+    expect(suggestSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(suggestSpy.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(suggestSpy.mock.calls.at(-1)![2].getTime()).toBe(last.getTime());
+    // 조용해진 뒤에는 더 계산하지 않는다
+    const n = suggestSpy.mock.calls.length;
+    advance(2000);
+    flush();
+    expect(suggestSpy.mock.calls.length).toBe(n);
+  });
+
+  test('"관측하러 가기" re-checks the first target for the current instant: still good → observe; no longer good → no observe, the line updates', () => {
+    make({ instant: AT_0700 });
+    ex.setMode('sky');
+    press('관측하러 가기');
+    expect(observe).toHaveBeenCalledWith(moon.id);
+    observe.mockClear();
+    advance(1000);
+    store.setInstant(AT_0759); // 계산은 아직 미뤄져 있다(프레임도 돌지 않았다)
+    expect(slot().textContent).toContain('지금은 달이 보기 좋아.');
+    press('관측하러 가기');
+    expect(observe).not.toHaveBeenCalledWith(moon.id);
+    expect(slot().textContent).not.toContain('달이 보기 좋아');
+    expectLineTrueAt(AT_0759);
+  });
+
+  test('when the bar is rebuilt while focus is inside it, the new bar takes focus (the same kind of button)', () => {
+    make();
+    slot().querySelector<HTMLButtonElement>('.fg-skip')!.focus();
+    ex.walkTo(0, 2); // 2단계: 막대가 새로 만들어진다
+    expect(slot().textContent).toContain(T.step2);
+    expect(document.activeElement).toBe(slot().querySelector('.fg-skip'));
+  });
+
+  test('"건너뛰기" by keyboard focus: the bar goes away and returnFocus moves focus to a visible control', () => {
+    const fallback = document.createElement('button');
+    document.body.append(fallback);
+    const returnFocus = vi.fn(() => fallback.focus());
+    make({ returnFocus });
+    const skip = slot().querySelector<HTMLButtonElement>('.fg-skip')!;
+    skip.focus();
+    skip.click();
+    expect(slot().textContent).toBe('');
+    expect(returnFocus).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(fallback);
+  });
+
+  test('finishing while focus is elsewhere (noteDrew from the eyepiece screen) leaves focus alone', () => {
+    const other = document.createElement('button');
+    document.body.append(other);
+    const returnFocus = vi.fn();
+    make({ returnFocus });
+    ex.setMode('sky');
+    other.focus();
+    guide!.noteDrew();
+    expect(returnFocus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(other);
+  });
+
+  test('finishing while focus is still on the bar\'s last button (noteDrew) returns focus', () => {
+    const returnFocus = vi.fn();
+    make({ returnFocus });
+    ex.setMode('sky');
+    slot().querySelector<HTMLButtonElement>('.fg-action')!.focus();
+    guide!.noteDrew();
+    expect(returnFocus).toHaveBeenCalledTimes(1);
   });
 });
