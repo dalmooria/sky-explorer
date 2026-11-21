@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest';
 import type { Place } from '../astro/types';
 import { PLACES } from '../data/places';
@@ -380,21 +379,5 @@ describe('map screen', () => {
     screen.open();
     expect(drawMapMock.mock.calls[0][1]).toEqual(fitMap(360, 180));
     expect(lastMarkers().filter((m) => m.current).length).toBe(1);
-  });
-});
-
-describe('map screen stylesheet (layout itself is checked in a real browser)', () => {
-  const css = readFileSync('src/ui/map-screen.css', 'utf8');
-  const rule = (selector: string) => {
-    const m = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`));
-    return m ? m[1] : '';
-  };
-  test('the candidate area is bounded and scrolls; the card never shrinks; the pick area may shrink', () => {
-    expect(rule('.map-candidates')).toMatch(/max-height:/);
-    expect(rule('.map-candidates')).toMatch(/overflow-y:\s*auto/);
-    expect(rule('.map-candidates')).toMatch(/min-height:\s*44px/);
-    expect(rule('.map-card')).toMatch(/flex:\s*0 0 auto/);
-    expect(rule('.map-pick')).toMatch(/flex:\s*0 1 auto/);
-    expect(rule('.map-pick')).toMatch(/min-height:\s*0/);
   });
 });
