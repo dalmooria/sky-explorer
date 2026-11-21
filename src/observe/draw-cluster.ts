@@ -12,6 +12,7 @@ export function drawCluster(ctx: CanvasRenderingContext2D, frame: ObserveFrame, 
   const stars = fieldStarsAtEpoch(input);
   const detail = clusterDetail(t, stars, frame.limitingMag, frame.shownFieldDeg, frame.optics.trueFovBasis, {
     trueFovDeg: frame.optics.trueFovDeg,
+    instrumentLimitMag: frame.optics.limitingMag,
   });
   const notes: Note[] = detail.steps.map((s) => ({ text: s.textKo, basis: s.basis }));
   for (const s of inView(stars, centre, frame)) {

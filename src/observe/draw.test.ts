@@ -1123,7 +1123,7 @@ const DAY = { sunAltDeg: 5, moonAltDeg: -30, moonWash: 0 };
 const NO_BASIS_OK = new Set([ZOOM_HINT]); // 지시문이다(주장이 아니다)
 const OUT_NOTE = /^짝별 .+는 시야 밖에 있어\.$/;
 const OFF_SCREEN_NOTE = /^짝별 .+는 확대한 화면 밖에 있어\.$/;
-const ZERO_NOTES = ['자료 안에서는 보이는 별이 없어.', '이 장비로는 성단의 별이 보이지 않아.'];
+const ZERO_NOTES = ['자료 안에서는 보이는 별이 없어.', '이 장비로는 성단의 별이 보이지 않아.', '하늘이 밝아서 성단의 별이 안 보여.'];
 const flux = (mag: number) => 10 ** (-0.4 * mag);
 const magOfFlux = (f: number) => -2.5 * Math.log10(f);
 
@@ -1614,8 +1614,13 @@ describe('전수: 모든 산개성단 × 12가지 장비 × 확대 3단계 × �
               expect(det.visibleStars, `${tag}: visibleStars`).toBe(inside);
               const dataLimited = f.limitingMag > completeTo;
               expect(det.dataLimited).toBe(dataLimited);
-              const countText = inside === 0 ? (dataLimited ? ZERO_NOTES[0] : ZERO_NOTES[1]) : dataLimited ? `자료 안에서 성단의 별 ${inside}개 이상이 보여.` : `성단 안에서 별 ${inside}개가 보여.`;
-              expect(r.texts.filter((x) => /별 \d+개|보이는 별이 없어|성단의 별이 보이지 않아/.test(x)), `${tag}: 별의 수 안내는 하나`).toEqual([countText]);
+              // 0 개일 때: 장비의 한계 등급으로는 성단 안에 별이 있으면 하늘 탓, 없으면 장비 탓(전체 검토 고침 4)
+              const insideByInstrument = stars.filter((s) => s.mag <= f.optics.limitingMag && sepDeg(t.position!, s) <= R && sepDeg(t.position!, s) <= clusterRadiusDeg).length;
+              const skyLoss = f.optics.limitingMag > f.limitingMag;
+              const zeroText = dataLimited ? ZERO_NOTES[0] : skyLoss && insideByInstrument > 0 ? ZERO_NOTES[2] : ZERO_NOTES[1];
+              const countText = inside === 0 ? zeroText : dataLimited ? `자료 안에서 성단의 별 ${inside}개 이상이 보여.` : `성단 안에서 별 ${inside}개가 보여.`;
+              expect(r.texts.filter((x) => /별 \d+개|보이는 별이 없어|성단의 별이 보이지 않아|성단의 별이 안 보여/.test(x)), `${tag}: 별의 수 안내는 하나`).toEqual([countText]);
+              expect(r.result.notes.find((n) => n.text === countText)!.basis, `${tag}: 별의 수의 근거`).toBe(skyLoss ? 'assumed' : 'derived');
               expect(r.texts.some((x) => ZERO_NOTES.includes(x)), `${tag}: 별이 없다는 안내는 성단 안의 별이 0 일 때만`).toBe(inside === 0);
               if (inside === 0) {
                 zero++;
@@ -1885,5 +1890,14 @@ describe('전체 검토 고침 2: 이중성의 안내는 그린 묶음만 말한
     const eye = run((ctx) => drawDouble(ctx, fe, input(fake(7, 8))), fe);
     expect(eye.result.notes).toEqual([{ text: '맨눈으로는 안 보여.', basis: 'assumed' }]);
     expect(tooFaintCompanionsNote(['X'], true)).toBe('맨눈으로는 짝별 X가 너무 어두워서 안 보여.');
+  });
+});
+
+describe('전체 검토 고침 4: 산개성단 — 낮에는 하늘 탓', () => {
+  it('플레이아데스 쌍안경, 해 +5°: "하늘이 밝아서 성단의 별이 안 보여." (가정)', () => {
+    const f = frameOf(BINO, 1, 37, SIZE, DAY);
+    const r = run((ctx) => drawCluster(ctx, f, input(pleiades)), f);
+    expect(r.result.notes).toContainEqual({ text: '하늘이 밝아서 성단의 별이 안 보여.', basis: 'assumed' });
+    expect(r.texts).not.toContain('이 장비로는 성단의 별이 보이지 않아.');
   });
 });

@@ -253,8 +253,9 @@ export function doubleDetail(t: Target, o: OpticsResult, shownFieldDeg: number):
   return { components, steps };
 }
 
-function countText(n: number, dataLimited: boolean): string {
-  if (n === 0) return dataLimited ? '자료 안에서는 보이는 별이 없어.' : '이 장비로는 성단의 별이 보이지 않아.';
+/** skyHides: 장비의 한계 등급으로는 성단 안의 별이 보이는데 하늘이 밝아 줄어든 한계로는 하나도 안 보인다. */
+function countText(n: number, dataLimited: boolean, skyHides: boolean): string {
+  if (n === 0) return dataLimited ? '자료 안에서는 보이는 별이 없어.' : skyHides ? '하늘이 밝아서 성단의 별이 안 보여.' : '이 장비로는 성단의 별이 보이지 않아.';
   return dataLimited ? `자료 안에서 성단의 별 ${n}개 이상이 보여.` : `성단 안에서 별 ${n}개가 보여.`;
 }
 
@@ -282,22 +283,31 @@ export function clusterDetail(
   const clusterRadiusDeg = sizeKnown ? majorArcmin / 60 / 2 : UNKNOWN_SIZE_RADIUS_DEG;
   const fieldRadiusDeg = shownFieldDeg / 2;
   const centre = t.position;
+  const instrumentLimitMag = opts.instrumentLimitMag ?? limitingMag;
   let visibleStars = 0;
+  // 장비의 한계 등급(하늘 밝기를 빼기 전)으로 센 수: 0 개일 때 하늘 탓인지 장비 탓인지 가른다
+  let instrumentStars = 0;
   if (centre) {
+    const cut = Math.max(limitingMag, instrumentLimitMag);
     for (const s of stars) {
-      if (s.mag > limitingMag) continue;
+      if (!(s.mag <= cut)) continue;
       const sep = offsetFromCentre(centre, s).sepDeg;
-      if (sep <= clusterRadiusDeg && sep <= fieldRadiusDeg) visibleStars++;
+      if (sep <= clusterRadiusDeg && sep <= fieldRadiusDeg) {
+        if (s.mag <= instrumentLimitMag) instrumentStars++;
+        if (s.mag <= limitingMag) visibleStars++;
+      }
     }
   }
+  // 하늘이 한계 등급을 줄였으면(R7, 가정) 그 한계로 센 수도 가정이다
+  const skyLoss = instrumentLimitMag > limitingMag;
   const trueFovDeg = opts.trueFovDeg ?? shownFieldDeg;
   const fitsInField = sizeKnown && majorArcmin / 60 <= shownFieldDeg;
   const fitsTrueField = fitsInField || (sizeKnown && majorArcmin / 60 <= trueFovDeg);
   const dataLimited = limitingMag > completeTo;
   steps.push({
     id: 'cluster-count',
-    textKo: countText(visibleStars, dataLimited),
-    basis: 'derived',
+    textKo: countText(visibleStars, dataLimited, skyLoss && instrumentStars > 0),
+    basis: skyLoss ? 'assumed' : 'derived',
   });
   if (sizeKnown) {
     steps.push({

@@ -905,3 +905,25 @@ describe('전체 검토 고침 5·6: 진짜 시야와 확대한 화면을 나눈
     expect(fuzzyDetail(and, o, { limitingMag: o.limitingMag, skyBrightness: 0 }, o.trueFovDeg).steps.map((s) => s.textKo)).toContain('시야보다 훨씬 커서 가운데만 보여.');
   });
 });
+
+describe('전체 검토 고침 4: 성단의 별이 안 보일 때 하늘 탓과 장비 탓을 가른다', () => {
+  const p = need('pleiades');
+  const merged = mergedStarsFor(p);
+  const count = (limit: number, instrument: number | undefined) =>
+    clusterDetail(p, merged, limit, BINO.o.trueFovDeg, BINO.o.trueFovBasis, { instrumentLimitMag: instrument }).steps.find((s) => s.id === 'cluster-count')!;
+
+  it('밝은 하늘에서 0개: "하늘이 밝아서 성단의 별이 안 보여." (가정)', () => {
+    expect(count(-5, BINO.o.limitingMag)).toEqual({ id: 'cluster-count', textKo: '하늘이 밝아서 성단의 별이 안 보여.', basis: 'assumed' });
+  });
+  it('장비의 한계로도 0개: "이 장비로는 성단의 별이 보이지 않아." (하늘 탓이 없으면 근사, 있으면 가정)', () => {
+    // 플레이아데스에서 가장 밝은 별은 2.8등급쯤: 한계 1 이면 장비로도 하나도 안 보인다
+    expect(count(1, 1)).toEqual({ id: 'cluster-count', textKo: '이 장비로는 성단의 별이 보이지 않아.', basis: 'derived' });
+    expect(count(-5, 1)).toEqual({ id: 'cluster-count', textKo: '이 장비로는 성단의 별이 보이지 않아.', basis: 'assumed' });
+  });
+  it('별이 보이는 수의 근거: 하늘이 한계를 줄였으면 가정, 아니면 근사. 장비의 한계를 넘기지 않으면(예전 부르기) 그대로 근사', () => {
+    expect(count(5, BINO.o.limitingMag).basis).toBe('assumed');
+    expect(count(5, BINO.o.limitingMag).textKo).toMatch(/^성단 안에서 별 \d+개가 보여\.$/);
+    expect(count(BINO.o.limitingMag, BINO.o.limitingMag).basis).toBe('derived');
+    expect(count(5, undefined).basis).toBe('derived');
+  });
+});
