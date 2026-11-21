@@ -15,7 +15,7 @@ import { HAS_WDS, TARGETS, targetById, type DoubleComponent, type Target } from 
 import { clusterDetail, doubleDetail, fieldGeometryBasis, saturnDetail } from './detail';
 import { drawCluster } from './draw-cluster';
 import { CANNOT_SPLIT_NOTE, drawDouble, offScreenNote, outOfFieldNote, skyHidesCompanionsNote, SMALLER_DOTS_NOTE, tooFaintCompanionsNote } from './draw-double';
-import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
+import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_LARGER_SCREEN_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
 import { drawPlanet } from './draw-planet';
 import { CASSINI_THINNER_NOTE, DOT_ENLARGED_NOTE, drawSaturn, ENLARGED_SHAPE_NOTE, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
@@ -200,6 +200,34 @@ describe('그리기: 달', () => {
     const r8 = run((ctx) => drawMoonView(ctx, f8, full.v), f8);
     expect(r8.texts).toContain('달이 시야보다 커서 일부만 보여.');
     expect(MOON_LARGER_NOTE).toBe('달이 시야보다 커서 일부만 보여.');
+  });
+
+  it('달이 넘치는 것은 진짜 시야(확대 1)와 견준다: 진짜 시야보다 크면 "시야보다", 진짜 시야에는 들어오고 확대한 화면만 넘으면 "확대한 화면보다" (전체 검토 고침 12)', () => {
+    const texts = (e: Equipment, zoom: Zoom) => {
+      const f = frameOf(e, zoom, full.q);
+      return run((ctx) => drawMoonView(ctx, f, full.v), f).result.notes;
+    };
+    expect(MOON_LARGER_SCREEN_NOTE).toBe('달이 확대한 화면보다 커서 일부만 보여.');
+    // 70AZ·20mm: 진짜 시야 1.11° 에 달(약 0.5°)이 들어온다. 확대 4(0.28°)와 16(0.07°)에서는 화면만 넘친다.
+    expect(full.v.angularDiameterDeg).toBeLessThan(opticsOf(S70).trueFovDeg);
+    expect(texts(S70, 1).map((n) => n.text)).not.toContain(MOON_LARGER_NOTE);
+    expect(texts(S70, 1).map((n) => n.text)).not.toContain(MOON_LARGER_SCREEN_NOTE);
+    for (const z of [4, 16] as const) {
+      const n = texts(S70, z);
+      expect(n.map((x) => x.text), `zoom ${z}`).toContain(MOON_LARGER_SCREEN_NOTE);
+      expect(n.map((x) => x.text), `zoom ${z}`).not.toContain(MOON_LARGER_NOTE);
+      expect(n.find((x) => x.text === MOON_LARGER_SCREEN_NOTE)!.basis).toBe('derived'); // 가정한 시야(동봉 접안렌즈)에서 나온 값
+    }
+    // 8"·X-Cel: 진짜 시야(0.45°)보다 달이 크다 → 어느 확대에서도 "시야보다"
+    expect(full.v.angularDiameterDeg).toBeGreaterThan(opticsOf(XCEL8).trueFovDeg);
+    for (const z of [1, 4, 16] as const) {
+      const n = texts(XCEL8, z).map((x) => x.text);
+      expect(n, `zoom ${z}`).toContain(MOON_LARGER_NOTE);
+      expect(n, `zoom ${z}`).not.toContain(MOON_LARGER_SCREEN_NOTE);
+    }
+    expect(texts(XCEL8, 1).find((x) => x.text === MOON_LARGER_NOTE)!.basis).toBe('calculated');
+    // 맨눈 확대 16(3.75°)에도 달은 들어온다: 넘친다는 말이 없다
+    expect(texts(EYE, 16).map((x) => x.text).some((t) => t.startsWith('달이') && t.includes('커서'))).toBe(false);
   });
 
   it('달 지도가 없으면(지도를 null 로 넣는다) 한 가지 밝기의 원판에 위상만, 안내에 "달의 무늬는 이 화면에 그리지 않았어."', () => {

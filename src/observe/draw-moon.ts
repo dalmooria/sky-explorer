@@ -17,6 +17,8 @@ import { fillDot } from './star-dot';
 const DEG = Math.PI / 180;
 export const MOON_TELESCOPE_NOTE = '이 화면의 달 무늬는 달 지름의 1/57보다 작은 것은 담지 못해.';
 export const MOON_LARGER_NOTE = '달이 시야보다 커서 일부만 보여.';
+/** 진짜 시야(확대 1)에는 들어오는데 확대한 화면(확대 4·16)보다 크다. */
+export const MOON_LARGER_SCREEN_NOTE = '달이 확대한 화면보다 커서 일부만 보여.';
 export const MOON_NO_MAP_NOTE = '달의 무늬는 이 화면에 그리지 않았어.';
 export const MOON_NEAR_NEW_NOTE = '지금은 달이 거의 보이지 않는 때야.';
 /** 조명 비율이 이보다 작으면 거의 보이지 않는 때로 본다(가정). */
@@ -237,7 +239,11 @@ export function drawMoonView(ctx: CanvasRenderingContext2D, frame: ObserveFrame,
   const telescopeNote = hasMap && frame.optics.kind === 'telescope';
   const notes: Note[] = [];
   for (const s of detail.steps) {
-    if (s.id === 'moon-disk' && detail.diskFraction > 1) notes.push({ text: MOON_LARGER_NOTE, basis: s.basis });
+    // 넘치는지는 다른 그리기와 같이 진짜 시야와 견준다: 진짜 시야에 들어오면 확대한 화면만 넘친 것이다.
+    if (s.id === 'moon-disk' && detail.diskFraction > 1) {
+      const overTrueField = v.angularDiameterDeg > frame.optics.trueFovDeg;
+      notes.push({ text: overTrueField ? MOON_LARGER_NOTE : MOON_LARGER_SCREEN_NOTE, basis: s.basis });
+    }
     else if (s.id === 'moon-feature' && !hasMap) notes.push({ text: MOON_NO_MAP_NOTE, basis: 'derived' });
     else if (s.id === 'moon-feature' && telescopeNote) continue; // 같은 말: 아래 1/57 문장 하나만
     else notes.push({ text: s.textKo, basis: s.basis });
