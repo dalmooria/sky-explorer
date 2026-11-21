@@ -11,6 +11,7 @@ import type { Aim, SavedPlace, SavedState, Subject, Varies } from '../journal/re
 import type { SkyScene, StillRequest } from '../sky/sky-scene';
 import type { View } from '../sky/orientation';
 import type { ConditionStore } from '../state/conditions';
+import { MY_LOCATION_ID, roundCoord } from '../location/my-location';
 import { targetById } from '../targets/targets';
 import { instantToLocal } from '../time/zoned';
 import { COMPARE_SAVE_FAIL } from './compare-screen';
@@ -57,6 +58,8 @@ export interface SkyCompare {
   stillFailed(): boolean;
   /** 지금 바로 다시 찍는다("다시 시도"). 화면이 열려 있으면 닫힐 때 찍는다. */
   retake(): void;
+  /** 표시 설정(별자리 선·이름)이 바뀌었다(앱이 메뉴·setOptions 뒤에 부른다). 두 쪽 모두 지금의 표시 설정을 쓰므로 한 번 다시 찍고(화면 규칙을 따른다) 알린다. */
+  optionsChanged(): void;
 }
 
 export interface SkyCompareDeps {
@@ -126,6 +129,21 @@ export function restorePlace(p: SavedPlace): Place {
   return toPlace(p);
 }
 
+/** 겨누고 찍는 데 쓰는 장소: 내 위치는 captureState 와 같이 0.1° 로 반올림하고 고도 0(저장되는 값과 같은 자리에서 겨눈다). */
+export function aimPlace(p: Place): Place {
+  if (p.id !== MY_LOCATION_ID) return p;
+  return { ...p, latDeg: roundCoord(p.latDeg), lonDeg: roundCoord(p.lonDeg), elevationM: 0 };
+}
+
+/** 소수 첫째 자리(−0 은 0). */
+const coord = (deg: number): string => (Math.round(deg * 10) / 10 + 0).toFixed(1);
+/** 두 장소의 이름이 같고 자리가 다르면 이름 뒤에 반올림한 좌표(위도, 경도)를 붙인다. 좌표는 이 기기 화면에만 보인다. */
+function placeLabels(a: SavedPlace, b: SavedPlace, differ: boolean): [string, string] {
+  if (a.nameKo !== b.nameKo || !differ) return [a.nameKo, b.nameKo];
+  const label = (p: SavedPlace) => `${p.nameKo} (${coord(p.latDeg)}°, ${coord(p.lonDeg)}°)`;
+  return [label(a), label(b)];
+}
+
 type RealSubject = Exclude<Subject, { type: 'sky' }>;
 
 interface Session {
@@ -133,8 +151,10 @@ interface Session {
   subject: Subject;
   /** 시작할 때 고정한 "처음" */
   a: SavedState;
-  /** 처음의 장소(정지 화면과 되돌리기에 쓴다) */
+  /** 처음의 장소로 겨누고 찍는 곳(내 위치는 반올림한 값) */
   aPlace: Place;
+  /** "장소 되돌리기"가 조건 저장소에 돌려놓는 장소(시작할 때의 살아 있는 Place) */
+  undoPlace: Place;
   replay: boolean;
   offs: Array<() => void>;
   els: Bar;
@@ -218,7 +238,8 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
   /** 저장·snapshot·문장이 함께 쓰는 맞춘 쌍. 같은 방향이면 a 의 시선을 지금 함께 쓰는 시선으로 바꾼 뒤 맞춘다. */
   function pairNow(s: Session): { a: SavedState; b: SavedState } {
     const b = liveState();
-    const a: SavedState = s.aim === 'sameDirection' ? { ...s.a, view: { ...b.view } } : s.a;
+    // 표시 설정은 두 쪽 모두 지금의 것, 같은 방향이면 시선도 지금 함께 쓰는 것
+    const a: SavedState = { ...s.a, options: { ...b.options }, ...(s.aim === 'sameDirection' ? { view: { ...b.view } } : {}) };
     return normalizePair('sky', s.aim, a, b);
   }
   function judge(pair: { a: SavedState; b: SavedState }): { varies: Varies | null; both: boolean } {
@@ -244,8 +265,8 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     let view: View;
     if (s.subject.type === 'sky') view = { ...live };
     else view = aimAtSubject(s.subject, s.aPlace, when, sky, s.a.view.fovDeg).view;
-    // 표시 설정은 처음의 것(바뀐 것을 알 길이 없고, 저장하는 쌍도 a 의 것으로 맞춘다)
-    return { place: s.aPlace, when, view, options: { ...s.a.options } };
+    // 표시 설정은 찍을 때의 살아 있는 것(두 쪽이 같게, 저장하는 쌍도 이것)
+    return { place: s.aPlace, when, view, options: { ...controls.options() } };
   }
   /** 바로 찍는다. 화면이 열려 있으면 찍지 않고 닫힐 때로 미룬다. */
   function captureNow(): void {
@@ -289,7 +310,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     if (s.subject.type === 'sky') return;
     const c = store.get();
     // 시야각은 처음의 것: 정지 화면과 같은 넓이로(다시 보기의 기록은 지금과 다른 시야각일 수 있다)
-    explorer.setView(aimAtSubject(s.subject, c.place, c.instant, sky, s.a.view.fovDeg).view, 'sky');
+    explorer.setView(aimAtSubject(s.subject, aimPlace(c.place), c.instant, sky, s.a.view.fovDeg).view, 'sky');
   }
 
   // ---- 막대
@@ -324,7 +345,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
       if (session === s) onSave(s);
     });
     undoPlace.addEventListener('click', () => {
-      if (session === s) store.setPlace(s.aPlace);
+      if (session === s) store.setPlace(s.undoPlace);
     });
     undoTime.addEventListener('click', () => {
       if (session === s) store.setInstant(new Date(s.a.instantIso));
@@ -348,7 +369,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
 
     let stateText: string;
     if (s.replay) stateText = SKY_COMPARE_TEXT.replay;
-    else if (j.varies === 'place') stateText = `${pair.a.place.nameKo} → ${pair.b.place.nameKo}`;
+    else if (j.varies === 'place') stateText = placeLabels(pair.a.place, pair.b.place, true).join(' → ');
     else if (j.varies === 'instant') stateText = `${localText(pair.a)} → ${localText(pair.b)}`;
     else if (j.both) stateText = SKY_COMPARE_TEXT.both;
     else stateText = SKY_COMPARE_TEXT.start;
@@ -412,8 +433,14 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
   // ---- 저장
   function onSave(s: Session): void {
     if (s.replay) return;
+    if (judge(pairNow(s)).varies === null) return; // 단추가 숨어 있다
+    // 찍기가 걸려 있으면(100ms 안의 변화) 지금 찍어서 화면의 그림이 저장하는 쌍과 같게 한다
+    if (dirty) {
+      if (frameId !== null) cancelFrame(frameId);
+      frameId = null;
+      captureNow();
+    }
     const pair = pairNow(s);
-    if (judge(pair).varies === null) return; // 단추가 숨어 있다
     const sig = pairSig(pair);
     if (sig === lastSavedSig) {
       resultText = SKY_COMPARE_TEXT.again;
@@ -449,9 +476,16 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     const replay = frozen !== undefined;
     const a = replay ? structuredClone(frozen) : liveState();
     const s: Session = {
-      aim, subject: structuredClone(subject), a, aPlace: replay ? restorePlace(a.place) : store.get().place,
+      aim, subject: structuredClone(subject), a,
+      aPlace: replay ? restorePlace(a.place) : aimPlace(store.get().place),
+      undoPlace: replay ? restorePlace(a.place) : store.get().place,
       replay, offs: [], els: null as unknown as Bar,
     };
+    // 다시 보기의 같은 방향: 기록한 방향으로 연다(부르는 쪽이 잊지 않게 여기서)
+    if (replay && !sameSubject) {
+      const v = a.view;
+      explorer.setView({ azDeg: v.azDeg, altDeg: v.altDeg, fovDeg: v.fovDeg }, 'sky');
+    }
     // 다시 보기는 a 를 받으므로 가운데 맞추기를 a 를 만든 뒤에 해도 같다. 새 비교는 맞춘 시선이 처음의 시선이어야 한다.
     if (sameSubject) {
       aimLive(s);
@@ -538,14 +572,15 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     const pair = pairNow(s);
     const key = JSON.stringify([pair.a.place, pair.a.instantIso, pair.b.place, pair.b.instantIso]);
     if (captionCache?.key === key) return structuredClone(captionCache.value);
-    const side = (st: SavedState): string[] => {
-      const out = [`${st.place.nameKo} · ${localText(st)}`];
+    const labels = placeLabels(pair.a.place, pair.b.place, diffStates(pair.a, pair.b).place);
+    const side = (st: SavedState, label: string): string[] => {
+      const out = [`${label} · ${localText(st)}`];
       if (s.subject.type !== 'sky' && aimAtSubject(s.subject, toPlace(st.place), new Date(st.instantIso), sky, st.view.fovDeg).below) {
         out.push(SKY_COMPARE_TEXT.below);
       }
       return out;
     };
-    const value = { a: side(pair.a), b: side(pair.b) };
+    const value = { a: side(pair.a, labels[0]), b: side(pair.b, labels[1]) };
     captionCache = { key, value };
     return structuredClone(value);
   }
@@ -585,6 +620,11 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     },
     captions,
     stillFailed: () => failed,
+    optionsChanged() {
+      if (!session) return;
+      requestCapture();
+      refresh();
+    },
     retake() {
       if (!session) return;
       captureNow();

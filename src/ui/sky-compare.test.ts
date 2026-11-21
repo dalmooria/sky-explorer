@@ -82,11 +82,11 @@ function fakeExplorer(log: Log, initial: { view: View; mode: ViewMode }) {
 }
 
 function setup(opts: {
-  view?: View; mode?: ViewMode; screenOpen?: boolean; viewport?: { width: number; height: number };
+  place?: Place; view?: View; mode?: ViewMode; screenOpen?: boolean; viewport?: { width: number; height: number };
   factory?: Pick<RecordFactory, 'comparison'>;
 } = {}) {
   const log: Log = [];
-  const store: ConditionStore = createConditionStore({ place: SEOUL, instant: T0 });
+  const store: ConditionStore = createConditionStore({ place: opts.place ?? SEOUL, instant: T0 });
   const counts = { store: 0 };
   const realSubscribe = store.subscribe;
   store.subscribe = (l) => {
@@ -314,7 +314,7 @@ describe('sky compare: start', () => {
     let n = 0;
     const off = s.sc.subscribe(() => n++);
     s.sc.start('sameDirection', SKY);
-    expect(n).toBeGreaterThanOrEqual(1);
+    expect(n).toBe(1);
     const before = n;
     s.sc.stop();
     expect(n).toBe(before + 1);
@@ -732,10 +732,18 @@ describe('sky compare: stop and destroy', () => {
 
   test('destroy stops and removes the still canvas; idempotent', () => {
     const s = make();
-    s.sc.start('sameDirection', SKY);
+    s.sc.start('sameSubject', ORION);
+    s.log.length = 0;
     s.sc.destroy();
     s.sc.destroy();
-    expect(s.log.filter((l) => l === 'setActive:false')).toHaveLength(1);
+    expect(s.log).toEqual([
+      'setPlaybackLocked:false', 'setSteadyView:false', 'lockLook:false', 'setModeLocked:false', 'setViewButtonEnabled:true', 'setActive:false',
+    ]);
+    expect(s.counts.store).toBe(0);
+    expect(s.explorer.listeners.size).toBe(0);
+    expect(s.restored.size).toBe(0);
+    expect(s.ov.listeners.size).toBe(0);
+    expect(s.frames.size).toBe(0);
     expect(s.container.querySelector('canvas')).toBeNull();
     s.sc.start('sameDirection', SKY);
     expect(s.sc.active()).toBe(false);
@@ -956,5 +964,172 @@ describe('sky compare: subscription', () => {
     s.sc.subscribe(() => n++);
     s.button('도감에 기록')!.click();
     expect(n).toBe(1);
+  });
+});
+
+// ---------- Fix round 1 ----------
+
+const MINE_SEOUL: Place = { id: 'my-location', nameKo: '내 위치', latDeg: 37.5665, lonDeg: 126.978, elevationM: 38, timeZone: 'Asia/Seoul' };
+const MINE_BUSAN: Place = { id: 'my-location', nameKo: '내 위치', latDeg: 35.18, lonDeg: 129.08, elevationM: 0, timeZone: 'Asia/Seoul' };
+const MINE_SOUTH: Place = { id: 'my-location', nameKo: '내 위치', latDeg: -33.87, lonDeg: -70.04, elevationM: 0, timeZone: 'America/Santiago' };
+
+describe('sky compare: live display options on both sides', () => {
+  test('options toggled during a comparison: optionsChanged recaptures with them and notifies; the save stores them on both sides', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    let n = 0;
+    s.sc.subscribe(() => n++);
+    const live = { lines: false, names: true };
+    s.setOptions(live);
+    s.sc.optionsChanged();
+    expect(n).toBe(1);
+    s.settle();
+    expect(s.captures).toHaveLength(2);
+    expect(s.captures[1].options).toEqual(live);
+    expect(s.sc.snapshot()!.a.options).toEqual(live);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    s.button('도감에 기록')!.click();
+    const r = s.added[0] as ComparisonRecord;
+    expect(r.a.options).toEqual(live);
+    expect(r.b.options).toEqual(live);
+    expect(isValidComparison(r)).toBe(true);
+    expect(s.captures[s.captures.length - 1].options).toEqual(live);
+  });
+
+  test('optionsChanged follows the screen rule', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    s.advance(1000);
+    s.setScreen(true);
+    s.setOptions({ lines: false, names: false });
+    s.sc.optionsChanged();
+    s.settle();
+    expect(s.captures).toHaveLength(1);
+    s.setScreen(false);
+    s.settle();
+    expect(s.captures).toHaveLength(2);
+    expect(s.captures[1].options).toEqual({ lines: false, names: false });
+  });
+
+  test('a replay shows the live options on both sides', () => {
+    const s = make();
+    const frozen: SavedState = { ...liveState(s), options: { lines: false, names: true } };
+    s.sc.start('sameSubject', ORION, frozen);
+    expect(s.captures[0].options).toEqual({ lines: true, names: false });
+    expect(s.sc.snapshot()!.a.options).toEqual({ lines: true, names: false });
+  });
+
+  test('optionsChanged while inactive does nothing', () => {
+    const s = make();
+    s.sc.optionsChanged();
+    expect(s.captures).toHaveLength(0);
+    expect(s.frames.size).toBe(0);
+  });
+});
+
+describe('sky compare: save while a capture is pending', () => {
+  test('captures right away with the current view before saving and cancels the pending frame', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    s.advance(1000);
+    s.explorer.drag(10);
+    s.advance(16); // 찍었다
+    const before = s.captures.length;
+    s.explorer.drag(10);
+    s.advance(10); // 100ms 안: 아직 찍지 않았다
+    expect(s.captures).toHaveLength(before);
+    expect(s.frames.size).toBe(1);
+    s.button('도감에 기록')!.click();
+    expect(s.captures).toHaveLength(before + 1);
+    expect(s.frames.size).toBe(0);
+    const r = s.added[0] as ComparisonRecord;
+    const last = s.captures[s.captures.length - 1];
+    expect({ ...last.view }).toEqual({ azDeg: r.a.view.azDeg, altDeg: r.a.view.altDeg, fovDeg: r.a.view.fovDeg });
+    s.settle();
+    expect(s.captures).toHaveLength(before + 1);
+  });
+
+  test('with nothing pending the save does not capture', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    const before = s.captures.length;
+    s.button('도감에 기록')!.click();
+    expect(s.captures).toHaveLength(before);
+  });
+});
+
+describe('sky compare: starting from my location', () => {
+  test('aims and captures from the rounded coordinates that are saved', () => {
+    const s = make({ place: MINE_SEOUL });
+    s.sc.start('sameSubject', ORION);
+    const rounded: Place = { ...MINE_SEOUL, latDeg: 37.6, lonDeg: 127, elevationM: 0 };
+    expect(s.captures[0].place).toEqual(rounded);
+    const aim = aimAtSubject(ORION, rounded, T0, sky, 70).view;
+    expect(s.explorer.state().view.azDeg).toBeCloseTo(aim.azDeg, 9);
+    expect(s.explorer.state().view.altDeg).toBeCloseTo(aim.altDeg, 9);
+    const a = s.sc.snapshot()!.a;
+    expect(a.place).toEqual({ id: 'my-location', nameKo: '내 위치', latDeg: 37.6, lonDeg: 127, elevationM: 0, timeZone: 'Asia/Seoul' });
+    expect(a.view.azDeg).toBeCloseTo(aim.azDeg, 9);
+    // 다시 보기도 같은 자리에서 겨눈다
+    const s2 = make({ place: SEOUL });
+    s2.sc.start('sameSubject', ORION, a);
+    expect(s2.captures[0].view.azDeg).toBeCloseTo(aim.azDeg, 9);
+    expect(s2.captures[0].view.altDeg).toBeCloseTo(aim.altDeg, 9);
+  });
+
+  test('the live aim from my location uses the rounded coordinates too', () => {
+    const s = make();
+    s.sc.start('sameSubject', ORION);
+    s.store.setPlace(MINE_SEOUL);
+    const aim = aimAtSubject(ORION, { ...MINE_SEOUL, latDeg: 37.6, lonDeg: 127, elevationM: 0 }, T0, sky, 70).view;
+    expect(s.explorer.state().view.azDeg).toBeCloseTo(aim.azDeg, 9);
+    expect(s.sc.snapshot()!.b.view.azDeg).toBeCloseTo(aim.azDeg, 9);
+  });
+});
+
+describe('sky compare: two places with the same name', () => {
+  test('the bar and the captions add the rounded coordinates', () => {
+    const s = make({ place: MINE_SEOUL });
+    s.sc.start('sameDirection', SKY);
+    expect(s.sc.captions().a).toEqual(['내 위치 · 2026-01-15 21:00']);
+    s.store.setPlace(MINE_BUSAN);
+    expect(s.statusLine()).toBe('내 위치 (37.6°, 127.0°) → 내 위치 (35.2°, 129.1°)');
+    expect(s.sc.captions()).toEqual({
+      a: ['내 위치 (37.6°, 127.0°) · 2026-01-15 21:00'],
+      b: ['내 위치 (35.2°, 129.1°) · 2026-01-15 21:00'],
+    });
+  });
+
+  test('negative coordinates keep their minus sign', () => {
+    const s = make({ place: MINE_SEOUL });
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(MINE_SOUTH);
+    expect(s.statusLine()).toBe('내 위치 (37.6°, 127.0°) → 내 위치 (-33.9°, -70.0°)');
+  });
+
+  test('different names stay names alone', () => {
+    const s = make({ place: MINE_SEOUL });
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    expect(s.statusLine()).toBe('내 위치 → 시드니');
+  });
+});
+
+describe('sky compare: replay in the same direction', () => {
+  test('opens in the recorded direction before the first capture', () => {
+    const s = make();
+    const frozen: SavedState = { ...liveState(s), view: { azDeg: 45, altDeg: 20, fovDeg: 50, mode: 'sky' } };
+    s.sc.start('sameDirection', SKY, frozen);
+    expect(s.explorer.state().view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 50 });
+    expect(s.captures[0].view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 50 });
+    const i = s.log.indexOf('captureStill');
+    expect(s.log.slice(0, i)).toContain('setView:sky');
+    expect(s.sc.snapshot()!.a.view).toEqual({ azDeg: 45, altDeg: 20, fovDeg: 50, mode: 'sky' });
   });
 });
