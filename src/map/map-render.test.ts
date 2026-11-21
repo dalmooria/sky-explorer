@@ -65,6 +65,49 @@ describe('drawMap', () => {
       expect(f.x + f.w).toBeLessThanOrEqual(rect.x + rect.width);
       expect(f.y + f.h).toBeLessThanOrEqual(rect.y + rect.height);
       expect(Number.isInteger(f.x) && Number.isInteger(f.y)).toBe(true);
+      expect(Number.isInteger(f.w) && f.w > 0).toBe(true);
+      expect(Number.isInteger(f.h) && f.h > 0).toBe(true);
+    }
+  });
+
+  it('소수 좌표 rect에서도 모든 칠이 rect 안, w·h는 양의 정수', () => {
+    const frac: MapRect = { x: 0.5, y: 10.4, width: 301.3, height: 150.65 };
+    const { ctx, fills } = fakeContext();
+    drawMap(ctx, frac, when, markers);
+    for (const f of fills) {
+      expect(f.x).toBeGreaterThanOrEqual(frac.x);
+      expect(f.y).toBeGreaterThanOrEqual(frac.y);
+      expect(f.x + f.w).toBeLessThanOrEqual(frac.x + frac.width);
+      expect(f.y + f.h).toBeLessThanOrEqual(frac.y + frac.height);
+      expect(Number.isInteger(f.w) && f.w > 0).toBe(true);
+      expect(Number.isInteger(f.h) && f.h > 0).toBe(true);
+    }
+  });
+
+  it('가장자리 도시의 표식 사각형도 지도 안에 들어온다 (320x160)', () => {
+    const small: MapRect = { x: 0, y: 0, width: 320, height: 160 };
+    const edge: MapMarker[] = ['auckland', 'honolulu', 'tromso', 'ushuaia'].map((id) => ({
+      place: pick(id),
+      selected: true,
+      current: false,
+      mine: false,
+    }));
+    // 도시 네 곳은 반올림 덕에 겨우 들어오므로, 지도 모서리(경도 180, 위도 -90)의 가짜 도시도 함께 본다.
+    edge.push({
+      place: { ...pick('auckland'), id: 'corner', latDeg: -90, lonDeg: 180 },
+      selected: true,
+      current: false,
+      mine: false,
+    });
+    const { ctx, fills } = fakeContext();
+    drawMap(ctx, small, when, edge);
+    const dots = fills.filter((f) => f.color === MAP_COLORS.selected);
+    expect(dots).toHaveLength(5);
+    for (const f of dots) {
+      expect(f.x).toBeGreaterThanOrEqual(small.x);
+      expect(f.y).toBeGreaterThanOrEqual(small.y);
+      expect(f.x + f.w).toBeLessThanOrEqual(small.x + small.width);
+      expect(f.y + f.h).toBeLessThanOrEqual(small.y + small.height);
     }
   });
 

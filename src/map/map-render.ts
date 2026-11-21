@@ -61,10 +61,13 @@ export function drawMap(
   markers: readonly MapMarker[],
 ): void {
   const sub = subsolarPoint(when);
-  const cellW = rect.width / MAP_COLS;
-  const cellH = rect.height / MAP_ROWS;
-  const edgeX = (col: number) => Math.round(rect.x + col * cellW);
-  const edgeY = (row: number) => Math.round(rect.y + row * cellH);
+  // 사각형을 안쪽 정수 픽셀로 한 번만 맞추고, 모든 칸의 경계를 그 안에서 나눈다.
+  const left = Math.ceil(rect.x);
+  const right = Math.floor(rect.x + rect.width);
+  const top = Math.ceil(rect.y);
+  const bottom = Math.floor(rect.y + rect.height);
+  const edgeX = (col: number) => left + Math.round((col * (right - left)) / MAP_COLS);
+  const edgeY = (row: number) => top + Math.round((row * (bottom - top)) / MAP_ROWS);
 
   for (let row = 0; row < MAP_ROWS; row++) {
     const latDeg = 90 - (row + 0.5) * (180 / MAP_ROWS);
@@ -98,6 +101,9 @@ export function drawMap(
     const { color, size } = markerStyle(m);
     const p = toMap(rect, m.place.latDeg, m.place.lonDeg);
     ctx.fillStyle = color;
-    ctx.fillRect(Math.round(p.x) - size / 2, Math.round(p.y) - size / 2, size, size);
+    // 지도 가장자리 도시는 점 사각형이 지도 밖으로 나가지 않게 안으로 민다(고르기는 실제 위치를 쓴다).
+    const x = Math.min(Math.max(Math.round(p.x) - size / 2, left), right - size);
+    const y = Math.min(Math.max(Math.round(p.y) - size / 2, top), bottom - size);
+    ctx.fillRect(x, y, size, size);
   }
 }
