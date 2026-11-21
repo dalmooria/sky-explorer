@@ -87,11 +87,13 @@ node tools/build-stars.mjs --fetch           # 별 목록(6.5등급 이하) -> s
 node tools/fetch-horizons.mjs                # 시험 기준값(JPL Horizons) -> tests/fixtures/horizons.v1.json
 node tools/fetch-horizons-phase3.mjs         # 토성 북극·목성 위성·천왕성/해왕성 기준값(JPL Horizons) -> tests/fixtures/horizons-phase3.v1.json
 node tools/build-moon-map.mjs --fetch        # 달 표면 밝기 격자(NASA SVS CGI Moon Kit) -> src/observe/moon-map.v1.json
+node tools/build-constellation-art.mjs --fetch  # 별자리 그림(원본 그대로)과 정렬 자료 -> public/data/art/, constellation-art.v1.json
 ```
 
 - `--fetch`를 빼면 이미 `data-src/`에 있는 원본으로만 다시 만든다.
 - `build-stars.mjs`는 `constellations.v1.json`을 읽으므로 `build-constellations.mjs`를 먼저 실행한다.
 - `fetch-horizons.mjs --parse-only`는 이미 받은 응답만 다시 해석한다. 앱과 자동 테스트는 Horizons를 호출하지 않는다.
+- `build-constellation-art.mjs`는 `data-src/`의 원본 그림 85개를 `tools/constellation-art-hashes.json`의 SHA-256과 대조하고, 검토표(`tools/constellation-art-review.json`)를 통과한 그림만 `public/data/art/`에 그대로 복사한다. 그 폴더는 먼저 비운다. 별 좌표는 `hyg_v44.csv.gz`에서 읽으므로 `build-stars.mjs`처럼 `data-src/`에 HYG 파일이 있어야 한다.
 - 은하수 그림 `public/data/milky-way.jpg`는 스크립트 없이 직접 넣은 파일이다. 출처는 `ATTRIBUTION.md`에 있다.
 
 ## 자료 출처
@@ -104,6 +106,7 @@ node tools/build-moon-map.mjs --fetch        # 달 표면 밝기 격자(NASA SVS
 
 - 별 목록과 별자리 선, 별자리 한국어 이름은 CC BY-SA이다. 이 자료를 가져다 쓰면 같은 조건으로 공개해야 한다.
 - 은하수 그림은 NASA 자료로 공공 저작물이다. 크레디트 요청이 있다.
+- 별자리 그림(`public/data/art/`)은 Stellarium 스카이컬처 저장소의 원본 파일 그대로이다. 원본 문구와 조건은 `public/data/art/LICENSE.md`와 ATTRIBUTION.md에 있다.
 
 출처와 조건은 [ATTRIBUTION.md](ATTRIBUTION.md)와 각 데이터 파일에 적는다.
 

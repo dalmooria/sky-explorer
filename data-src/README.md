@@ -20,6 +20,24 @@ Sources, pinned:
 Wikimedia asks automated clients to send a descriptive User-Agent; the script sends a generic one.
 To move to a newer Stellarium commit or Wikipedia revision, change the pinned constants in the script, re-run with `--fetch`, and review the diff.
 
+## Constellation illustrations and alignment data (`tools/build-constellation-art.mjs`)
+
+Re-download and rebuild:
+
+    node tools/build-constellation-art.mjs --fetch
+
+Run it without `--fetch` to rebuild from the files already in this folder. The script checks every original against the SHA-256 values in `tools/constellation-art-hashes.json` (85 files) and refuses any file that differs. `--hash` rewrites that file from the files in this folder. Needs `stellarium-western-index.json` (constellation lines above) and `hyg_v44.csv.gz` (star catalog above).
+
+Source, pinned:
+
+- Stellarium `stellarium-skycultures`, repository https://github.com/Stellarium/stellarium-skycultures, commit `2d80ce70984c14bba7da2d31a0f9b27e292861c9` (same commit as the constellation lines)
+  - https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/2d80ce70984c14bba7da2d31a0f9b27e292861c9/western/illustrations/<name> -> `stellarium-illustrations/<name>` (85 `.webp` files; the names come from `image.file` in `stellarium-western-index.json`, original spelling kept, for example `horlogium.webp`)
+  - Authorship and licence, from `western/description.md` (quoted): "Illustrations by Johan Meuris." / "Text and data: CC BY-SA" / "Illustrations: Free Art License". No file states a version of the Free Art License.
+  - Files at the repository root at that commit (GitHub API, checked 2026-11-22): `.gitignore`, `LICENSE-AGPL-3.0.txt`, `README.md`, `common_names.tab`, `common_names_refs.tab`, `translate_po.py`, `update_po.py`, `utils.py`. In `western/`: `description.md`, `illustrations`, `index.json`, `po`.
+- Alignment: `image.size` and `image.anchors` (`pos`, `hip`) of each constellation in `stellarium-western-index.json`; star positions (`ra` in hours times 15, `dec` in degrees, J2000) from `hyg_v44.csv.gz`.
+- Which pictures ship is decided by `tools/constellation-art-review.json` (see `docs/constellation-art-review.md`). Excluded pictures are never copied into `public/data/art/` and their names are not written to the output.
+- Outputs: `public/data/art/*.webp` (byte-identical copies; the folder is emptied first, so it holds exactly the listed files and `LICENSE.md`), `public/data/art/LICENSE.md`, `public/data/constellation-art.v1.json`.
+
 ## Star catalog (`tools/build-stars.mjs`)
 
 Re-download and rebuild:
