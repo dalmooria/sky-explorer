@@ -71,6 +71,72 @@ describe('toast', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  test('append with nothing showing behaves like show (4 s)', () => {
+    toast.append('혼자');
+    expect(el().hidden).toBe(false);
+    expect(el().textContent).toBe('혼자');
+    vi.advanceTimersByTime(3999);
+    expect(el().hidden).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(el().hidden).toBe(true);
+  });
+
+  test('append joins a showing toast ("{current} {text}") and restarts the timer with at least 6000 ms', () => {
+    toast.show('기록 1개를 가져왔어. 2개는 읽을 수 없었어.');
+    vi.advanceTimersByTime(3000);
+    toast.append('이 미션은 가져온 기록으로 이미 끝났어.');
+    expect(el().textContent).toBe('기록 1개를 가져왔어. 2개는 읽을 수 없었어. 이 미션은 가져온 기록으로 이미 끝났어.');
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(5999);
+    expect(el().hidden).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(el().hidden).toBe(true);
+  });
+
+  test('order does not matter: whichever of two appends comes first, both sentences stay visible', () => {
+    toast.append('가');
+    toast.append('나');
+    expect(el().textContent).toBe('가 나');
+    toast.show('');
+    toast.append('나');
+    toast.append('가');
+    expect(el().textContent).toBe('나 가');
+  });
+
+  test('append keeps a longer ms when asked, after a hidden toast does nothing odd, and an empty text adds nothing', () => {
+    toast.show('하나', { ms: 1000 });
+    toast.append('둘', { ms: 9000 });
+    vi.advanceTimersByTime(8999);
+    expect(el().textContent).toBe('하나 둘');
+    vi.advanceTimersByTime(1);
+    expect(el().hidden).toBe(true);
+    toast.append('');
+    expect(el().hidden).toBe(true);
+    toast.show('셋');
+    toast.append('');
+    expect(el().textContent).toBe('셋');
+  });
+
+  test('append does not repeat the sentence the toast already ends with (it only restarts the timer)', () => {
+    toast.show('가져왔어.');
+    toast.append('끝났어.');
+    vi.advanceTimersByTime(5000);
+    toast.append('끝났어.');
+    expect(el().textContent).toBe('가져왔어. 끝났어.');
+    vi.advanceTimersByTime(5999);
+    expect(el().hidden).toBe(false);
+    toast.show('끝났어.');
+    toast.append('끝났어.');
+    expect(el().textContent).toBe('끝났어.');
+  });
+
+  test('append is text only', () => {
+    toast.show('<i>a</i>');
+    toast.append('<b>b</b>');
+    expect(el().children).toHaveLength(0);
+    expect(el().textContent).toBe('<i>a</i> <b>b</b>');
+  });
+
   test('destroy clears the timer and removes the element', () => {
     toast.show('곧 사라질 것');
     toast.destroy();

@@ -184,7 +184,7 @@ function setup(opts: {
     setViewButtonEnabled: (on) => log.push(`setViewButtonEnabled:${on}`),
     controls, sky, factory, journal, overlays,
     viewport: () => opts.viewport ?? { width: 1280, height: 720 },
-    toast: { show: () => {}, destroy: () => {} },
+    toast: { show: () => {}, append: () => {}, destroy: () => {} },
     requestFrame: (cb) => {
       frames.set(++frameId, cb);
       return frameId;

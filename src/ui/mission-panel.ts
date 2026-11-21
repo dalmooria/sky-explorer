@@ -627,7 +627,8 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     if (opened) closeQuietly();
     route();
     if (focusInPanel) deps.returnFocus?.(); // 열려 있던 패널이 닫혔다: 초점이 <body> 로 떨어지지 않게
-    deps.toast.show(MISSION_TEXT.doneByImport);
+    // 가져오기의 결과(몇 개를 가져왔고 몇 개를 읽지 못했는지)를 지우지 않게 지금 알림에 잇는다
+    deps.toast.append(MISSION_TEXT.doneByImport);
   }
   const offs = [
     store.subscribe((_c, changed) => {

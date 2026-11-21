@@ -3005,6 +3005,39 @@ describe('createApp: 미션 (task 18)', () => {
     }
   });
 
+  test('an import during a mission that ends it quietly keeps the import result visible: the toast holds both the counts and the mission sentence (follow-up 1)', async () => {
+    const savedPlace = (p: Place) => ({ id: p.id, nameKo: p.nameKo, latDeg: p.latDeg, lonDeg: p.lonDeg, elevationM: p.elevationM, timeZone: p.timeZone });
+    const st = (p: Place): SavedState => ({
+      place: savedPlace(p), instantIso: T0.toISOString(), equipment: { kind: 'eye' }, targetId: null,
+      view: { azDeg: 120, altDeg: 30, fovDeg: 60, mode: 'sky' }, zoom: 1, options: { lines: true, names: false }, data: { ...DATA_VERSION },
+    });
+    const rec = makeComparison('impq1', '2027-01-01T00:00:00.000Z', 'sky', { type: 'constellation', iau: 'Ori' }, 'sameSubject', st(SEOUL), st(placeById('sydney')!))!;
+    openMissions();
+    expect(name()).toBe('지구 반대편의 오리온자리');
+    click(inPanel('시작'));
+    click(inPanel('옆으로 누워서'));
+    expect(barShown()).toBe(true);
+    openMenu();
+    click(byText('도감', q('.menu-sheet')));
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(q('.toast-box').textContent ?? '')).observe(q('.toast-box'), { childList: true, characterData: true, subtree: true });
+    const text = JSON.stringify({ app: 'sky-explorer', kind: 'journal', v: 1, exportedAt: NOW.toISOString(), records: [rec, 'junk', { kind: 'nope' }] });
+    const input = q<HTMLInputElement>('.journal-screen input[type=file]');
+    const file = new File([text], 'journal.json', { type: 'application/json' });
+    if (typeof file.text !== 'function') Object.defineProperty(file, 'text', { value: async () => text });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    for (let i = 0; i < 5; i++) await flush();
+    const shown = q('.toast-box');
+    expect(shown.hidden).toBe(false);
+    expect(shown.textContent).toContain('기록 1개를 가져왔어.');
+    expect(shown.textContent).toContain('2개는 읽을 수 없었어.');
+    expect(shown.textContent).toContain('이 미션은 가져온 기록으로 이미 끝났어.');
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    await flush();
+    expect(seen.at(-1)).toBe(shown.textContent);
+  });
+
   test('place mission end to end: offer → predict → each "다음에 할 일" → save → found with the match line → explanation → stamp', () => {
     openMissions();
     expect(app.missionPanel!.isOpen()).toBe(true);
