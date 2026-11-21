@@ -6,6 +6,7 @@ import './ui/explore-hud.css';
 import './ui/controls.css';
 import './ui/map-screen.css';
 import './ui/target-sheet.css';
+import './ui/equipment-bag.css';
 import { createDebugOverlay, installDebugHook, type DebugHooks } from './ui/debug-overlay';
 import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 

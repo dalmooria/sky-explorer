@@ -6,6 +6,7 @@ import type { SkyScene, View } from '../sky/sky-scene';
 import { DEFAULT_SKY_OPTIONS } from '../sky/sky-options';
 import { instantToLocal, localToInstant, MAX_LOCAL, shiftDate, type WallTime } from '../time/zoned';
 import { createDatePicker } from './controls-date';
+import { equipmentLabel, equipmentShortLabel } from '../optics/equipment';
 import { button, div, pad2 } from './dom';
 import { createPlayback, type Playback, type PlaybackMode } from './playback';
 
@@ -36,6 +37,10 @@ export interface ControlsDeps {
   onToggleMap: () => void;
   /** 지도가 열려 있는가. 도시 버튼의 aria-expanded 에 쓴다. */
   mapOpen?: () => boolean;
+  /** 장비 버튼: 장비 가방을 열고 닫는다. */
+  onOpenEquipment?: () => void;
+  /** 장비 가방이 열려 있는가. 장비 버튼의 aria-expanded 에 쓴다. */
+  equipmentOpen?: () => boolean;
   /** 화면이나 대화 상자가 열려 있어 낮 안내를 숨겨야 하는가. 날짜 고르기와 흘려보내기 때문에 숨기는 것은 여기서 따로 본다. */
   suppressGuidance?: () => boolean;
 }
@@ -85,10 +90,13 @@ export function createControls(deps: ControlsDeps): Controls {
   const topLeft = div('ctl-panel ctl-top-left idle-fade');
   const placeBtn = button('ctl-btn ctl-place', '');
   placeBtn.setAttribute('aria-expanded', 'false');
+  const equipBtn = button('ctl-btn ctl-equipment', '');
+  equipBtn.setAttribute('aria-haspopup', 'dialog');
+  equipBtn.setAttribute('aria-expanded', 'false');
   const dateBtn = button('ctl-btn ctl-date', '');
   dateBtn.setAttribute('aria-expanded', 'false');
   const header = div('ctl-row');
-  header.append(placeBtn, dateBtn);
+  header.append(placeBtn, equipBtn, dateBtn);
 
   const picker = createDatePicker(
     tz,
@@ -118,8 +126,14 @@ export function createControls(deps: ControlsDeps): Controls {
   }
   function syncMap(): void {
     placeBtn.setAttribute('aria-expanded', String(mapIsOpen()));
+    equipBtn.setAttribute('aria-expanded', String(deps.equipmentOpen?.() ?? false));
     renderGuidance();
   }
+  equipBtn.addEventListener('click', () => {
+    setOpen(null);
+    deps.onOpenEquipment?.();
+    syncMap();
+  });
   placeBtn.addEventListener('click', () => {
     setOpen(null);
     deps.onToggleMap();
@@ -280,6 +294,8 @@ export function createControls(deps: ControlsDeps): Controls {
     const l = instantToLocal(c.place.timeZone, c.instant);
     placeBtn.textContent = c.place.nameKo;
     placeBtn.setAttribute('aria-label', `도시: ${c.place.nameKo}. 눌러서 바꾸기`);
+    equipBtn.textContent = equipmentShortLabel(c.equipment);
+    equipBtn.setAttribute('aria-label', `장비: ${equipmentLabel(c.equipment)}`);
     dateBtn.textContent = `${l.year}년 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
     dateBtn.setAttribute('aria-label', `${dateBtn.textContent}. 눌러서 날짜 고르기`);
     picker.sync(l);

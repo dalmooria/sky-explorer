@@ -15,6 +15,7 @@ import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { loadSettings, saveSettings } from './state/settings';
 import { TARGETS } from './targets/targets';
 import { createControls, type Controls } from './ui/controls';
+import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
 import { createExploreHud } from './ui/explore-hud';
 import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
@@ -102,6 +103,7 @@ export function createApp(deps: AppDeps): App {
   // 주의: Escape 는 controls 의 처리기(날짜 고르기를 먼저 닫음)가 조율자의 처리기보다 먼저 받아야 하므로
   // createControls 가 createOverlays 보다 먼저 와야 한다.
   let overlays: Overlays | null = null;
+  let bag: EquipmentBag | null = null;
   let onSkyTap: (xPx: number, yPx: number) => void = () => {};
   const controls = createControls({
     container,
@@ -112,6 +114,8 @@ export function createApp(deps: AppDeps): App {
     requestFrame: deps.requestFrame,
     cancelFrame: deps.cancelFrame,
     onToggleMap: () => (mapScreen?.isOpen() ? mapScreen.close() : mapScreen?.open()),
+    onOpenEquipment: () => (bag?.isOpen() ? bag.close() : bag?.open()),
+    equipmentOpen: () => bag?.isOpen() ?? false,
     mapOpen: () => mapScreen?.isOpen() ?? false,
     suppressGuidance: () => (overlays?.anyScreenOpen() || overlays?.anyModalOpen()) ?? false,
   });
@@ -252,6 +256,10 @@ export function createApp(deps: AppDeps): App {
     onOpenMap: () => map.open(),
   });
   disposers.push(() => sheet.destroy());
+  // 장비 가방(작업 8): 3D 위에서도, 나중에 접안경 화면 위에서도 열린다.
+  const equipmentBag = createEquipmentBag({ container, store, overlays: ov, anchor: () => container.querySelector<HTMLElement>('.ctl-equipment') });
+  bag = equipmentBag;
+  disposers.push(() => equipmentBag.destroy());
   /** 하늘을 눌렀다: 누른 자리 가까이의 대상(없으면 시트를 닫는다). 지평선 위의 모든 대상과 해가 누를 수 있는 점이다. */
   onSkyTap = (xPx, yPx) => {
     if (ov.anyScreenOpen() || ov.anyModalOpen()) return;

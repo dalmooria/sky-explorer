@@ -441,6 +441,35 @@ describe('createApp: equipment and target', () => {
   });
 });
 
+describe('createApp: equipment bag (task 8)', () => {
+  test('the button opens the bag as a sheet; picking saves, and the button text follows the store', () => {
+    start();
+    const eq = q('.ctl-equipment');
+    expect(eq.textContent).toBe('맨눈');
+    click(eq);
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    expect(app.overlays.anyScreenOpen()).toBe(false);
+    expect(eq.getAttribute('aria-expanded')).toBe('true');
+    click([...q('.equipment-bag').querySelectorAll('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === '203mm 반사 망원경')!);
+    click(byText('X-Cel LX 9mm · 133배', q('.equipment-bag')));
+    expect(app.store.get().equipment).toEqual({ kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' });
+    expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toEqual({ kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' });
+    expect(eq.textContent).toBe('203mm');
+    click(eq); // 다시 누르면 닫힌다
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(eq.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(eq);
+  });
+
+  test('opening a screen closes the bag without taking focus back', () => {
+    start();
+    click(q('.ctl-equipment'));
+    click(q('.ctl-place'));
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(document.activeElement).not.toBe(q('.ctl-equipment'));
+  });
+});
+
 describe('createApp: tapping targets in the sky (task 7)', () => {
   beforeEach(() => start());
 

@@ -17,6 +17,8 @@ let scene: { setOptions: Mock<(o: { lines: boolean; names: boolean }) => void>; 
 let frames: FrameRequestCallback[];
 let mapIsOpen = false;
 let onToggleMap: Mock<() => void>;
+let onOpenEquipment: Mock<() => void>;
+let equipmentOpen = false;
 
 function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): void {
   store = createConditionStore(initial);
@@ -24,6 +26,8 @@ function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): v
   frames = [];
   mapIsOpen = false;
   onToggleMap = vi.fn<() => void>();
+  onOpenEquipment = vi.fn<() => void>();
+  equipmentOpen = false;
   controls = createControls({
     container: document.body,
     store,
@@ -32,6 +36,8 @@ function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): v
     requestFrame: (cb) => frames.push(cb),
     cancelFrame: () => {},
     onToggleMap,
+    onOpenEquipment,
+    equipmentOpen: () => equipmentOpen,
     mapOpen: () => mapIsOpen,
     suppressGuidance: () => mapIsOpen,
   });
@@ -47,6 +53,33 @@ const local = () => instantToLocal(store.get().place.timeZone, store.get().insta
 
 describe('controls', () => {
   beforeEach(() => setup());
+
+  test('the equipment button sits next to the city button and shows the short label and the full aria-label', () => {
+    const btn = document.querySelector<HTMLElement>('.ctl-equipment')!;
+    expect(btn.parentElement).toBe(document.querySelector('.ctl-place')!.parentElement);
+    expect(btn.classList.contains('ctl-btn')).toBe(true);
+    expect(btn.textContent).toBe('맨눈');
+    expect(btn.getAttribute('aria-label')).toBe('장비: 맨눈');
+    expect(btn.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    store.setEquipment({ kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-10mm' });
+    expect(btn.textContent).toBe('130mm');
+    expect(btn.getAttribute('aria-label')).toBe('장비: 130mm 반사 망원경 · 10mm');
+    store.setEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' });
+    expect(btn.textContent).toBe('쌍안경');
+  });
+
+  test('pressing the equipment button calls onOpenEquipment, and syncMap follows the open state', () => {
+    const btn = document.querySelector<HTMLElement>('.ctl-equipment')!;
+    click(btn);
+    expect(onOpenEquipment).toHaveBeenCalledTimes(1);
+    equipmentOpen = true;
+    controls.syncMap();
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    equipmentOpen = false;
+    controls.syncMap();
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+  });
 
   test('season-forward four times advances 12 months at the same local time', () => {
     const before = local();
