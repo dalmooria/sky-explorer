@@ -152,6 +152,37 @@ describe('info sheet: constellation', () => {
   });
 });
 
+describe('info sheet: from a line star to its constellation (ruling)', () => {
+  test('the star sheet has a "{별자리} 보기" button that turns the same sheet into the constellation view', () => {
+    sheet.show([{ type: 'star', id: 1 }]);
+    const see = visibleBtn('가나자리 보기');
+    expect(see).toBeDefined();
+    click(see);
+    click(see); // 두 번 눌러도 안전하다
+    expect(sheet.isOpen()).toBe(true);
+    expect(root().querySelector('.is-name')!.textContent).toBe('가나자리');
+    expect(visibleBtn('가나자리 보기')).toBeUndefined();
+    expect(document.activeElement).toBe(root().querySelector('.is-name'));
+    const rec = visibleBtn('도감에 기록')!;
+    click(rec);
+    click(rec);
+    expect(records).toEqual(['Aaa']);
+    expect(sheet.isOpen()).toBe(false);
+  });
+
+  test('a star that is on no line has no such button', () => {
+    sheet.show([{ type: 'star', id: 4 }]);
+    expect([...root().querySelectorAll('button')].filter((b) => shown(b) && b.textContent!.endsWith(' 보기'))).toHaveLength(0);
+  });
+
+  test('the comparison button works from the switched view', () => {
+    sheet.show([{ type: 'star', id: 1 }]);
+    click(visibleBtn('가나자리 보기'));
+    click(visibleBtn('이것으로 하늘 비교'));
+    expect(compares).toEqual([{ type: 'constellation', iau: 'Aaa' }]);
+  });
+});
+
 describe('info sheet: several candidates', () => {
   test('shows the heading and one button per candidate; choosing one turns it into that single view', () => {
     sheet.show([

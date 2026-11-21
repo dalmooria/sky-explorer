@@ -9,7 +9,7 @@ import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
-import { allConstellationSkies } from './sky/constellation-geometry';
+import { allConstellationSkies, constellationOfHip } from './sky/constellation-geometry';
 import { pickSky } from './sky/pick-sky';
 import { pickTargets, type Pickable } from './sky/pick-target';
 import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
@@ -461,7 +461,7 @@ export function createApp(deps: AppDeps): App {
         { x: xPx, y: yPx },
         (h) => scene.projectUnclipped(h),
         {
-          namedStars: namedStars.map((st) => ({ id: st.id, h: starHorizontal(st, place, instant) })),
+          namedStars: namedStars.map((st) => ({ id: st.id, h: starHorizontal(st, place, instant), lineOf: (st.hip === null ? null : constellationOfHip(st.hip, skyData.constellations)) ?? undefined })),
           constellations: allConstellationSkies(skyData, place, instant),
         },
       );

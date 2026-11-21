@@ -1402,12 +1402,13 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     expect(infoShown()).toBe(false);
   });
 
-  test('a star on a line gives both as candidates', () => {
+  test('a tap on a line star opens the star sheet directly (not a candidate list), with a link to its constellation', () => {
     layout();
     tap(203, 100);
-    expect(info().textContent).toContain('어느 것을 볼까?');
-    expect(byText('Polaris', info())).toBeDefined();
-    expect(byText('가나자리', info())).toBeDefined();
+    expect(info().querySelector('.is-name')!.textContent).toBe('Polaris');
+    expect(info().querySelector<HTMLElement>('.is-heading')!.closest('[hidden]')).not.toBeNull();
+    click(byText('가나자리 보기', info()));
+    expect(info().querySelector('.is-name')!.textContent).toBe('가나자리');
   });
 
   test('a target within 22 px wins: only the target sheet opens', () => {

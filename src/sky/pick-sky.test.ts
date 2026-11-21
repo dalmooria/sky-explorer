@@ -104,3 +104,26 @@ describe('pickSky: order', () => {
     expect(new Set(hits.map((h) => JSON.stringify(h))).size).toBe(4);
   });
 });
+
+describe('pickSky: a line star is its own answer (ruling)', () => {
+  const own = sky('Own', [[H(-10, 10), H(10, 10)]]);
+  const other = sky('Oth', [[H(-10, 10.4), H(10, 10.4)]]); // 4px above the star's line
+
+  test('a tap exactly on a line star gives only the star', () => {
+    const s = { namedStars: [{ id: 7, h: H(0, 10), lineOf: 'Own' }], constellations: [own] };
+    expect(pickSky({ x: 0, y: -100 }, project, s)).toEqual([{ type: 'star', id: 7 }]);
+  });
+
+  test('another constellation within 8px is still a candidate next to the line star', () => {
+    const s = { namedStars: [{ id: 7, h: H(0, 10), lineOf: 'Own' }], constellations: [own, other] };
+    expect(pickSky({ x: 0, y: -100 }, project, s)).toEqual([
+      { type: 'star', id: 7 },
+      { type: 'constellation', iau: 'Oth' },
+    ]);
+  });
+
+  test('the middle of a line with no star within 22px gives only the constellation', () => {
+    const s = { namedStars: [{ id: 7, h: H(0, 10), lineOf: 'Own' }], constellations: [own] };
+    expect(pickSky({ x: 80, y: -100 }, project, s)).toEqual([{ type: 'constellation', iau: 'Own' }]);
+  });
+});

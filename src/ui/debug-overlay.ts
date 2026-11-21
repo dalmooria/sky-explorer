@@ -19,11 +19,13 @@ export interface DebugHookParts {
   /** 있으면 시험이 활동 막대와 알림을 직접 만져 볼 수 있다. */
   activityBar?: ActivityBar;
   toast?: Toast;
+  /** 이름이 같은 별의 지금 화면 자리(앱이 쓰는 별 계산과 투영 그대로). */
+  starScreen?: (name: string) => { x: number; y: number } | null;
 }
 
 export function installDebugHook(win: { __sky?: DebugHooks }, debug: boolean, parts: DebugHookParts): void {
   if (!debug) return;
-  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer, activityBar: parts.activityBar, toast: parts.toast };
+  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer, activityBar: parts.activityBar, toast: parts.toast, ...(parts.starScreen ? { starScreen: parts.starScreen } : {}) };
 }
 
 export interface DebugHooks {
@@ -33,6 +35,7 @@ export interface DebugHooks {
   explorer: Explorer;
   activityBar?: ActivityBar;
   toast?: Toast;
+  starScreen?: (name: string) => { x: number; y: number } | null;
 }
 
 /**

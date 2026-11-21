@@ -1,4 +1,5 @@
 import { createApp } from './app';
+import { starHorizontal } from './astro/stars';
 import { loadSkyData } from './data/load';
 import { QUALITY_SETTINGS, qualityFromSearch } from './sky/quality';
 import { SkyScene } from './sky/sky-scene';
@@ -44,7 +45,15 @@ async function start(): Promise<void> {
   const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data });
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
-  installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast });
+  installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast,
+    starScreen: (name) => {
+      const id = [...data.names].find(([, n]) => n === name)?.[0];
+      const star = data.stars.find((s) => s.id === id);
+      if (!star) return null;
+      const { place, instant } = app.store.get();
+      return scene.projectUnclipped(starHorizontal(star, place, instant));
+    },
+  });
 }
 
 void runStartup(document.body, start);

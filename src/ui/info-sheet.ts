@@ -65,7 +65,8 @@ export function createInfoSheet(deps: InfoSheetDeps): InfoSheet {
   magEl.append(magText, basisEl);
   const descEl = document.createElement('p');
   descEl.className = 'is-desc';
-  detail.append(nameEl, magEl, descEl);
+  const seeBtn = button('ctl-btn is-see', '');
+  detail.append(nameEl, magEl, descEl, seeBtn);
   scroll.append(list, detail);
   const actions = div('is-actions');
   const recordBtn = button('ctl-btn is-record', '도감에 기록');
@@ -77,6 +78,7 @@ export function createInfoSheet(deps: InfoSheetDeps): InfoSheet {
 
   let open = false;
   let current: SkyHit | null = null;
+  let seeIau: string | null = null;
   const setHidden = (el: HTMLElement, hidden: boolean) => {
     if (el.hidden !== hidden) el.hidden = hidden;
   };
@@ -116,6 +118,9 @@ export function createInfoSheet(deps: InfoSheetDeps): InfoSheet {
       const c = iau === null ? undefined : constellationByIau.get(iau);
       setText(descEl, c ? `${c.nameKo}의 선에 들어 있는 별이야.` : '');
       setHidden(descEl, !c);
+      setText(seeBtn, c ? `${c.nameKo} 보기` : '');
+      setHidden(seeBtn, !c);
+      seeIau = c ? c.iau : null;
       setHidden(recordBtn, true);
       setHidden(compareBtn, true);
       return;
@@ -127,6 +132,8 @@ export function createInfoSheet(deps: InfoSheetDeps): InfoSheet {
     setText(nameEl, c.nameKo);
     root.setAttribute('aria-label', c.nameKo);
     setHidden(magEl, true);
+    setHidden(seeBtn, true);
+    seeIau = null;
     setText(descEl, positionSentence(cs));
     setHidden(descEl, false);
     setHidden(recordBtn, cs.visibility === 'below');
@@ -156,6 +163,11 @@ export function createInfoSheet(deps: InfoSheetDeps): InfoSheet {
     const iau = current.iau;
     hide();
     deps.onSkyCompare({ type: 'constellation', iau });
+  });
+  // 선에 든 별의 시트에서 그 별자리의 시트로: 닫았다 다시 열지 않고 같은 시트가 바뀐다.
+  seeBtn.addEventListener('click', () => {
+    if (!open || current?.type !== 'star' || seeIau === null) return;
+    select({ type: 'constellation', iau: seeIau });
   });
   closeBtn.addEventListener('click', () => hide());
 
