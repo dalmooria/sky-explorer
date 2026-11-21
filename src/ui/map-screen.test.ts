@@ -314,6 +314,22 @@ describe('map screen', () => {
     expect(card().querySelector('.map-card-lat')?.textContent).toBe('북위 51.6°');
   });
 
+  test('only the selection announces: ticking the instant changes no text inside an aria-live element', () => {
+    screen.open();
+    const live = () => [...document.querySelectorAll('.map-screen [aria-live]')];
+    expect(live().some((el) => el.contains(card()) || card().contains(el))).toBe(false);
+    click(inList('런던'));
+    const snapshot = () => live().map((el) => el.textContent);
+    const before = snapshot();
+    expect(before).toContain('런던');
+    store.setInstant(new Date(NOON.getTime() + 61_000));
+    store.setInstant(new Date(NOON.getTime() + 5 * 3_600_000));
+    expect(snapshot()).toEqual(before);
+    click(inList('서울'));
+    expect(snapshot()).toContain('서울');
+    expect(snapshot()).not.toContain('런던');
+  });
+
   test('resize rereads the area and redraws', () => {
     screen.open();
     drawMapMock.mockClear();

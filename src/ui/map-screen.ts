@@ -80,7 +80,11 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   const side = div('map-side');
   const cardEl = div('map-card');
-  cardEl.setAttribute('aria-live', 'polite');
+  // 읽어 주는 알림은 고른 도시가 바뀔 때만: 순간이 흐르며 바뀌는 글자(.map-card)에는 aria-live 를 달지 않는다.
+  const statusEl = div('map-status');
+  statusEl.setAttribute('role', 'status');
+  statusEl.setAttribute('aria-live', 'polite');
+  let announcedId: string | null = null;
   const candidatesEl = div('map-candidates');
   candidatesEl.setAttribute('role', 'group');
   candidatesEl.setAttribute('aria-label', '가까운 도시들');
@@ -89,7 +93,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
   listEl.setAttribute('aria-label', '도시 목록');
   // 카드와 후보는 스크롤하지 않는 자리(.map-pick)에, 30곳 목록만 따로 스크롤한다: 고른 도시의 카드와 단추가 늘 보인다.
   const pick = div('map-pick');
-  pick.append(cardEl, candidatesEl);
+  pick.append(statusEl, cardEl, candidatesEl);
   side.append(pick, listEl);
   body.append(wrap, side);
   root.append(head, body);
@@ -147,6 +151,10 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     cardKey = `${selected?.id ?? ''}|${store.get().place.id}`;
     timeEl = lightEl = null;
     cardEl.replaceChildren();
+    if ((selected?.id ?? null) !== announcedId) {
+      announcedId = selected?.id ?? null;
+      statusEl.textContent = selected ? selected.nameKo : '';
+    }
     if (!selected) {
       const hint = document.createElement('p');
       hint.className = 'map-card-hint';
