@@ -8,7 +8,7 @@ import { createPointerZones } from './input/pointer-zones';
 import { loadSettings, saveSettings } from './state/settings';
 import { createExploreHud } from './ui/explore-hud';
 import './ui/explore-hud.css';
-import { createConditionStore, type ConditionStore, initialConditions } from './state/conditions';
+import { createConditionStore, initialConditions } from './state/conditions';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { createControls } from './ui/controls';
 import './ui/controls.css';
