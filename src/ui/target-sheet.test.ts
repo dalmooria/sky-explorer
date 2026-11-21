@@ -660,3 +660,19 @@ describe('the remembered suggestion does not go stale (whole-phase review fix 1)
     expect(pressed).toBeGreaterThan(100);
   });
 });
+
+describe('Sun-proximity flips go through the throttle (re-review N2)', () => {
+  test('600 ticks with the Sun decision flipping every 5 ticks compute at most ceil(wall seconds) + 2 times', () => {
+    let tick = 0;
+    mocks.obs = () => (Math.floor(tick / 5) % 2 === 0 ? info({ state: 'ok', sunAltDeg: 0.5, sunSeparationDeg: 5 }) : info({ state: 'tooBright', sunAltDeg: -0.5, sunSeparationDeg: 50 }));
+    mocks.suggest = () => ({ kind: 'none' });
+    mocks.clear = () => null;
+    sheet.show(['venus']);
+    const start = clock;
+    for (tick = 1; tick <= 600; tick++) {
+      clock += 16;
+      store.setInstant(new Date(T0.getTime() + tick * 20_000));
+    }
+    expect(mocks.suggestCalls.length + mocks.clearCalls).toBeLessThanOrEqual(Math.ceil((clock - start) / 1000) + 2);
+  });
+});

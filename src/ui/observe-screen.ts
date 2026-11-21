@@ -508,10 +508,12 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     let goLabel: string | null = null;
     let showCity = false;
     goInstant = null;
-    const base = `${t.id}|${placeKey(place)}`;
+    // 열쇠(바로 다시 구함)는 사용자가 바꾸는 것: 대상, 장소, 장비(해 판정의 시야). 해 가까이인지는 순간이 바꾸므로 상태 쪽이다
+    // (해 질 녘에 시각 막대를 끌어도 1초에 한 번까지만 구한다).
+    const fieldDeg = sunFieldDeg(equipment);
+    const base = `${t.id}|${placeKey(place)}|${fieldDeg}`;
     if (sunClose) {
-      const fieldDeg = sunFieldDeg(equipment);
-      const m = suggestions.get(`${base}|sun|${fieldDeg}`, 'sun', instant, () => ({
+      const m = suggestions.get(base, 'sun', instant, () => ({
         suggestion: null,
         clearOfSun: suggestClearOfSun(t, place, instant, fieldDeg, tableFor(place)),
       }));

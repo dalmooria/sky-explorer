@@ -195,9 +195,10 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     let goLabel: string | null = null;
     let showCity = false;
     goInstant = null;
-    const base = `${t.id}|${placeKey(c.place)}`;
+    // 열쇠는 사용자가 바꾸는 것(대상, 장소, 장비의 시야). 해 가까이인지는 순간이 바꾸므로 상태 쪽이다(1초에 한 번까지).
+    const base = `${t.id}|${placeKey(c.place)}|${fieldDeg}`;
     if (close) {
-      const m = suggestions.get(`${base}|sun|${fieldDeg}`, 'sun', c.instant, () => ({
+      const m = suggestions.get(base, 'sun', c.instant, () => ({
         suggestion: null,
         clearOfSun: suggestClearOfSun(t, c.place, c.instant, fieldDeg),
       }));

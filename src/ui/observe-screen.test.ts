@@ -1619,3 +1619,31 @@ describe('안내를 역할로 줄인다 (재검토 N4)', () => {
     expect(dropped).toBeGreaterThan(0); // 줄인 경우를 실제로 지났다
   }, 120_000);
 });
+
+describe('해 가까이와 아님이 오가도 1초에 한 번까지 (재검토 N2)', () => {
+  test('600 프레임 동안 해 가까이 판정이 5 프레임마다 바뀌어도 제안 계산은 ceil(실제 초) + 2 번 이하', () => {
+    let tick = 0;
+    mocks.obs = () => (Math.floor(tick / 5) % 2 === 0 ? info('ok', { sunAltDeg: 0.5, sunSeparationDeg: 5 }) : info('tooBright', { sunAltDeg: -0.5, sunSeparationDeg: 50 }));
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date(T0.getTime() - 1), quality: 'good', withinDay: true }); // 늘 지난 답: 매번 다시 구하고 싶게
+    mocks.clear = () => null;
+    screen.open();
+    const start = clock;
+    for (tick = 1; tick <= 600; tick++) {
+      clock += 16;
+      store.setInstant(new Date(T0.getTime() + tick * 20_000));
+      runFrame();
+    }
+    const calls = mocks.suggestCalls + mocks.clearCalls.length;
+    expect(calls).toBeLessThanOrEqual(Math.ceil((clock - start) / 1000) + 2);
+    expect(calls).toBeGreaterThanOrEqual(2);
+  });
+  test('장비를 바꾸면(사용자) 기다리지 않고 바로 다시 구한다', () => {
+    mocks.obs = () => info('ok', { sunAltDeg: 10, sunSeparationDeg: 10 });
+    mocks.clear = () => null;
+    screen.open();
+    const n = mocks.clearCalls.length;
+    store.setEquipment(BINO);
+    runFrame();
+    expect(mocks.clearCalls.length).toBe(n + 1);
+  });
+});
