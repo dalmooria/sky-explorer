@@ -139,7 +139,8 @@ export function saturnDetail(view: { ringMajorArcsec: number | null; ringTiltDeg
     steps.push({
       id: 'saturn-ring-edge-on',
       textKo: '고리가 옆으로 서 있어서 거의 안 보여.',
-      basis: 'cited',
+      // |기울기| < 3° 규칙(가정)으로 보여 주는 문장은 가정이고, 짧은 지름 < d 이면서 틈 ≥ d 라는 규칙으로 보여 주는 것만 출처 있음이다.
+      basis: hidden ? 'assumed' : 'cited',
       sourceUrl: SOURCE_CELESTRON_SATURN,
     });
   } else {

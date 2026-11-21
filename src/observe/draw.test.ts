@@ -7,18 +7,18 @@ import { starAtEpoch } from '../astro/stars';
 import { j2000ToHorizontal } from '../astro/target-position';
 import type { Star } from '../data/load';
 import { PLACES } from '../data/places';
-import type { Equipment } from '../optics/equipment';
+import { allEquipment, equipmentLabel, type Equipment } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
-import { targetById, type Target } from '../targets/targets';
-import { clusterDetail, saturnDetail } from './detail';
+import { HAS_WDS, TARGETS, targetById, type DoubleComponent, type Target } from '../targets/targets';
+import { clusterDetail, doubleDetail, saturnDetail } from './detail';
 import { drawCluster } from './draw-cluster';
-import { drawDouble } from './draw-double';
+import { CANNOT_SPLIT_NOTE, drawDouble, outOfFieldNote, SMALLER_DOTS_NOTE } from './draw-double';
 import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
 import { drawPlanet } from './draw-planet';
 import { CASSINI_THINNER_NOTE, drawSaturn, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { createFakeContext, type Call, type Shape } from './fake-context';
-import { starsInView } from './field-stars';
+import { fieldStarsAtEpoch, starsInView } from './field-stars';
 import { starRadiusPx } from './star-dot';
 import { DRAWERS, drawFrameBackground, makeFrame, skyRgb, ZOOM_HINT, type DrawInput, type DrawTarget, type ObserveFrame, type Zoom } from './frame';
 import { CAPABILITIES, MOON_MAP, RING } from './reference-data';
@@ -781,10 +781,39 @@ describe('그리기: 알비레오', () => {
     expect(dots).toHaveLength(1);
     expect(r.result.notes).toContainEqual({ text: '이 화면에서는 두 별을 갈라 그릴 수 없어.', basis: 'assumed' });
     expect(r.texts).not.toContain('별의 점은 실제 보이는 것보다 작게 그렸어.');
+    // 갈라 그릴 수 없어 합친 쌍은 "두 별로 갈라져 보여."를 말하지 않는다(안내 하나만)
+    expect(r.texts).not.toContain('B: 두 별로 갈라져 보여.');
+    expect(r.texts.filter((x) => x.includes('갈라'))).toEqual(['이 화면에서는 두 별을 갈라 그릴 수 없어.']);
     // 합친 점: 밝기 중심, 합친 등급
     const fa = 10 ** (-0.4 * albireo.double!.primaryMag);
     const fb = 10 ** (-0.4 * albireo.double!.components[0].mag);
     expect(dots[0].r).toBeCloseTo(starRadiusPx(-2.5 * Math.log10(fa + fb), f.limitingMag, f.radiusPx), 9);
+  });
+
+  it('합쳐진 별에서 잰 나중 짝별은 그 별의 참 자리(합친 밝기 중심이 아니라)에서 갈라지는지 본다', () => {
+    // 가짜 장비(시야 10°, 확대 16 에서 1px ≈ 11.25″). 같은 등급의 B(15″, 1.3px)는 갈라 그릴 수 없어 주별에 합쳐지고(밝기 중심은 0.67px 옮겨진다),
+    // 그 뒤의 X 는 주별에서 잰다. 주별의 참 자리에서 X 까지의 틈은 1.2px(갈라 그릴 수 있다), 합친 자리에서는 1px 보다 작다.
+    const o = { ...opticsOf(S70), trueFovDeg: 10 };
+    const f = makeFrame(SIZE, o, 16, 30, NIGHT);
+    const base = albireo.double!.components[0];
+    const mag = 5;
+    const r0 = starRadiusPx(mag, f.limitingMag, f.radiusPx);
+    const sepX = ((2 * r0 + 1.2) / f.px(1 / 3600)); // 주별에서 X 까지(″). B 와 같은 방향각이라 합친 쪽으로 옮겨 간다
+    const comp = (label: string, from: string, sepArcsec: number): DoubleComponent => ({ ...base, label, from, sepArcsec, paDeg: 90, mag });
+    const t: Target = { ...albireo, double: { primaryMag: mag, primaryCi: null, components: [comp('B', 'primary', 15), comp('X', 'primary', sepX)] } };
+    const r = run((ctx) => drawDouble(ctx, f, input(t)), f);
+    const dots = dotsNearCentre(r.draws, f, f.px(sepX / 3600) + 3);
+    expect(dots).toHaveLength(2);
+    expect(r.texts).toContain('이 화면에서는 두 별을 갈라 그릴 수 없어.');
+    expect(r.texts).not.toContain('별의 점은 실제 보이는 것보다 작게 그렸어.');
+    expect(r.texts).not.toContain('B: 두 별로 갈라져 보여.');
+    // X 는 참 자리에 그대로(주별에서 X 의 간격·방향각) 있고 크기도 등급대로다
+    const dist = (d: { cx: number; cy: number }) => Math.hypot(d.cx - f.cx, d.cy - f.cy);
+    const x = dots.reduce((m, d) => (dist(d) > dist(m) ? d : m));
+    const v = fieldOffsetDeg(sepX / 3600, 90, f.zenithAngleDeg, 'upright');
+    expect(x.cx).toBeCloseTo(f.cx + f.px(v.x), 9);
+    expect(x.cy).toBeCloseTo(f.cy + f.px(v.y), 9);
+    expect(x.r).toBeCloseTo(r0, 9);
   });
 
   it('줄이지 않아도 되면 점의 크기는 등급대로이고 안내가 없다(알비레오 쌍안경 확대 16)', () => {
@@ -963,3 +992,455 @@ describe('등록', () => {
   });
 });
 
+
+// ---------------------------------------------------------------- 전수 시험: 모든 이중성과 산개성단 × 12가지 장비 × 확대 1·4·16 × 관측창 지름 200·572px
+const COMBOS12 = allEquipment().map((e) => ({ e, label: equipmentLabel(e) }));
+const ZOOMS: Zoom[] = [1, 4, 16];
+const SIZES = [SIZE, { width: 580, height: 580 }]; // 관측창 반지름 100, 286
+const DAY = { sunAltDeg: 5, moonAltDeg: -30, moonWash: 0 };
+const NO_BASIS_OK = new Set([ZOOM_HINT]); // 지시문이다(주장이 아니다)
+const OUT_NOTE = /^짝별 .+는 시야 밖에 있어\.$/;
+const ZERO_NOTES = ['자료 안에서는 보이는 별이 없어.', '이 장비로는 성단의 별이 보이지 않아.'];
+const flux = (mag: number) => 10 ** (-0.4 * mag);
+const magOfFlux = (f: number) => -2.5 * Math.log10(f);
+
+/** 별 목록을 대상 둘레 5° 안으로 줄인다(시험 속도). 그리는 쪽은 시야 안의 별만 쓰므로 그림은 같고, 아래에서 한 번 전체 목록과 견준다. */
+function skyNear(c: { raHours: number; decDeg: number }): Star[] {
+  return SKY.filter((s) => {
+    if (Math.abs(s.decDeg - c.decDeg) > 5) return false;
+    const a = (s.raHours - c.raHours) * 15 * DEG;
+    const cosSep = Math.sin(s.decDeg * DEG) * Math.sin(c.decDeg * DEG) + Math.cos(s.decDeg * DEG) * Math.cos(c.decDeg * DEG) * Math.cos(a);
+    return Math.acos(Math.min(1, cosSep)) / DEG <= 5;
+  });
+}
+
+interface Dot { x: number; y: number; r: number; mag: number }
+interface DoubleModel {
+  dots: Dot[];
+  hint: boolean;
+  smaller: boolean;
+  cannot: boolean;
+  merged: string[];
+  outOfField: string[];
+}
+
+/** 이중성 그림의 기대값. 그리는 쪽의 코드를 쓰지 않고 doubleDetail 의 단계와 갈라짐 규칙(틈 ≥ 1px, 확대 16 에서 점 줄이기, 2px 아래면 한 점)만으로 짠다. */
+function modelDouble(t: Target, f: ObserveFrame): DoubleModel {
+  const comps = t.double!.components;
+  const det = doubleDetail(t, f.optics, f.shownFieldDeg);
+  const tier = new Map(det.components.map((c) => [c.label, c]));
+  const at = (label: string): { e: number; n: number } => {
+    if (label === 'primary') return { e: 0, n: 0 };
+    const c = comps.find((x) => x.label === label)!;
+    const b = at(c.from);
+    return { e: b.e + c.sepArcsec * Math.sin(c.paDeg * DEG), n: b.n + c.sepArcsec * Math.cos(c.paDeg * DEG) };
+  };
+  const mags = new Map<string, number>([['primary', t.double!.primaryMag], ...comps.map((c) => [c.label, c.mag] as [string, number])]);
+  const labels = ['primary', ...comps.map((c) => c.label)];
+  const parent = new Map(labels.map((l) => [l, l]));
+  const root = (l: string): string => (parent.get(l) === l ? l : root(parent.get(l)!));
+  for (const c of comps) if (tier.get(c.label)!.tier === 'single' && root(c.label) !== root(c.from)) parent.set(root(c.label), root(c.from));
+  interface G extends Dot { inField: boolean; away: boolean; tx?: number; ty?: number; tr?: number }
+  const groups = new Map<string, G>();
+  for (const r of new Set(labels.map(root))) {
+    const ms = labels.filter((l) => root(l) === r);
+    const fl = ms.map((l) => flux(mags.get(l)!));
+    const sum = fl.reduce((a, b) => a + b, 0);
+    const e = ms.reduce((a, l, i) => a + at(l).e * fl[i], 0) / sum;
+    const n = ms.reduce((a, l, i) => a + at(l).n * fl[i], 0) / sum;
+    const v = fieldOffsetDeg(Math.hypot(e, n) / 3600, (Math.atan2(e, n) / DEG), f.zenithAngleDeg, f.optics.orientation);
+    const mag = magOfFlux(sum);
+    groups.set(r, {
+      x: f.cx + f.px(v.x), y: f.cy + f.px(v.y), mag, r: starRadiusPx(mag, f.limitingMag, f.radiusPx),
+      inField: ms.some((l) => l === 'primary' || tier.get(l)!.inField), away: false,
+    });
+  }
+  const G = (l: string) => groups.get(root(l))!;
+  const out: DoubleModel = { dots: [], hint: false, smaller: false, cannot: false, merged: [], outOfField: [] };
+  // 겹친 두 점: 밝기 중심은 두고 가운데 사이를 0.8(r + r) 까지 당긴다
+  for (const c of comps) {
+    if (tier.get(c.label)!.tier !== 'elongated') continue;
+    const a = G(c.label);
+    const b = G(c.from);
+    if (a === b) continue;
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const max = 0.8 * (a.r + b.r);
+    if (d <= max || d === 0) continue;
+    const k = max / d;
+    const cx = (a.x * flux(a.mag) + b.x * flux(b.mag)) / (flux(a.mag) + flux(b.mag));
+    const cy = (a.y * flux(a.mag) + b.y * flux(b.mag)) / (flux(a.mag) + flux(b.mag));
+    for (const p of [a, b]) {
+      p.x = cx + (p.x - cx) * k;
+      p.y = cy + (p.y - cy) * k;
+    }
+  }
+  // 갈라진 쌍
+  for (const c of comps) {
+    const info = tier.get(c.label)!;
+    if (info.tier !== 'split' || !info.inField) continue;
+    const a = G(c.label);
+    const b = G(c.from);
+    if (a === b) continue;
+    const pa = { x: a.tx ?? a.x, y: a.ty ?? a.y, r: a.tr ?? a.r };
+    const pb = { x: b.tx ?? b.x, y: b.ty ?? b.y, r: b.tr ?? b.r };
+    const d = Math.hypot(pa.x - pb.x, pa.y - pb.y);
+    if (d >= pa.r + pb.r + 1) continue;
+    if (f.zoom < 16) {
+      out.hint = true;
+      continue;
+    }
+    if (d < 2 * 0.5 + 1) {
+      const sum = flux(a.mag) + flux(b.mag);
+      b.tx ??= b.x;
+      b.ty ??= b.y;
+      b.tr ??= b.r;
+      b.x = (a.x * flux(a.mag) + b.x * flux(b.mag)) / sum;
+      b.y = (a.y * flux(a.mag) + b.y * flux(b.mag)) / sum;
+      b.mag = magOfFlux(sum);
+      b.r = starRadiusPx(b.mag, f.limitingMag, f.radiusPx);
+      a.away = true;
+      out.cannot = true;
+      out.merged.push(c.label);
+      continue;
+    }
+    const k = Math.max(0, (d - 1) / (a.r + b.r));
+    a.r = Math.max(0.5, Math.min(a.r, a.r * k));
+    b.r = Math.max(0.5, Math.min(b.r, b.r * k));
+    out.smaller = true;
+  }
+  for (const c of comps) if (!G(c.label).inField) out.outOfField.push(c.label);
+  out.dots = [...groups.values()].filter((g) => g.inField && !g.away && g.mag <= f.limitingMag);
+  return out;
+}
+
+/** 그린 원 목록에서 기대하는 원(위치 tol 안, 반지름 1e-6 안)을 하나 찾아 뺀다. 못 찾으면 false. */
+function takeCircle(list: { cx: number; cy: number; r: number }[], x: number, y: number, r: number, tol: number): boolean {
+  let best = -1;
+  let bestD = Infinity;
+  list.forEach((c, i) => {
+    const d = Math.hypot(c.cx - x, c.cy - y);
+    if (d <= tol && Math.abs(c.r - r) <= 1e-6 && d < bestD) {
+      best = i;
+      bestD = d;
+    }
+  });
+  if (best < 0) return false;
+  list.splice(best, 1);
+  return true;
+}
+
+function expectCommon(r: ReturnType<typeof run>, f: ObserveFrame, tag: string): void {
+  expect(r.draws.every((c) => c.clipActive), `${tag}: 모든 그리기가 자르기 안`).toBe(true);
+  expect(r.log.drawnOutside(f.cx, f.cy, f.radiusPx), `${tag}: 관측창 밖`).toEqual([]);
+  expect(r.calls.every((c) => c.style.shadowBlur === 0), `${tag}: shadowBlur`).toBe(true);
+  const texts = r.texts;
+  expect(new Set(texts).size, `${tag}: 같은 안내가 둘`).toBe(texts.length);
+  for (const n of r.result.notes) expect(n.basis !== undefined || NO_BASIS_OK.has(n.text), `${tag}: 근거 없는 안내 ${n.text}`).toBe(true);
+}
+
+describe('전수: 모든 이중성 × 12가지 장비 × 확대 3단계 × 관측창 2가지', () => {
+  const doubles = TARGETS.filter((t) => t.kind === 'double');
+  it('이중성 5개가 모두 들어 있다', () => {
+    expect(doubles.map((t) => t.id).sort()).toEqual(['acrux', 'albireo', 'almach', 'epsilon-lyrae', 'mizar']);
+    expect(COMBOS12).toHaveLength(12);
+  });
+
+  it('그림이 던지지 않고, 관측창으로 잘리고, 단계·갈라짐 규칙·자리·안내가 독립 기대값과 맞는다', () => {
+    const spy = vi.spyOn(Math, 'random').mockImplementation(() => {
+      throw new Error('Math.random');
+    });
+    let cases = 0;
+    const seen: Record<string, number> = { hint: 0, smaller: 0, cannot: 0, out: 0, elongated: 0, merged: 0, split: 0, single: 0 };
+    const started = performance.now();
+    try {
+      for (const t of doubles) {
+        const sky = skyNear(t.star!);
+        const inp: DrawInput = { target: t, place: seoul, when: WHEN, skyStars: sky };
+        const centre = starAtEpoch(t.star!, WHEN);
+        for (const { e, label } of COMBOS12) {
+          for (const zoom of ZOOMS) {
+            for (const size of SIZES) {
+              cases++;
+              const tag = `${t.id} | ${label} | 확대 ${zoom} | ${size.width}`;
+              const f = frameOf(e, zoom, 37, size);
+              const r = run((ctx) => drawDouble(ctx, f, inp), f);
+              expectCommon(r, f, tag);
+              const again = run((ctx) => drawDouble(ctx, f, inp), f);
+              expect(JSON.stringify(again.calls), `${tag}: 같은 입력에 같은 기록`).toBe(JSON.stringify(r.calls));
+              expect(again.result).toEqual(r.result);
+
+              const det = doubleDetail(t, f.optics, f.shownFieldDeg);
+              const m = modelDouble(t, f);
+              const circles = filledCircles(r.draws).map((c) => ({ cx: c.cx, cy: c.cy, r: c.r }));
+              expect(circles.length, `${tag}: 원의 수`).toBe(r.draws.length);
+              // 둘레의 별(하늘의 별 + 대상의 주변 별. 이중성 자신은 직접 그리므로 빠진다)
+              const stars = starsInView(inp, centre, f);
+              for (const s of stars) {
+                expect(takeCircle(circles, f.cx + f.px(s.x), f.cy + f.px(s.y), starRadiusPx(s.mag, f.limitingMag, f.radiusPx), 1e-6), `${tag}: 둘레의 별`).toBe(true);
+              }
+              // 남은 원이 이중성의 점이다
+              expect(circles.length, `${tag}: 이중성의 점의 수 (기대 ${m.dots.length})`).toBe(m.dots.length);
+              for (const d of m.dots) {
+                expect(takeCircle(circles, d.x, d.y, d.r, 0.5), `${tag}: 점 (${d.x.toFixed(2)}, ${d.y.toFixed(2)}) r ${d.r.toFixed(2)}`).toBe(true);
+                expect(Math.hypot(d.x - f.cx, d.y - f.cy), `${tag}: 점이 관측창 안`).toBeLessThanOrEqual(f.radiusPx + 0.5);
+              }
+              // 안내
+              expect(r.texts.includes(ZOOM_HINT), `${tag}: ZOOM_HINT`).toBe(m.hint);
+              expect(r.texts.includes(SMALLER_DOTS_NOTE), `${tag}: 점을 줄였다는 안내`).toBe(m.smaller);
+              expect(r.texts.includes(CANNOT_SPLIT_NOTE), `${tag}: 갈라 그릴 수 없다는 안내`).toBe(m.cannot);
+              const outTexts = r.texts.filter((x) => OUT_NOTE.test(x));
+              expect(outTexts.sort(), `${tag}: 시야 밖 안내는 한 번씩`).toEqual(m.outOfField.map(outOfFieldNote).sort());
+              for (const st of det.steps) {
+                const hiddenByMerge = m.merged.some((l) => st.id === `double-${l}` || (l === 'Alcor' && st.id === 'double-alcor-cited') || (l === 'ε² C' && st.id === 'double-epsilon-cited'));
+                expect(r.texts.includes(st.textKo), `${tag}: 단계 문장 ${st.textKo}`).toBe(!hiddenByMerge);
+              }
+              if (m.cannot) expect(r.texts.some((x) => x.endsWith('두 별로 갈라져 보여.') && m.merged.some((l) => x.startsWith(`${l}:`))), `${tag}: 합친 짝에 갈라졌다는 말`).toBe(false);
+              for (const c of det.components) seen[c.tier]++;
+              seen.hint += m.hint ? 1 : 0;
+              seen.smaller += m.smaller ? 1 : 0;
+              seen.cannot += m.cannot ? 1 : 0;
+              seen.out += m.outOfField.length;
+              seen.merged += m.merged.length;
+            }
+          }
+        }
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    const ms = performance.now() - started;
+    console.info(`이중성 전수: ${cases}가지, ${ms.toFixed(0)}ms`, JSON.stringify(seen));
+    expect(cases).toBe(5 * 12 * 3 * 2);
+    // 표본이 규칙의 모든 갈래를 지났다
+    expect(seen.hint).toBeGreaterThan(0);
+    expect(seen.smaller).toBeGreaterThan(0);
+    expect(seen.out).toBeGreaterThan(0);
+    expect(seen.elongated).toBeGreaterThan(0);
+    expect(seen.split).toBeGreaterThan(0);
+    expect(seen.single).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(5000);
+  });
+
+  it('줄인 별 목록은 전체 별 목록과 같은 그림을 준다 (시험 속도를 위한 줄이기가 그림을 바꾸지 않는다)', () => {
+    for (const t of doubles) {
+      const f = frameOf(BINO, 4, 37);
+      const a = run((ctx) => drawDouble(ctx, f, { target: t, place: seoul, when: WHEN, skyStars: skyNear(t.star!) }), f);
+      const b = run((ctx) => drawDouble(ctx, f, { target: t, place: seoul, when: WHEN, skyStars: SKY }), f);
+      expect(JSON.stringify(a.calls), t.id).toBe(JSON.stringify(b.calls));
+    }
+  });
+});
+
+describe('전수: 모든 산개성단 × 12가지 장비 × 확대 3단계 × 관측창 2가지 × 밤·낮', () => {
+  const clusters = TARGETS.filter((t) => t.kind === 'openCluster');
+  const sepDeg = (a: { raHours: number; decDeg: number }, b: { raHours: number; decDeg: number }) => {
+    // 하버사인
+    const dDec = (b.decDeg - a.decDeg) * DEG;
+    const dRa = (b.raHours - a.raHours) * 15 * DEG;
+    const h = Math.sin(dDec / 2) ** 2 + Math.cos(a.decDeg * DEG) * Math.cos(b.decDeg * DEG) * Math.sin(dRa / 2) ** 2;
+    return (2 * Math.asin(Math.sqrt(h))) / DEG;
+  };
+  it('산개성단 5개가 모두 들어 있다', () => {
+    expect(clusters.map((t) => t.id).sort()).toEqual(['beehive', 'double-cluster', 'hyades', 'jewel-box', 'pleiades']);
+  });
+
+  it('그린 별의 수와 자리가 starsInView 와 같고, 성단 안의 별의 수·시야에 다 들어옴·안내 문장이 독립 계산과 맞는다', () => {
+    let cases = 0;
+    let zero = 0;
+    let nonZero = 0;
+    const zeroTexts = new Set<string>();
+    const started = performance.now();
+    for (const t of clusters) {
+      const inp: DrawInput = { target: t, place: seoul, when: WHEN, skyStars: skyNear(t.position!) };
+      const stars = fieldStarsAtEpoch(inp);
+      const major = t.sizeArcmin?.major ?? null;
+      const clusterRadiusDeg = major === null ? 0.5 : major / 120;
+      const completeTo = t.field!.completeToMag;
+      for (const { e, label } of COMBOS12) {
+        for (const zoom of ZOOMS) {
+          for (const size of SIZES) {
+            for (const [skyName, skyState] of [['밤', NIGHT], ['낮', DAY]] as const) {
+              cases++;
+              const tag = `${t.id} | ${label} | 확대 ${zoom} | ${size.width} | ${skyName}`;
+              const f = frameOf(e, zoom, 37, size, skyState);
+              const r = run((ctx) => drawCluster(ctx, f, inp), f);
+              expectCommon(r, f, tag);
+              expect(JSON.stringify(run((ctx) => drawCluster(ctx, f, inp), f).calls), `${tag}: 같은 입력에 같은 기록`).toBe(JSON.stringify(r.calls));
+              // 독립 기대: 시야 안(반지름 = 보이는 시야 ÷ 2)이고 한계 등급 이내
+              const R = f.shownFieldDeg / 2;
+              const visible = stars.filter((s) => s.mag <= f.limitingMag && sepDeg(t.position!, s) <= R);
+              const want = starsInView(inp, t.position!, f);
+              expect(want.length, `${tag}: starsInView`).toBe(visible.length);
+              const circles = filledCircles(r.draws).map((c) => ({ cx: c.cx, cy: c.cy, r: c.r }));
+              expect(circles.length, `${tag}: 그린 별의 수`).toBe(visible.length);
+              expect(r.draws.length).toBe(visible.length);
+              for (const s of want) {
+                expect(takeCircle(circles, f.cx + f.px(s.x), f.cy + f.px(s.y), starRadiusPx(s.mag, f.limitingMag, f.radiusPx), 1e-6), `${tag}: 별 자리`).toBe(true);
+              }
+              // 성단 안의 별
+              const inside = visible.filter((s) => sepDeg(t.position!, s) <= clusterRadiusDeg).length;
+              const det = clusterDetail(t, stars, f.limitingMag, f.shownFieldDeg, f.optics.trueFovBasis);
+              expect(det.visibleStars, `${tag}: visibleStars`).toBe(inside);
+              const dataLimited = f.limitingMag > completeTo;
+              expect(det.dataLimited).toBe(dataLimited);
+              const countText = inside === 0 ? (dataLimited ? ZERO_NOTES[0] : ZERO_NOTES[1]) : dataLimited ? `자료 안에서 별 ${inside}개 이상이 보여.` : `별 ${inside}개가 보여.`;
+              expect(r.texts.filter((x) => /별 \d+개|보이는 별이 없어|성단의 별이 보이지 않아/.test(x)), `${tag}: 별의 수 안내는 하나`).toEqual([countText]);
+              expect(r.texts.some((x) => ZERO_NOTES.includes(x)), `${tag}: 별이 없다는 안내는 성단 안의 별이 0 일 때만`).toBe(inside === 0);
+              if (inside === 0) {
+                zero++;
+                zeroTexts.add(countText);
+              }
+              else nonZero++;
+              // 시야에 다 들어옴
+              const fits = major !== null && major / 60 <= f.shownFieldDeg;
+              expect(det.fitsInField, `${tag}: fitsInField`).toBe(fits);
+              if (major === null) expect(r.texts).toContain('성단의 크기를 몰라서 시야 가운데 가까운 별만 세었어.');
+              else expect(r.texts.includes('성단이 시야에 다 들어와.'), `${tag}: 시야에 다 들어옴 문장`).toBe(fits);
+              if (major !== null) expect(r.texts.includes('성단이 시야보다 커서 일부만 보여.')).toBe(!fits);
+            }
+          }
+        }
+      }
+    }
+    const ms = performance.now() - started;
+    console.info(`산개성단 전수: ${cases}가지, ${ms.toFixed(0)}ms (별 0개 ${zero}, 있음 ${nonZero})`);
+    expect(cases).toBe(5 * 12 * 3 * 2 * 2);
+    expect([...zeroTexts].sort()).toEqual([...ZERO_NOTES].sort()); // 두 가지 문장이 모두 실제로 나온다
+    expect(zero).toBeGreaterThan(0); // "이 장비로는 성단의 별이 보이지 않아." 가 실제로 나오는 조합이 있다
+    expect(nonZero).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(5000);
+  });
+
+  it('줄인 별 목록은 전체 별 목록과 같은 그림을 준다', () => {
+    for (const t of clusters) {
+      const f = frameOf(BINO, 1, 37);
+      const a = run((ctx) => drawCluster(ctx, f, { target: t, place: seoul, when: WHEN, skyStars: skyNear(t.position!) }), f);
+      const b = run((ctx) => drawCluster(ctx, f, { target: t, place: seoul, when: WHEN, skyStars: SKY }), f);
+      expect(JSON.stringify(a.calls), t.id).toBe(JSON.stringify(b.calls));
+    }
+  });
+
+  it('이중성단은 쌍안경에서 fitsInField, 8"·X-Cel 에서는 아니다. 히아데스와 보석상자성단은 밝기 자료가 없어도(null) 별은 그대로 그린다', () => {
+    const dc = targetById('double-cluster')!;
+    const inp = (t: Target): DrawInput => ({ target: t, place: seoul, when: WHEN, skyStars: skyNear(t.position!) });
+    const fb = frameOf(BINO, 1, 37);
+    expect(clusterDetail(dc, fieldStarsAtEpoch(inp(dc)), fb.limitingMag, fb.shownFieldDeg, fb.optics.trueFovBasis).fitsInField).toBe(true);
+    expect(run((ctx) => drawCluster(ctx, fb, inp(dc)), fb).texts).toContain('성단이 시야에 다 들어와.');
+    const fx = frameOf(XCEL8, 1, 37);
+    expect(run((ctx) => drawCluster(ctx, fx, inp(dc)), fx).texts).toContain('성단이 시야보다 커서 일부만 보여.');
+    for (const id of ['hyades', 'jewel-box']) {
+      const t = targetById(id)!;
+      expect(t.mag).toBeNull();
+      const f = frameOf(BINO, 1, 37);
+      const r = run((ctx) => drawCluster(ctx, f, inp(t)), f);
+      expect(r.draws.length, id).toBeGreaterThan(0);
+    }
+  });
+});
+
+// ---------------------------------------------------------------- 미자르와 거문고자리 엡실론
+describe('그리기: 미자르와 거문고자리 엡실론 (작업 15)', () => {
+  const mizar = targetById('mizar')!;
+  const eps = targetById('epsilon-lyrae')!;
+  const S70_10: Equipment = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-10mm' };
+  const XCEL70: Equipment = { kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'xcel-lx-9mm' };
+  const comp = (t: Target, label: string) => t.double!.components.find((c) => c.label === label)!;
+  const inp = (t: Target): DrawInput => ({ target: t, place: seoul, when: WHEN, skyStars: skyNear(t.star!) });
+  const polar = (e: number, n: number) => ({ sepDeg: Math.hypot(e, n) / 3600, paDeg: Math.atan2(e, n) / DEG });
+  const px = (f: ObserveFrame, e: number, n: number) => {
+    const p = polar(e, n);
+    const v = fieldOffsetDeg(p.sepDeg, p.paDeg, f.zenithAngleDeg, f.optics.orientation);
+    return { x: f.cx + f.px(v.x), y: f.cy + f.px(v.y) };
+  };
+
+  it.runIf(HAS_WDS)('미자르: 맨눈의 확대 16 에서 미자르와 알코르가 두 점이고, 알코르 자리는 간격·방향각대로다 (알코르는 맨눈으로 갈라진다고 출처가 있다)', () => {
+    for (const size of SIZES) {
+      const f = frameOf(EYE, 16, 37, size);
+      const alcor = comp(mizar, 'Alcor');
+      const r = run((ctx) => drawDouble(ctx, f, inp(mizar)), f);
+      const dots = dotsNearCentre(r.draws, f, f.px(alcor.sepArcsec / 3600) + 3);
+      expect(dots).toHaveLength(2);
+      const a = px(f, alcor.sepArcsec * Math.sin(alcor.paDeg * DEG), alcor.sepArcsec * Math.cos(alcor.paDeg * DEG));
+      expect(dots.some((d) => Math.hypot(d.cx - a.x, d.cy - a.y) <= 0.5)).toBe(true);
+      expect(dots.some((d) => Math.hypot(d.cx - f.cx, d.cy - f.cy) <= 0.5)).toBe(true); // 미자르 A+B 는 한 점(맨눈)
+      expect(r.texts).toContain('Alcor: 두 별로 갈라져 보여.');
+      expect(r.result.notes.some((n) => n.basis === 'cited' && n.text.includes('맨눈으로도 따로 보인다'))).toBe(true);
+    }
+  });
+
+  it.runIf(HAS_WDS)('미자르: 70AZ·20mm 에서 미자르가 다시 둘로 갈라지고(확대 16) 알코르도 시야 안에 있다(확대 1)', () => {
+    const b = comp(mizar, 'B');
+    const f16 = frameOf(S70, 16, 37, SIZES[1]);
+    const r16 = run((ctx) => drawDouble(ctx, f16, inp(mizar)), f16);
+    const dots = dotsNearCentre(r16.draws, f16, f16.px(b.sepArcsec / 3600) + 2);
+    expect(dots).toHaveLength(2);
+    const pb = px(f16, b.sepArcsec * Math.sin(b.paDeg * DEG), b.sepArcsec * Math.cos(b.paDeg * DEG));
+    expect(dots.some((d) => Math.hypot(d.cx - pb.x, d.cy - pb.y) <= 0.5)).toBe(true);
+    expect(Math.hypot(dots[0].cx - dots[1].cx, dots[0].cy - dots[1].cy) - dots[0].r - dots[1].r).toBeGreaterThanOrEqual(1 - 1e-9);
+    expect(r16.texts).toContain('B: 두 별로 갈라져 보여.');
+    const f1 = frameOf(S70, 1, 37, SIZES[1]);
+    const r1 = run((ctx) => drawDouble(ctx, f1, inp(mizar)), f1);
+    const alcor = comp(mizar, 'Alcor');
+    const pa = px(f1, alcor.sepArcsec * Math.sin(alcor.paDeg * DEG), alcor.sepArcsec * Math.cos(alcor.paDeg * DEG));
+    expect(filledCircles(r1.draws).some((d) => Math.hypot(d.cx - pa.x, d.cy - pa.y) <= 0.5)).toBe(true);
+    expect(r1.texts).not.toContain('짝별 Alcor는 시야 밖에 있어.');
+  });
+
+  it.runIf(HAS_WDS)('엡실론 쌍안경: 점이 둘(A+B, C+D). 각 점의 밝기는 묶음의 빛을 더한 값이고 자리는 밝기 중심이다 (자료에서 잰 숫자)', () => {
+    // 자료: A 5.15, B 6.1 (A 에서 2.1″·342°), C 5.25 (B 에서 210.9″·172°), D 5.38 (C 에서 2.4″·74°)
+    const AB = { e: -0.19092897581284987, n: 0.5876189656289398, mag: 4.771675460218844 }; // 주별에서 본 동·북(″)
+    const CD = { e: 29.787210054350652, n: -206.53933053112098, mag: 4.560480487575954 };
+    for (const size of SIZES) {
+      const f = frameOf(BINO, 16, 37, size);
+      const r = run((ctx) => drawDouble(ctx, f, inp(eps)), f);
+      const dots = dotsNearCentre(r.draws, f, f.px(240 / 3600));
+      expect(dots).toHaveLength(2);
+      const want = [AB, CD].map((g) => ({ ...px(f, g.e, g.n), r: starRadiusPx(g.mag, f.limitingMag, f.radiusPx) }));
+      for (const w of want) expect(dots.some((d) => Math.hypot(d.cx - w.x, d.cy - w.y) <= 0.01 && Math.abs(d.r - w.r) <= 1e-9), `${size.width}: (${w.x}, ${w.y})`).toBe(true);
+      // 따로 센 합: 점의 등급이 낱별의 어느 것보다 밝다
+      expect(AB.mag).toBeLessThan(5.15);
+      expect(CD.mag).toBeLessThan(5.25);
+      expect(det(eps, BINO).map((c) => `${c.label}:${c.tier}`)).toEqual(['ε¹ B:single', 'ε² C:split', 'ε² D:single']);
+    }
+    function det(t: Target, e: Equipment) {
+      const f = frameOf(e, 16);
+      return doubleDetail(t, f.optics, f.shownFieldDeg).components;
+    }
+  });
+
+  it.runIf(HAS_WDS)('엡실론: 좁은 짝은 70AZ·10mm 와 X-Cel 에서 갈라지고(ε¹ B, ε² D), 다른 짝별에서 잰 자리는 그 짝별에서 잰 간격·방향각과 같다', () => {
+    for (const e of [S70_10, XCEL70]) {
+      const f = frameOf(e, 4, 37, SIZES[1]);
+      const d = doubleDetail(eps, f.optics, f.shownFieldDeg);
+      expect(d.components.map((c) => `${c.label}:${c.tier}:${c.inField}`)).toEqual(['ε¹ B:split:true', 'ε² C:split:true', 'ε² D:split:true']);
+      const r = run((ctx) => drawDouble(ctx, f, inp(eps)), f);
+      const B = comp(eps, 'ε¹ B');
+      const C = comp(eps, 'ε² C');
+      const D = comp(eps, 'ε² D');
+      const ang = (c: DoubleComponent) => ({ e: c.sepArcsec * Math.sin(c.paDeg * DEG), n: c.sepArcsec * Math.cos(c.paDeg * DEG) });
+      const pB = px(f, ang(B).e, ang(B).n);
+      const pC = px(f, ang(B).e + ang(C).e, ang(B).n + ang(C).n);
+      const pD = px(f, ang(B).e + ang(C).e + ang(D).e, ang(B).n + ang(C).n + ang(D).n);
+      const dots = filledCircles(r.draws);
+      const near = (p: { x: number; y: number }) => dots.filter((c) => Math.hypot(c.cx - p.x, c.cy - p.y) <= 0.01);
+      for (const [name, p] of [['B', pB], ['C', pC], ['D', pD]] as const) expect(near(p).length, `${e.kind} ${name}`).toBeGreaterThanOrEqual(1);
+      // C−B 와 D−C 는 그 짝별에서 잰 간격·방향각(화면의 벡터는 같은 회전)
+      const vC = fieldOffsetDeg(C.sepArcsec / 3600, C.paDeg, f.zenithAngleDeg, f.optics.orientation);
+      const vD = fieldOffsetDeg(D.sepArcsec / 3600, D.paDeg, f.zenithAngleDeg, f.optics.orientation);
+      expect(pC.x - pB.x).toBeCloseTo(f.px(vC.x), 9);
+      expect(pC.y - pB.y).toBeCloseTo(f.px(vC.y), 9);
+      expect(pD.x - pC.x).toBeCloseTo(f.px(vD.x), 9);
+      expect(pD.y - pC.y).toBeCloseTo(f.px(vD.y), 9);
+      expect(r.texts).not.toContain(outOfFieldNote('ε² C'));
+    }
+  });
+
+  it.runIf(HAS_WDS)('엡실론: 확대해서 시야 밖으로 나간 짝별은 그리지 않고 한 번씩 안내한다', () => {
+    const f = frameOf(XCEL8, 16, 37, SIZES[1]);
+    const r = run((ctx) => drawDouble(ctx, f, inp(eps)), f);
+    expect(r.texts.filter((x) => OUT_NOTE.test(x)).sort()).toEqual([outOfFieldNote('ε² C'), outOfFieldNote('ε² D')].sort());
+    expect(r.result.notes).toContainEqual({ text: outOfFieldNote('ε² C'), basis: 'calculated' });
+    const dots = dotsNearCentre(r.draws, f, f.radiusPx);
+    for (const d of dots) expect(Math.hypot(d.cx - f.cx, d.cy - f.cy)).toBeLessThanOrEqual(f.radiusPx);
+  });
+});

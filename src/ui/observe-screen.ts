@@ -140,11 +140,19 @@ function makeRow(label: string): NumberRow {
 
 const ROW_LABELS = [
   '배율', '실제 시야', '구경', '사출동공', '집광력', '분해능', '가장 작은 세부', '한계 등급',
-  '지금 하늘에서의 한계 등급', '최대 유효 배율', '상의 방향', '대상의 겉보기 크기',
+  '지금 하늘에서의 한계 등급', '최대 유효 배율', '상의 방향', '대상의 밝기', '대상의 겉보기 크기',
 ] as const;
+const NO_MAG_TEXT = '이 대상은 밝기 자료가 없어';
 const DOUBLE_LABEL = '별 사이 간격';
 const SIZE_LABEL = '대상의 겉보기 크기';
 type RowLabel = (typeof ROW_LABELS)[number];
+
+/** 대상의 밝기(등급)와 그 근거. 행성과 달은 그때의 계산, 그 밖에는 자료의 값(출처 있음, B 대역이면 그렇다고 적는다). 자료가 없으면 안내만(근거 없음). */
+function apparentMagnitude(t: Target, place: Place, when: Date): { value: string; basis: Basis | null } {
+  if (t.body) return { value: `${minus(bodyState(t.body, place, when).magnitude.toFixed(1))}등급`, basis: 'calculated' };
+  if (t.mag === null) return { value: NO_MAG_TEXT, basis: null };
+  return { value: `${minus(t.mag.toFixed(1))}등급${t.magBand === 'B' ? ' (B 대역)' : ''}`, basis: 'cited' };
+}
 
 /** 대상의 겉보기 크기와 그 근거. 크기 자료가 없으면 null. */
 function apparentSize(t: Target, place: Place, when: Date): { label: string; value: string; basis: Basis } | null {
@@ -344,6 +352,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setRow('지금 하늘에서의 한계 등급', `${minus(limitingMag.toFixed(1))}등급`, 'assumed');
     setRow('최대 유효 배율', isEye ? '맨눈이라 해당 없어' : `${Math.round(o.maxUsefulMagnification)}배`, 'derived');
     setRow('상의 방향', ORIENTATION_TEXT[o.orientation], 'derived');
+    const mag = apparentMagnitude(t, place, when);
+    setRow('대상의 밝기', mag.value, mag.basis);
     const size = apparentSize(t, place, when);
     setText(rows['대상의 겉보기 크기'].label, size ? size.label : SIZE_LABEL);
     setRow('대상의 겉보기 크기', size ? size.value : NO_SIZE_TEXT, size ? size.basis : null);

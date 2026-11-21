@@ -490,11 +490,16 @@ describe('fix round 1', () => {
       expect(s.ring).toBe('none');
       expect(s.steps.some((x) => x.id === 'saturn-ring-guide')).toBe(false);
       const edge = s.steps.find((x) => x.id === 'saturn-ring-edge-on');
-      expect(edge?.basis).toBe('cited');
+      // |기울기| < 3° 라서 보여 주는 것(가정의 규칙)이므로 근거는 가정이다. 출처는 "옆으로 서면 거의 사라진다"는 사실에 대해서만 있다.
+      expect(edge?.basis).toBe('assumed');
       expect(edge?.sourceUrl).toBe('https://www.celestron.com/blogs/knowledgebase/the-ultimate-guide-to-observing-saturn');
       expect(edge?.textKo).toBe('고리가 옆으로 서 있어서 거의 안 보여.');
       expect(s.steps.some((x) => x.textKo.includes('귀'))).toBe(false);
     }
+    // 3° 이상: 틈(4.6″)은 d(2.67″) 이상인데 짧은 지름(2.09″)이 d 보다 작다 — 규칙(계산)이 말하는 옆으로 섬이라 출처 있음이다
+    const rule = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 3 }, T70_20.o);
+    expect(rule.ring).toBe('ears');
+    expect(rule.steps.find((x) => x.id === 'saturn-ring-edge-on')?.basis).toBe('cited');
     const open = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, T8_25.o);
     expect(open.steps.some((x) => x.id === 'saturn-ring-guide')).toBe(true);
     expect(open.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);

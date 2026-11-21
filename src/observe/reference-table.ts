@@ -12,7 +12,7 @@ export const TABLE_MOON_DIAMETER_DEG = 0.5;
 export const TABLE_SATURN_RING_MAJOR_ARCSEC = 40;
 export const TABLE_SATURN_TILT_DEG = 20;
 export const TABLE_DOUBLE_IDS = ['albireo', 'mizar', 'epsilon-lyrae', 'almach', 'acrux'] as const;
-export const TABLE_CLUSTER_ID = 'pleiades';
+export const TABLE_CLUSTER_IDS = ['pleiades', 'hyades', 'beehive', 'double-cluster', 'jewel-box'] as const;
 /** 행성 표의 표본(각지름 ″, 조명 비율, 등급). 실제 어느 날의 값이 아니라 단계의 경계를 보이려고 고른 값이다. */
 export const TABLE_PLANETS: { label: string; body: BodyId; diamArcsec: number; fraction: number; mag: number }[] = [
   { label: '금성 40″·조명 0.25', body: 'venus', diamArcsec: 40, fraction: 0.25, mag: -4.5 },
@@ -102,10 +102,11 @@ export function renderReferenceTable(): string {
     ),
   );
 
-  const cluster = targetById(TABLE_CLUSTER_ID);
-  if (cluster) {
+  for (const cluster of TABLE_CLUSTER_IDS.map((id) => targetById(id)).filter((t): t is Target => t !== undefined)) {
     const merged = mergedStarsFor(cluster);
-    parts.push(`### 산개성단 (${cluster.nameKo}, 어두운 밤의 기준 한계 등급)`);
+    const size = cluster.sizeArcmin ? `긴 지름 ${n(cluster.sizeArcmin.major, 1).replace(/\.0$/, '')}′` : '크기 자료 없음';
+    const mag = cluster.mag === null ? '밝기 자료 없음' : `${n(cluster.mag, 1)}등급`;
+    parts.push(`### 산개성단 (${cluster.nameKo}, ${size}, ${mag}, 어두운 밤의 기준 한계 등급)`);
     parts.push(
       table(
         ['장비', '한계 등급', '보이는 별의 수', '성단이 시야에 다 들어옴', '자료의 한계'],

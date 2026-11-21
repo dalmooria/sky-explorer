@@ -363,6 +363,29 @@ describe('수치', () => {
     expect(rows()['대상의 겉보기 크기']).toBeDefined();
     expect(rows()['별 사이 간격']).toBeUndefined();
   });
+  test('대상의 밝기: 자료의 등급은 출처 있음, 행성과 달은 그때의 계산, 밝기 자료가 없는 성단은 안내(근거 없음). 줄은 겉보기 크기/별 사이 간격 바로 앞', () => {
+    buildWith(NAKED_EYE, 'pleiades');
+    expect(rows()['대상의 밝기']).toMatchObject({ value: '1.2등급', basis: '출처 있음' });
+    buildWith(NAKED_EYE, 'albireo');
+    expect(rows()['대상의 밝기']).toMatchObject({ value: '3.2등급', basis: '출처 있음' });
+    for (const id of ['hyades', 'jewel-box', 'double-cluster']) {
+      buildWith(NAKED_EYE, id);
+      expect(TARGETS.find((t) => t.id === id)!.mag, id).toBeNull();
+      expect(rows()['대상의 밝기'], id).toMatchObject({ value: '이 대상은 밝기 자료가 없어', basis: '' });
+    }
+    buildWith(NAKED_EYE, 'carina-nebula');
+    expect(rows()['대상의 밝기']).toMatchObject({ value: '3.0등급 (B 대역)', basis: '출처 있음' }); // B 등급을 V 등급처럼 보이지 않는다
+    buildWith(NAKED_EYE, 'saturn');
+    expect(rows()['대상의 밝기'].basis).toBe('계산');
+    expect(rows()['대상의 밝기'].value).toMatch(/^[−0-9.]+등급$/);
+    // 줄 순서: 상의 방향 → 대상의 밝기 → 대상의 겉보기 크기(이중성은 별 사이 간격)
+    for (const id of ['pleiades', 'albireo']) {
+      buildWith(NAKED_EYE, id);
+      const labels = [...root().querySelectorAll('.os-row-label')].map((e) => e.textContent);
+      const i = labels.indexOf('대상의 밝기');
+      expect(labels.slice(i - 1, i + 2)).toEqual(['상의 방향', '대상의 밝기', id === 'albireo' ? '별 사이 간격' : '대상의 겉보기 크기']);
+    }
+  });
   test('크기 자료가 없는 대상은 "이 대상은 크기 자료가 없어"', () => {
     // 크기도 각지름도 이중성 간격도 없는 가짜 대상을 쓰는 대신, 모든 실제 대상이 어느 한 값을 갖는지 확인한다
     for (const t of TARGETS) {

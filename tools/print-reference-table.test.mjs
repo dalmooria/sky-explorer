@@ -24,10 +24,12 @@ describe('observing reference document', () => {
     expect(tableBlock().trim()).toBe(renderReferenceTable().trim());
   });
 
-  it('has five tables of 12 combinations (moon, Saturn, doubles, cluster, planets)', () => {
+  it('has nine tables of 12 combinations (moon, Saturn, doubles, five open clusters, planets)', () => {
     const block = tableBlock();
-    expect(block.match(/^### /gm)).toHaveLength(5);
-    expect(block.match(/^\| 맨눈 \|/gm)).toHaveLength(5);
+    expect(block.match(/^### /gm)).toHaveLength(9);
+    expect(block.match(/^\| 맨눈 \|/gm)).toHaveLength(9);
+    for (const name of ['플레이아데스', '히아데스', '벌집성단', '이중성단', '보석상자성단']) expect(block).toContain(`산개성단 (${name},`);
+    for (const name of ['알비레오', '미자르와 알코르', '거문고자리 엡실론', '알마크', '남십자자리 알파']) expect(block).toContain(`${name} `);
   });
 
   it('has the owner check list and the cited Epsilon Lyrae override, without the unsourced remark', () => {

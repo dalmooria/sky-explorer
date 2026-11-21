@@ -46,13 +46,14 @@ const flux = (mag: number) => Math.pow(10, -0.4 * mag);
 
 export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
   const t = input.target;
-  const notes: Note[] = [];
+  const extra: Note[] = [];
   const addNote = (n: Note) => {
-    if (!notes.some((m) => m.text === n.text)) notes.push(n);
+    if (!extra.some((m) => m.text === n.text)) extra.push(n);
   };
-  if (!t.star || !t.double) return { notes };
+  if (!t.star || !t.double) return { notes: extra };
   const detail = doubleDetail(t, frame.optics, frame.shownFieldDeg);
-  for (const s of detail.steps) addNote({ text: s.textKo, basis: s.basis });
+  /** 갈라 그릴 수 없어 한 점으로 합친 짝별: 그 짝의 "갈라져 보여." 단계 문장은 보이지 않는다(안내 하나만). */
+  const mergedLabels = new Set<string>();
 
   const centre = starAtEpoch(t.star, input.when);
   const comps = t.double.components;
@@ -95,7 +96,10 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   }
 
   // 화면 자리(px)와 반지름
-  const placed = new Map<string, { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean; mergedAway?: boolean }>();
+  const placed = new Map<
+    string,
+    { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean; mergedAway?: boolean; trueX?: number; trueY?: number; trueR?: number }
+  >();
   for (const g of groups.values()) {
     const sepDeg = Math.hypot(g.east, g.north) / 3600;
     const paDeg = (Math.atan2(g.east, g.north) * 180) / Math.PI;
@@ -137,8 +141,13 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     const a = placed.get(find(c.label));
     const b = placed.get(find(c.from));
     if (!a || !b || a === b) continue;
-    const d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (d >= a.r + b.r + SPLIT_MIN_GAP_PX) continue;
+    // 앞서 합쳐진 별은 합친 자리가 아니라 그 별의 참 자리와 크기로 잰다
+    const ax = a.trueX ?? a.x;
+    const ay = a.trueY ?? a.y;
+    const bx = b.trueX ?? b.x;
+    const by = b.trueY ?? b.y;
+    const d = Math.hypot(ax - bx, ay - by);
+    if (d >= (a.trueR ?? a.r) + (b.trueR ?? b.r) + SPLIT_MIN_GAP_PX) continue;
     if (frame.zoom < 16) {
       addNote({ text: ZOOM_HINT });
       continue;
@@ -147,12 +156,16 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
       // 0.5px 점으로도 1px 틈을 낼 수 없다: 이 화면에서는 한 점(밝기 중심, 빛을 더한 등급, 더 밝은 별의 색)으로 그린다
       const fa = flux(a.mag);
       const fb = flux(b.mag);
+      b.trueX ??= b.x;
+      b.trueY ??= b.y;
+      b.trueR ??= b.r;
       b.x = (a.x * fa + b.x * fb) / (fa + fb);
       b.y = (a.y * fa + b.y * fb) / (fa + fb);
       if (a.mag < b.mag) b.ci = a.ci;
       b.mag = -2.5 * Math.log10(fa + fb);
       b.r = starRadiusPx(b.mag, frame.limitingMag, frame.radiusPx);
       a.mergedAway = true;
+      mergedLabels.add(c.label);
       addNote({ text: CANNOT_SPLIT_NOTE, basis: 'assumed' });
       continue;
     }
@@ -173,5 +186,16 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   }
   const order = [...placed.values()].filter((g) => g.inField && !g.mergedAway && g.mag <= frame.limitingMag).sort((a, b) => b.mag - a.mag);
   for (const g of order) fillDot(ctx, g.x, g.y, g.r, starColor(g.ci));
+  // 단계 문장(합친 짝은 뺀다), 그다음 이 그림이 덧붙인 안내
+  const hidden = new Set<string>();
+  for (const l of mergedLabels) hidden.add(`double-${l}`);
+  if (mergedLabels.has('Alcor')) hidden.add('double-alcor-cited');
+  if (mergedLabels.has('ε² C')) hidden.add('double-epsilon-cited');
+  const notes: Note[] = [];
+  for (const st of detail.steps) {
+    if (hidden.has(st.id) || notes.some((m) => m.text === st.textKo)) continue;
+    notes.push({ text: st.textKo, basis: st.basis });
+  }
+  for (const n of extra) if (!notes.some((m) => m.text === n.text)) notes.push(n);
   return { notes };
 }
