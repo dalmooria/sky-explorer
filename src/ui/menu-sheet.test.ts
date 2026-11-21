@@ -102,6 +102,14 @@ describe('menu sheet', () => {
     for (const other of ['onJournal', 'onSkyCompare', 'onMission'] as const) if (other !== name) expect(cb[other]).not.toHaveBeenCalled();
   });
 
+  test('a second click on the same item after the menu closed does not call the callback again', () => {
+    menu.open();
+    const b = btn('도감');
+    click(b);
+    click(b);
+    expect(cb.onJournal).toHaveBeenCalledTimes(1);
+  });
+
   test('"닫기" and Escape close it and focus returns to the trigger', () => {
     menu.open();
     click(btn('닫기'));

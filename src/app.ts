@@ -402,6 +402,7 @@ export function createApp(deps: AppDeps): App {
     onSkyCompare: () => openSkyCompare(),
     onMission: () => openMission(),
     returnFocus: () => hud.menuButton.focus(),
+    canOpen: () => !(ov.anyScreenOpen() || ov.anyModalOpen()),
   });
   menu = menuSheet;
   disposers.push(() => menuSheet.destroy());
@@ -421,7 +422,10 @@ export function createApp(deps: AppDeps): App {
     if (ids.length > 0) {
       menu?.close(); // 메뉴와 대상 시트는 한 번에 하나
       targetSheet.show(ids);
-    } else targetSheet.hide();
+    } else {
+      menu?.close();
+      targetSheet.hide();
+    }
   };
 
   // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.

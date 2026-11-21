@@ -67,14 +67,12 @@ describe('activity bar', () => {
   test('hidden slots are hidden by the attribute, and setActive on an already-active id is a no-op', () => {
     bar.setActive('mission', true);
     expect(bar.slot('compare').hasAttribute('hidden')).toBe(true);
-    const log: string[] = [];
-    const mo = new MutationObserver((rs) => rs.forEach((r) => log.push(r.attributeName ?? '')));
+    const mo = new MutationObserver(() => {});
     mo.observe(row(), { attributes: true, subtree: true });
     bar.setActive('mission', true);
     bar.setActive('compare', false);
     expect(mo.takeRecords()).toEqual([]);
     mo.disconnect();
-    expect(log).toEqual([]);
   });
 
   test('the whole row hides while a screen is open and comes back when it closes', () => {
@@ -108,11 +106,14 @@ describe('activity bar', () => {
     expect(row().hidden).toBe(false);
   });
 
-  test('destroy removes the row and stops listening', () => {
+  test('destroy removes the row and stops listening: a later screen does not change the row', () => {
     bar.setActive('guide', true);
+    const r = row();
+    expect(r.hidden).toBe(false);
     bar.destroy();
     expect(host.querySelector('.activity-bar')).toBeNull();
     const screen = overlays.register('map', 'screen', () => {});
-    expect(() => screen.opened()).not.toThrow();
+    screen.opened();
+    expect(r.hidden).toBe(false); // 듣고 있었다면 숨었을 것이다
   });
 });

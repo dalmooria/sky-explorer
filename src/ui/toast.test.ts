@@ -12,14 +12,16 @@ afterEach(() => {
   vi.useRealTimers();
   document.body.replaceChildren();
 });
-const el = () => document.querySelector<HTMLElement>('.toast')!;
+const wrap = () => document.querySelector<HTMLElement>('.toast')!;
+const el = () => wrap().querySelector<HTMLElement>('.toast-box')!;
 
 describe('toast', () => {
   test('one status element in the container, hidden while idle', () => {
     expect(document.querySelectorAll('.toast')).toHaveLength(1);
-    expect(el().parentElement).toBe(document.body);
-    expect(el().getAttribute('role')).toBe('status');
-    expect(el().getAttribute('aria-live')).toBe('polite');
+    expect(wrap().parentElement).toBe(document.body);
+    expect(wrap().getAttribute('role')).toBe('status');
+    expect(wrap().getAttribute('aria-live')).toBe('polite');
+    expect(wrap().hidden).toBe(false); // 늘 그려진다: 읽어 주는 장치가 새 글을 알 수 있게
     expect(el().hidden).toBe(true);
   });
 
@@ -58,6 +60,7 @@ describe('toast', () => {
     expect(el().textContent).toBe('<b>굵게</b><img src=x onerror=alert(1)>');
     expect(el().querySelector('b, img')).toBeNull();
     expect(el().children).toHaveLength(0);
+    expect(wrap().querySelectorAll('*')).toHaveLength(1); // 안쪽 상자 하나뿐
   });
 
   test('an empty text hides it and clears the pending timer', () => {

@@ -20,6 +20,8 @@ export interface MenuSheetDeps {
   onMission(): void;
   /** 사용자가 닫았을 때(닫기, Escape, 항목 선택) 초점을 돌려줄 곳: "메뉴" 단추. 부모가 닫은 때는 옮기지 않는다. */
   returnFocus?: () => void;
+  /** false 면 열지 않는다(화면이나 대화 상자가 열려 있을 때). 없으면 늘 연다. */
+  canOpen?: () => boolean;
 }
 
 const TITLE = '메뉴';
@@ -43,6 +45,7 @@ export function createMenuSheet(deps: MenuSheetDeps): MenuSheet {
   const choose = (text: string, call: () => void) => {
     const b = button('ctl-btn ms-item', text);
     b.addEventListener('click', () => {
+      if (!opened) return; // 이미 닫혔다: 두 번째 누름이 콜백을 또 부르지 않게
       close();
       call();
     });
@@ -96,7 +99,7 @@ export function createMenuSheet(deps: MenuSheetDeps): MenuSheet {
 
   return {
     open() {
-      if (opened) return;
+      if (opened || !(deps.canOpen?.() ?? true)) return;
       for (const sync of syncs) sync(); // 다른 곳에서 바뀐 설정을 비춘다
       opened = true;
       root.hidden = false;

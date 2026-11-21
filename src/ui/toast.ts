@@ -8,12 +8,16 @@ export const TOAST_MS = 4000;
 
 /** 작은 알림. 한 번에 하나만 보이고, 화면 읽기 장치에 정중하게(polite) 알린다. 자리는 toast.css. */
 export function createToast(deps: { container: HTMLElement }): Toast {
+  // 읽어 주는 장치가 새 글을 알리려면 알림 영역이 늘 그려져 있어야 한다: 바깥 영역은 그대로 두고 안쪽 상자만 켜고 끈다.
+  const wrap = document.createElement('div');
+  wrap.className = 'toast';
+  wrap.setAttribute('role', 'status');
+  wrap.setAttribute('aria-live', 'polite');
   const el = document.createElement('div');
-  el.className = 'toast';
-  el.setAttribute('role', 'status');
-  el.setAttribute('aria-live', 'polite');
+  el.className = 'toast-box';
   el.hidden = true;
-  deps.container.append(el);
+  wrap.append(el);
+  deps.container.append(wrap);
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   const clear = () => {
@@ -39,7 +43,7 @@ export function createToast(deps: { container: HTMLElement }): Toast {
     },
     destroy() {
       clear();
-      el.remove();
+      wrap.remove();
     },
   };
 }

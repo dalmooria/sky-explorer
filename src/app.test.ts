@@ -1153,6 +1153,88 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('false');
   });
 
+  test('the "올려다보면 하늘 보기" toggle reaches the explorer: off keeps walk mode when looking up, on switches', () => {
+    openMenu();
+    click(inMenu('올려다보면 하늘 보기')); // off
+    app.explorer.look(0, 400);
+    expect(app.explorer.state().mode).toBe('walk');
+    app.explorer.look(0, -400);
+    click(inMenu('올려다보면 하늘 보기')); // on
+    app.explorer.look(0, 400);
+    expect(app.explorer.state().mode).toBe('sky');
+  });
+
+  test('a stored autoSkyView=false reaches the explorer at startup', () => {
+    app.destroy();
+    document.body.replaceChildren();
+    canvas = document.createElement('div');
+    canvas.id = 'sky';
+    Object.defineProperty(canvas, 'clientWidth', { value: 800 });
+    Object.defineProperty(canvas, 'clientHeight', { value: 400 });
+    document.body.append(canvas);
+    start({ [SETTINGS_KEY]: JSON.stringify({ autoSkyView: false }) });
+    app.explorer.look(0, 400);
+    expect(app.explorer.state().mode).toBe('walk');
+  });
+
+  test('a second click on an item that already closed the menu does not call the callback twice', () => {
+    openMenu();
+    const b = inMenu('도감');
+    click(b);
+    click(b);
+    expect(q('.toast').textContent).toBe('아직 준비 중이야.');
+    expect(app.menu.isOpen()).toBe(false);
+  });
+
+  test('the menu does not open while a screen or a modal is open', () => {
+    click(q('.ctl-place')); // map
+    app.menu.open();
+    expect(app.overlays.isOpen('menu-sheet')).toBe(false);
+    expect(app.menu.isOpen()).toBe(false);
+    click(q('.ctl-place'));
+    app.menu.open();
+    expect(app.menu.isOpen()).toBe(true);
+    app.menu.close();
+    const modal = app.overlays.register('test-modal', 'modal', () => {});
+    modal.opened();
+    app.menu.open();
+    expect(app.menu.isOpen()).toBe(false);
+    modal.closed();
+  });
+
+  test('a sky tap that hits nothing closes the menu too', () => {
+    openMenu();
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 500, clientY: 300 });
+      Object.defineProperty(e, 'pointerId', { value: 9 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    }
+    expect(app.menu.isOpen()).toBe(false);
+  });
+
+  test('aria-expanded of "메뉴" follows 닫기, a chosen item and the target sheet replacing the menu', () => {
+    openMenu();
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('true');
+    click(inMenu('닫기'));
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
+    openMenu();
+    click(inMenu('미션'));
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
+    openMenu();
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById('saturn')!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) => (Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null));
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(e, 'pointerId', { value: 11 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    }
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
+  });
+
   test.each(['도감', '하늘 비교', '미션'])('"%s" closes the menu and shows the toast "아직 준비 중이야."', (text) => {
     openMenu();
     click(inMenu(text));
