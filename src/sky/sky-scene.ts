@@ -129,6 +129,8 @@ export class SkyScene {
   private climate: Climate = 'temperate';
   private groundLevel = groundLight(-90);
   private rendering = true;
+  /** 멈춘 동안 들어온 장소·순간이 아직 층에 적용되지 않았다. */
+  private conditionsStale = false;
   private readonly frameListeners = new Set<(dtMs: number) => void>();
   /** 이미 오류를 한 번 남긴 듣는 함수(프레임마다 로그가 쌓이지 않게). */
   private readonly failedListeners = new WeakSet<(dtMs: number) => void>();
@@ -200,6 +202,11 @@ export class SkyScene {
 
   update(place: Place, when: Date): void {
     this.conditions = { place, when };
+    // 그리기를 멈춘 동안(지도가 덮은 동안)에는 마지막 값만 적어 둔다. 다시 그리기 시작할 때 한 번 적용한다.
+    if (!this.rendering) {
+      this.conditionsStale = true;
+      return;
+    }
     this.applyConditions();
   }
 
@@ -249,6 +256,7 @@ export class SkyScene {
     }
     if (this.disposed || this.contextLost) return; // 컨텍스트가 되살아나면 그때 다시 돈다
     this.lastFrameTime = null;
+    if (this.conditionsStale) this.applyConditions();
     this.renderNow();
     this.scheduleFrame();
   }
@@ -439,6 +447,7 @@ export class SkyScene {
   }
 
   private applyConditions(): void {
+    this.conditionsStale = false;
     if (!this.layers || !this.conditions) return;
     const { place, when } = this.conditions;
     this.climate = climateOf(place);

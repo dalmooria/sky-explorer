@@ -49,6 +49,23 @@ vi.mock('../world/world-layer', async (importOriginal) => {
     },
   };
 });
+/** 천체 층의 update 호출을 센다(층은 진짜로 만든다). */
+const bodyUpdates = vi.hoisted(() => ({ calls: [] as Array<{ place: unknown; when: Date }> }));
+vi.mock('./bodies-layer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./bodies-layer')>();
+  return {
+    ...actual,
+    createBodiesLayer: (...args: Parameters<typeof actual.createBodiesLayer>) => {
+      const layer = actual.createBodiesLayer(...args);
+      const update = layer.update.bind(layer);
+      layer.update = (place, when) => {
+        bodyUpdates.calls.push({ place, when });
+        return update(place, when);
+      };
+      return layer;
+    },
+  };
+});
 const lastWorld = () => (worlds as WorldRecord[])[worlds.length - 1];
 
 const star = (hip: number, raHours: number, decDeg: number, mag: number): Star => ({
@@ -832,5 +849,44 @@ describe('world layer', () => {
     const w = lastWorld();
     scene.dispose();
     expect(w.dispose).toHaveBeenCalled();
+  });
+});
+
+describe('paused rendering (map open)', () => {
+  const t0 = new Date('2026-11-20T12:00:00Z');
+  const placeNamed = (id: string) => PLACES.find((p) => p.id === id)!;
+  test('updates while paused only store the latest; resuming applies once with the last values', () => {
+    scene.setRendering(false);
+    bodyUpdates.calls.length = 0;
+    for (let i = 1; i <= 60; i++) scene.update(PLACES[0], new Date(t0.getTime() + i * 60_000));
+    scene.update(placeNamed('cairo'), new Date('2026-06-20T10:00:00Z'));
+    expect(bodyUpdates.calls).toHaveLength(0);
+    scene.setRendering(true);
+    expect(bodyUpdates.calls).toHaveLength(1);
+    expect(bodyUpdates.calls[0].when.toISOString()).toBe('2026-06-20T10:00:00.000Z');
+    expect((bodyUpdates.calls[0].place as { id: string }).id).toBe('cairo');
+    expect(lastWorld().climate).toBe('arid');
+    scene.setRendering(true);
+    expect(bodyUpdates.calls).toHaveLength(1);
+  });
+
+  test('resuming without a change applies nothing', () => {
+    scene.setRendering(false);
+    bodyUpdates.calls.length = 0;
+    scene.setRendering(true);
+    expect(bodyUpdates.calls).toHaveLength(0);
+  });
+
+  test('a context restore while paused rebuilds with the latest values and resuming then draws', () => {
+    scene.setRendering(false);
+    scene.update(placeNamed('cairo'), new Date('2026-06-20T10:00:00Z'));
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(lastWorld().climate).toBe('arid');
+    expect(lastWorld().light).toBe(1);
+    const before = renderer.render.mock.calls.length;
+    scene.setRendering(true);
+    expect(renderer.render.mock.calls.length).toBeGreaterThan(before);
+    expect(lastWorld().climate).toBe('arid');
   });
 });
