@@ -1,0 +1,27 @@
+/**
+ * 위 왼쪽 판과 아래 판의 높이(px)를 container 의 CSS 변수로 알린다.
+ * 지도 화면이 이 두 판을 가리지 않게 안쪽 여백을 이 값으로 잡는다.
+ * 판의 크기가 바뀌거나 창 크기가 바뀌면 다시 잰다. 돌려주는 함수가 감시를 멈춘다.
+ */
+export function watchLayoutVars(container: HTMLElement): () => void {
+  let stopped = false;
+  const measure = () => {
+    if (stopped) return;
+    const top = container.querySelector('.ctl-top-left')?.getBoundingClientRect().height ?? 0;
+    const bottom = container.querySelector('.ctl-bottom')?.getBoundingClientRect().height ?? 0;
+    container.style.setProperty('--top-panel-height', `${Math.round(top)}px`);
+    container.style.setProperty('--bottom-panel-height', `${Math.round(bottom)}px`);
+  };
+  measure();
+  window.addEventListener('resize', measure);
+  let observer: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(measure);
+    for (const el of container.querySelectorAll('.ctl-top-left, .ctl-bottom')) observer.observe(el);
+  }
+  return () => {
+    stopped = true;
+    window.removeEventListener('resize', measure);
+    observer?.disconnect();
+  };
+}

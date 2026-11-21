@@ -1,0 +1,66 @@
+/*
+ * 세계 지도 화면. 3D 화면과 위 오른쪽 판을 덮는다(z-index 8).
+ * 위 왼쪽 판과 아래 판(z-index 10)은 그 위에 남아 쓰인다: 안쪽 여백으로 그 자리를 비워 둔다.
+ * 판이 아니므로 흐려지지 않고(.idle-fade 없음) 바탕은 불투명하다.
+ */
+.map-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding:
+    calc(16px + env(safe-area-inset-top) + var(--top-panel-height, 0px))
+    calc(8px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px))
+    calc(8px + env(safe-area-inset-left));
+  color: #f2f5fb;
+  background: #0b1020;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.map-screen[hidden] { display: none; }
+
+.map-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.map-title { margin: 0 auto 0 0; font-size: 17px; }
+
+.map-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: row; gap: 8px; }
+.map-canvas-wrap { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.map-canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; touch-action: manipulation; cursor: pointer; }
+
+.map-side {
+  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.map-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--ui-radius);
+}
+.map-card p, .map-card h3 { margin: 0; }
+.map-card-name { font-size: 18px; }
+.map-card-light { font-weight: 600; }
+.map-here { color: #ffd479; font-weight: 600; }
+.map-candidates, .map-list { display: flex; flex-direction: column; gap: 6px; }
+.map-candidates:empty { display: none; }
+.map-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.map-candidates .ctl-btn { flex: 1 1 auto; }
+
+/* 좁은 화면: 지도 아래에 카드와 목록이 세로로 놓이고 그 부분만 스크롤된다. */
+@media (max-width: 599px) {
+  .map-body { flex-direction: column; }
+  .map-canvas-wrap { flex: 0 0 auto; width: 100%; aspect-ratio: 2 / 1; }
+  .map-side { flex: 1 1 auto; }
+}

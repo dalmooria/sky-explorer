@@ -18,7 +18,7 @@
 }
 .ctl-panel[hidden], .ctl-popover[hidden], .ctl-stopmark[hidden] { display: none; }
 
-.ctl-top-left { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right) - 190px); }
+.ctl-top-left { z-index: 10; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right) - 190px); }
 .ctl-top-right { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 6px; align-items: stretch; width: 132px; }
 /*
  * 아래 받침: 낮 안내와 아래 판을 위에서 아래로 쌓는다. 받침 자체는 흐려지지 않고(아래 판만 .idle-fade),
@@ -26,7 +26,7 @@
  */
 .ctl-dock {
   position: absolute;
-  z-index: 5;
+  z-index: 10; /* 지도 화면(8)보다 위: 지도가 열려도 시간 조절과 안내가 쓰인다 */
   left: calc(8px + env(safe-area-inset-left));
   right: calc(8px + env(safe-area-inset-right));
   bottom: calc(8px + env(safe-area-inset-bottom));
@@ -122,7 +122,7 @@
 /* 흘려보내는 동안에는 멈추는 단추가 흐려지지 않는다. 흐려진 도구도 눌림은 받는다(pointer-events 를 끄지 않는다). */
 body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1; }
 /* 열린 목록은 아래 받침보다 위에 그린다(낮은 가로 화면에서 목록이 아래 판까지 내려올 수 있다). */
-.ctl-top-left.is-open { z-index: 6; }
+.ctl-top-left.is-open { z-index: 11; }
 
 /* 좁은 화면: 아래 조절을 줄로 접는다. */
 @media (max-width: 599px) {

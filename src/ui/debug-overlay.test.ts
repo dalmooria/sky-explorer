@@ -30,6 +30,7 @@ function setup() {
     store: createConditionStore(initialConditions(new Date('2026-11-20T12:00:00Z'))),
     scene: { setOptions: () => {}, setAdaptation: () => {} },
     initialView: { azDeg: 180, altDeg: 35, fovDeg: 70 },
+    onToggleMap: () => {},
   });
   cleanup.push(() => controls.destroy());
   cleanup.push(createDebugOverlay(document.body, fakeCanvas, fakeScene));

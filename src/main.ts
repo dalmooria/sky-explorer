@@ -12,6 +12,10 @@ import { createConditionStore, type ConditionStore, initialConditions } from './
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { createControls } from './ui/controls';
 import './ui/controls.css';
+import { watchLayoutVars } from './ui/layout-vars';
+import { createMapScreen } from './ui/map-screen';
+import './ui/map-screen.css';
+import { PLACES } from './data/places';
 import { createDebugOverlay } from './ui/debug-overlay';
 import { startIdleFade } from './ui/idle-fade';
 import { watchPanelRects } from './ui/panel-rects';
@@ -34,6 +38,11 @@ const debug = new URLSearchParams(window.location.search).get('debug') === '1';
 // `?quality=low`: 빛무리 반지름 절반, 픽셀 비율 상한 1.5. 별의 개수는 같다.
 const quality = qualityFromSearch(window.location.search);
 const maxPixelRatio = QUALITY_SETTINGS[quality].maxPixelRatio;
+
+/** "내 위치" 버튼. 작업 11이 위치 묻기 대화상자를 여기에 채운다. */
+function requestMyLocation(): void {
+  // TODO(작업 11): 대화상자와 위치 받기를 여기서 시작한다.
+}
 
 async function start(): Promise<void> {
   const data = await loadWithRetry(document.body, () => loadSkyData());
@@ -64,7 +73,15 @@ async function start(): Promise<void> {
 
   // 시작: 걷기 시점, 관측 터 가운데에서 남쪽을 본다(P6).
   const initialView: View = { azDeg: 180, altDeg: 0, fovDeg: 70 };
-  const controls = createControls({ container: document.body, store, scene, initialView });
+  let mapScreen: ReturnType<typeof createMapScreen> | null = null;
+  const controls = createControls({
+    container: document.body,
+    store,
+    scene,
+    initialView,
+    onToggleMap: () => (mapScreen?.isOpen() ? mapScreen.close() : mapScreen?.open()),
+    mapOpen: () => mapScreen?.isOpen() ?? false,
+  });
 
   // 조절 판에 비쳐 보이지 않게, 판 안에 든 방위 글자·별자리 이름은 숨긴다. 판의 자리가 바뀔 때만 다시 잰다.
   watchPanelRects(document.body, (rects) => scene.setLabelOccluders(rects));
@@ -111,6 +128,27 @@ async function start(): Promise<void> {
     onSettings: (s) => saveSettings(s),
     touch: touchQuery?.matches ?? false,
   });
+
+  // 세계 지도(P12): 열려 있는 동안 3D 그리기와 걷기·시점 입력을 멈춘다.
+  mapScreen = createMapScreen({
+    container: document.body,
+    store,
+    places: PLACES,
+    onMyLocation: requestMyLocation,
+    onTravel: (place) => {
+      controls.stopPlayback(); // P18
+      store.setPlace(place);
+    },
+    onOpenChange: (open) => {
+      scene.setRendering(!open);
+      keyboard.setEnabled(!open);
+      zones.setEnabled(!open);
+      controls.syncMap();
+      if (!open) document.querySelector<HTMLElement>('.ctl-place')?.focus();
+    },
+  });
+  // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.
+  watchLayoutVars(document.body);
 
   // 한동안 입력이 없으면 조작 도구를 흐리게(작업 9의 도구가 `.idle-fade` 를 단다).
   startIdleFade(document.body);

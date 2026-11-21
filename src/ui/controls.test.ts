@@ -15,11 +15,15 @@ let store: ConditionStore;
 let controls: Controls;
 let scene: { setOptions: Mock<(o: { lines: boolean; names: boolean }) => void>; setAdaptation: Mock<(v: number) => void> };
 let frames: FrameRequestCallback[];
+let mapIsOpen = false;
+let onToggleMap: Mock<() => void>;
 
 function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): void {
   store = createConditionStore(initial);
   scene = { setOptions: vi.fn<(o: { lines: boolean; names: boolean }) => void>(), setAdaptation: vi.fn<(v: number) => void>() };
   frames = [];
+  mapIsOpen = false;
+  onToggleMap = vi.fn<() => void>();
   controls = createControls({
     container: document.body,
     store,
@@ -27,6 +31,8 @@ function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): v
     initialView: { azDeg: 180, altDeg: 35, fovDeg: 70 },
     requestFrame: (cb) => frames.push(cb),
     cancelFrame: () => {},
+    onToggleMap,
+    mapOpen: () => mapIsOpen,
   });
 }
 afterEach(() => {
@@ -48,12 +54,28 @@ describe('controls', () => {
     expect(after).toEqual({ ...before, year: before.year + 1 });
   });
 
-  test('choosing a city calls setPlace and keeps the instant', () => {
-    const t = store.get().instant.getTime();
-    click(byText('서울'));
-    click(byText('시드니'));
-    expect(store.get().place.id).toBe('sydney');
-    expect(store.get().instant.getTime()).toBe(t);
+  test('the city button toggles the map instead of opening a list, and shows its open state', () => {
+    const btn = document.querySelector<HTMLElement>('.ctl-place')!;
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    click(btn);
+    expect(onToggleMap).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll('.ctl-item').length).toBe(1); // 날짜 고르기의 "닫기"만 있다
+    mapIsOpen = true;
+    controls.syncMap();
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    mapIsOpen = false;
+    controls.syncMap();
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('Escape closing the date picker marks the event handled so the map stays open', () => {
+    click(document.querySelector('.ctl-date')!);
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    const again = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(false);
   });
 
   test('date picker only offers 1900..2100 and adapts day count to the month', () => {
@@ -156,7 +178,7 @@ describe('controls', () => {
       controls.destroy();
       document.body.replaceChildren();
       store = createConditionStore(initialConditions(new Date('2026-11-20T03:00:00Z')));
-      controls = createControls({ container: document.body, store, scene, initialView: { azDeg: 0, altDeg: 0, fovDeg: 70 }, now: () => new Date() });
+      controls = createControls({ container: document.body, store, scene, initialView: { azDeg: 0, altDeg: 0, fovDeg: 70 }, now: () => new Date(), onToggleMap });
       click(byText('지금'));
       expect(store.get().instant.toISOString()).toBe('2027-03-04T05:06:00.000Z');
     } finally {
@@ -297,13 +319,15 @@ describe('daytime guidance', () => {
     expect(document.querySelector('.ctl-bottom')!.classList.contains('idle-fade')).toBe(true);
   });
 
-  test('hidden while the city list or the date picker is open, back when it closes', () => {
+  test('hidden while the map or the date picker is open, back when it closes', () => {
     setup({ place: PLACES[0], instant: new Date('2026-11-20T03:00:00Z') });
     const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
     expect(guidance.hidden).toBe(false);
-    click(byText('서울')); // 도시 목록 열기
+    mapIsOpen = true; // 지도 열기
+    controls.syncMap();
     expect(guidance.hidden).toBe(true);
-    click(byText('서울')); // 닫기
+    mapIsOpen = false; // 닫기
+    controls.syncMap();
     expect(guidance.hidden).toBe(false);
     click(document.querySelector('.ctl-date')!);
     expect(guidance.hidden).toBe(true);
@@ -420,14 +444,5 @@ describe('playback buttons', () => {
     day.value = '3';
     day.dispatchEvent(new Event('change'));
     expect(night.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  test('changing the city stops playback', () => {
-    const night = byText('하룻밤 흘려보내기');
-    click(night);
-    click(byText('서울'));
-    click(byText('시드니'));
-    expect(night.getAttribute('aria-pressed')).toBe('false');
-    expect(store.get().place.id).toBe('sydney');
   });
 });

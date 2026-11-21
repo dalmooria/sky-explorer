@@ -1,7 +1,6 @@
 import { bodyState } from '../astro/bodies';
 import { darkestInstant, nextDarkInstant, starVisibility } from '../astro/sky-light';
 import type { Place } from '../astro/types';
-import { PLACES } from '../data/places';
 import type { ConditionStore } from '../state/conditions';
 import type { SkyScene, View } from '../sky/sky-scene';
 import { DEFAULT_SKY_OPTIONS } from '../sky/sky-options';
@@ -33,11 +32,17 @@ export interface ControlsDeps {
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
   now?: () => Date;
+  /** 도시 버튼: 세계 지도를 열고 닫는다. */
+  onToggleMap: () => void;
+  /** 지도가 열려 있는가. 도시 버튼의 aria-expanded 와 낮 안내 숨김에 쓴다. */
+  mapOpen?: () => boolean;
 }
 
 export interface Controls {
   setView(view: View): void;
   stopPlayback(): void;
+  /** 지도가 열리거나 닫힌 뒤에 부른다: 도시 버튼의 열림 표시와 낮 안내를 다시 맞춘다. */
+  syncMap(): void;
   destroy(): void;
 }
 
@@ -81,22 +86,6 @@ export function createControls(deps: ControlsDeps): Controls {
   const header = div('ctl-row');
   header.append(placeBtn, dateBtn);
 
-  const placeList = div('ctl-popover');
-  placeList.hidden = true;
-  placeList.setAttribute('role', 'group');
-  placeList.setAttribute('aria-label', '도시 고르기');
-  const placeButtons = new Map<string, HTMLButtonElement>();
-  for (const p of PLACES) {
-    const b = button('ctl-btn ctl-item', p.nameKo);
-    b.addEventListener('click', () => {
-      stopPlayback();
-      store.setPlace(p);
-      setOpen(null);
-    });
-    placeButtons.set(p.id, b);
-    placeList.appendChild(b);
-  }
-
   const picker = createDatePicker(
     tz,
     () => store.get().instant,
@@ -111,27 +100,34 @@ export function createControls(deps: ControlsDeps): Controls {
   const pickerClose = button('ctl-btn ctl-item', '닫기');
   pickerClose.addEventListener('click', () => setOpen(null));
   pickerPanel.append(picker.element, pickerClose);
-  topLeft.append(header, placeList, pickerPanel);
+  topLeft.append(header, pickerPanel);
 
-  type Open = 'place' | 'date' | null;
-  let open: Open = null;
-  function setOpen(which: Open): void {
+  const mapIsOpen = () => deps.mapOpen?.() ?? false;
+  let open: 'date' | null = null;
+  function setOpen(which: 'date' | null): void {
     open = which;
-    placeList.hidden = which !== 'place';
     pickerPanel.hidden = which !== 'date';
-    placeBtn.setAttribute('aria-expanded', String(which === 'place'));
     dateBtn.setAttribute('aria-expanded', String(which === 'date'));
     topLeft.classList.toggle('is-open', which !== null);
-    // 낮 안내가 열린 목록을 가리지 않게 목록이 열린 동안에는 숨긴다.
+    // 낮 안내가 열린 날짜 고르기를 가리지 않게 열린 동안에는 숨긴다.
     renderGuidance();
   }
-  placeBtn.addEventListener('click', () => setOpen(open === 'place' ? null : 'place'));
+  function syncMap(): void {
+    placeBtn.setAttribute('aria-expanded', String(mapIsOpen()));
+    renderGuidance();
+  }
+  placeBtn.addEventListener('click', () => {
+    setOpen(null);
+    deps.onToggleMap();
+    syncMap();
+  });
   dateBtn.addEventListener('click', () => setOpen(open === 'date' ? null : 'date'));
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && open) {
-      const was = open;
       setOpen(null);
-      (was === 'place' ? placeBtn : dateBtn).focus();
+      dateBtn.focus();
+      // 지도 화면이 같은 Escape 로 닫히지 않게 처리했음을 알린다.
+      e.preventDefault();
     }
   };
   document.addEventListener('keydown', onKey);
@@ -280,16 +276,12 @@ export function createControls(deps: ControlsDeps): Controls {
     placeBtn.setAttribute('aria-label', `도시: ${c.place.nameKo}. 눌러서 바꾸기`);
     dateBtn.textContent = `${l.year}년 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
     dateBtn.setAttribute('aria-label', `${dateBtn.textContent}. 눌러서 날짜 고르기`);
-    for (const [id, b] of placeButtons) {
-      if (id === c.place.id) b.setAttribute('aria-current', 'true');
-      else b.removeAttribute('aria-current');
-    }
     picker.sync(l);
     renderTime();
     renderGuidance();
   }
   function renderGuidance(): void {
-    if (playMode !== 'off' || open !== null) {
+    if (playMode !== 'off' || open !== null || mapIsOpen()) {
       guidance.hidden = true;
       return;
     }
@@ -377,6 +369,7 @@ export function createControls(deps: ControlsDeps): Controls {
   return {
     setView: renderCompass,
     stopPlayback,
+    syncMap,
     destroy() {
       stopPlayback();
       unsubscribe();
