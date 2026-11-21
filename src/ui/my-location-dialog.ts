@@ -30,6 +30,8 @@ export function openMyLocationDialog(deps: {
   onChooseCity: () => void;
   /** 닫을 때 초점을 돌려줄 곳. 없으면 열기 전에 초점이 있던 곳. */
   returnFocus?: HTMLElement | null;
+  /** 어떤 이유로든 대화 상자가 닫힐 때 한 번 불린다. */
+  onClosed?: () => void;
 }): { close(): void } {
   const previous = deps.returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
@@ -43,8 +45,8 @@ export function openMyLocationDialog(deps: {
 
   let closed = false;
   let requested = false;
-  /** 알림("알겠어")을 기다리는 동안 쓸 장소. */
-  let pending: Place | null = null;
+  /** Escape 가 하는 일. 시간대 알림에서는 "알겠어"와 같다. */
+  let onEscape: () => void = () => close();
 
   function close(): void {
     if (closed) return;
@@ -52,6 +54,7 @@ export function openMyLocationDialog(deps: {
     document.removeEventListener('keydown', onKey, true);
     backdrop.remove();
     if (previous && previous.isConnected) previous.focus();
+    deps.onClosed?.();
   }
 
   function show(text: string, buttons: HTMLButtonElement[], role?: 'status'): void {
@@ -104,7 +107,7 @@ export function openMyLocationDialog(deps: {
       return;
     }
     if (r.timeZoneFallback) {
-      pending = r.place;
+      onEscape = () => accept(r.place);
       const ok = button('ctl-btn loc-btn loc-primary', '알겠어');
       ok.addEventListener('click', () => accept(r.place));
       show(TZ_NOTICE, [ok], 'status');
@@ -117,8 +120,7 @@ export function openMyLocationDialog(deps: {
     if (e.key === 'Escape') {
       // 지도가 같은 Escape 로 닫히지 않게(지도는 defaultPrevented 를 본다) 먼저 받는다.
       e.preventDefault();
-      if (pending) accept(pending);
-      else close();
+      onEscape();
       return;
     }
     if (e.key === 'Tab') {

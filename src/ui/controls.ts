@@ -123,7 +123,8 @@ export function createControls(deps: ControlsDeps): Controls {
   });
   dateBtn.addEventListener('click', () => setOpen(open === 'date' ? null : 'date'));
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && open) {
+    // 다른 대화 상자(내 위치)가 이미 처리한 Escape 는 받지 않는다.
+    if (e.key === 'Escape' && open && !e.defaultPrevented) {
       setOpen(null);
       dateBtn.focus();
       // 지도 화면이 같은 Escape 로 닫히지 않게 처리했음을 알린다.

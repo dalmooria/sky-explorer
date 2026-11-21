@@ -19,7 +19,7 @@ import './ui/map-screen.css';
 import type { Place } from './astro/types';
 import { PLACES } from './data/places';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
-import { openMyLocationDialog } from './ui/my-location-dialog';
+import { createMyLocationSession } from './ui/my-location-session';
 import { createDebugOverlay } from './ui/debug-overlay';
 import { startIdleFade } from './ui/idle-fade';
 import { watchPanelRects } from './ui/panel-rects';
@@ -133,32 +133,30 @@ async function start(): Promise<void> {
   });
 
   // 세계 지도(P12): 열려 있는 동안 3D 그리기와 걷기·시점 입력을 멈춘다.
+  // 위치는 대화 상자의 "위치 알려 주기"를 눌렀을 때만 묻는다.
+  const locationSession = createMyLocationSession({
+    host: () => document.querySelector<HTMLElement>('.map-screen'),
+    returnFocus: () => document.querySelector<HTMLElement>('.map-mine-btn'),
+    request: () => requestMyLocation(),
+    onPlace: (place) => {
+      mapScreen?.setMyPlace(place);
+      travelTo(place, { controls, store }); // P18
+      mapScreen?.close();
+    },
+    onChooseCity: () => {}, // 대화 상자만 닫히고 지도는 열린 채다.
+  });
   mapScreen = createMapScreen({
     container: document.body,
     store,
     places: PLACES,
-    onMyLocation: () => {
-      // 위치는 이 대화 상자의 "위치 알려 주기"를 눌렀을 때만 묻는다.
-      const host = document.querySelector<HTMLElement>('.map-screen');
-      if (!host) return;
-      openMyLocationDialog({
-        container: host,
-        returnFocus: host.querySelector<HTMLElement>('.map-mine-btn'),
-        request: () => requestMyLocation(),
-        onPlace: (place) => {
-          mapScreen?.setMyPlace(place);
-          travelTo(place, { controls, store }); // P18
-          mapScreen?.close();
-        },
-        onChooseCity: () => {}, // 대화 상자만 닫히고 지도는 열린 채다.
-      });
-    },
+    onMyLocation: () => locationSession.open(),
     onTravel: (place) => travelTo(place, { controls, store }),
     onOpenChange: (open) => {
       scene.setRendering(!open);
       keyboard.setEnabled(!open);
       zones.setEnabled(!open);
       controls.syncMap();
+      if (!open) locationSession.close(); // 지도와 함께 위치 대화 상자도 끝난다.
       if (!open) document.querySelector<HTMLElement>('.ctl-place')?.focus();
     },
   });

@@ -78,6 +78,14 @@ describe('controls', () => {
     expect(again.defaultPrevented).toBe(false);
   });
 
+  test('Escape already handled by another dialog leaves the date picker open', () => {
+    click(document.querySelector('.ctl-date')!);
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    e.preventDefault();
+    document.dispatchEvent(e);
+    expect(document.querySelector<HTMLElement>('.ctl-date')!.getAttribute('aria-expanded')).toBe('true');
+  });
+
   test('date picker only offers 1900..2100 and adapts day count to the month', () => {
     const year = document.querySelector<HTMLSelectElement>('select[data-unit="year"]')!;
     const opts = [...year.options].map((o) => Number(o.value));

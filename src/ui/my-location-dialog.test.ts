@@ -15,10 +15,11 @@ function setup() {
   const request = vi.fn(() => new Promise<Result>((res) => (resolve = res)));
   const onPlace = vi.fn<(p: Place) => void>();
   const onChooseCity = vi.fn();
-  const handle = openMyLocationDialog({ container, request, onPlace, onChooseCity, returnFocus: mine });
+  const onClosed = vi.fn();
+  const handle = openMyLocationDialog({ container, request, onPlace, onChooseCity, onClosed, returnFocus: mine });
   const dialog = () => container.querySelector<HTMLElement>('[role="dialog"]');
   const btn = (text: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
-  return { container, mine, request, onPlace, onChooseCity, handle, dialog, btn, resolve: (r: Result) => resolve(r) };
+  return { container, mine, onClosed, request, onPlace, onChooseCity, handle, dialog, btn, resolve: (r: Result) => resolve(r) };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const ok = (fallback = false): Result => ({ ok: true, place: myPlace(37.6, 127, fallback ? 'UTC' : 'Asia/Seoul'), timeZoneFallback: fallback });
@@ -114,6 +115,23 @@ describe('my location dialog', () => {
     expect(seen).toEqual([true]);
     expect(document.activeElement).toBe(s.mine);
     expect(s.onPlace).not.toHaveBeenCalled();
+  });
+
+  test('Escape during the time zone notice behaves like the OK button', async () => {
+    const s = setup();
+    s.btn('위치 알려 주기')!.click();
+    s.resolve(ok(true));
+    await flush();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(s.onPlace).toHaveBeenCalledTimes(1);
+    expect(s.dialog()).toBeNull();
+  });
+
+  test('onClosed fires once however the dialog ends', () => {
+    const s = setup();
+    s.handle.close();
+    s.handle.close();
+    expect(s.onClosed).toHaveBeenCalledTimes(1);
   });
 
   test('close() is safe to repeat and ignores later answers', async () => {
