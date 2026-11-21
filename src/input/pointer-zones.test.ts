@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createPointerZones, STICK_RADIUS_PX, type PointerZones, type StickState } from './pointer-zones';
 
 let canvas: HTMLElement;
