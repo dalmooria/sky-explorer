@@ -1778,7 +1778,15 @@ describe('관측 화면의 창구 (4단계 작업 9)', () => {
     const H = 20;
     const proto = HTMLElement.prototype;
     const saved = ['offsetHeight', 'clientWidth', 'clientHeight'].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
-    Object.defineProperty(proto, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return this.hidden ? 0 : H; } });
+    // 근사 표시 줄(.os-approx)은 진짜 배치처럼 안에 든 줄들의 높이를 더한 값이다.
+    Object.defineProperty(proto, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement): number {
+        if (this.hidden) return 0;
+        if (this.classList.contains('os-approx')) return [...this.children].reduce((a, c) => a + (c as HTMLElement).offsetHeight, 0);
+        return H;
+      },
+    });
     Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => 400 });
     Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 700 });
     try {
@@ -1802,5 +1810,68 @@ describe('관측 화면의 창구 (4단계 작업 9)', () => {
         else delete (proto as unknown as Record<string, unknown>)[k];
       }
     }
+  });
+  describe('고침 1', () => {
+    test('onRendered 가 처음 그리는 중에 닫으면 open 은 거기서 멈춘다: 3D 는 켜져 있고, 듣는 것이 남지 않고, 다시 열 수 있다', () => {
+      let closeOnRender = true;
+      let renders = 0;
+      screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+      const added: string[] = [];
+      const removed: string[] = [];
+      const add = vi.spyOn(window, 'addEventListener').mockImplementation(function (this: Window, type: string) { added.push(type); } as never);
+      const remove = vi.spyOn(window, 'removeEventListener').mockImplementation(function (this: Window, type: string) { removed.push(type); } as never);
+      try {
+        build({ extra: { onRendered: () => { renders++; if (closeOnRender) screen.close(); } } });
+        screen.open();
+        expect(renders).toBe(1);
+        expect(screen.isOpen()).toBe(false);
+        expect(root().hidden).toBe(true);
+        expect(overlays.isOpen('observe-screen')).toBe(false);
+        expect(sceneActive.includes(false) ? sceneActive.at(-1) : true).toBe(true);
+        expect(added.filter((t) => t === 'resize')).toHaveLength(0); // 크기 감시를 시작하지 않았다(남은 듣는 함수가 없다)
+        expect(pendingFrames()).toBe(0);
+        expect(screen.snapshot()).toBeNull();
+        closeOnRender = false;
+        screen.open();
+        expect(screen.isOpen()).toBe(true);
+        expect(overlays.isOpen('observe-screen')).toBe(true);
+        expect(sceneActive.at(-1)).toBe(false);
+        expect(screen.snapshot()).not.toBeNull();
+      } finally {
+        add.mockRestore();
+        remove.mockRestore();
+      }
+    });
+    test('onRendered 가 순간을 바꿔도 곧바로 돌지 않는다(다음 프레임에 한 번)', () => {
+      let renders = 0;
+      screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+      build({ extra: { onRendered: () => { renders++; store.setInstant(new Date(store.get().instant.getTime() + 60_000)); } } });
+      mocks.obs = () => info('good');
+      screen.open();
+      expect(renders).toBe(1);
+      expect(pendingFrames()).toBe(1);
+      runFrame();
+      expect(renders).toBe(2);
+    });
+    test('snapshot 의 장소를 바꿔도 저장소와 장소 목록은 그대로다', () => {
+      screen.open();
+      const lat = SEOUL.latDeg;
+      const s = screen.snapshot()!;
+      s.conditions.place.latDeg = 0;
+      expect(store.get().place.latDeg).toBe(lat);
+      expect(PLACES.find((p) => p.id === 'seoul')!.latDeg).toBe(lat);
+      expect(screen.snapshot()!.conditions.place.latDeg).toBe(lat);
+    });
+    test('onRendered 로 받은 장소를 바꿔도 저장소는 그대로다', () => {
+      const seen: Array<{ conditions: { place: { latDeg: number } } }> = [];
+      screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+      build({ extra: { onRendered: (s) => seen.push(s) } });
+      screen.open();
+      seen[0].conditions.place.latDeg = 0;
+      expect(store.get().place.latDeg).toBe(SEOUL.latDeg);
+    });
+    test('안내 한 줄은 읽어 주는 줄이다(aria-live polite)', () => {
+      expect(root().querySelector('.os-hint')!.getAttribute('aria-live')).toBe('polite');
+    });
   });
 });

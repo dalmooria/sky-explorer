@@ -109,7 +109,7 @@ const setHidden = (el: HTMLElement, hidden: boolean): void => {
 };
 const minus = (s: string) => s.replace('-', '−');
 const copySnapshot = (s: ObserveSnapshot): ObserveSnapshot => ({
-  conditions: { ...s.conditions, instant: new Date(s.conditions.instant.getTime()), equipment: { ...s.conditions.equipment } },
+  conditions: { ...s.conditions, place: { ...s.conditions.place }, instant: new Date(s.conditions.instant.getTime()), equipment: { ...s.conditions.equipment } },
   zoom: s.zoom,
   drew: s.drew,
 });
@@ -277,6 +277,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   approxLabelEl.textContent = APPROX_LABEL;
   const hintEl = document.createElement('p');
   hintEl.className = 'os-hint';
+  hintEl.setAttribute('aria-live', 'polite');
   hintEl.hidden = true;
   approxEl.append(approxLabelEl, hintEl);
 
@@ -366,8 +367,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     return {
       availW: W,
       availH: H,
-      // 근사 표시 줄 = 근사 표시 + 안내 한 줄(보일 때만). 둘을 따로 재어 더한다(줄 사이에 틈이 없다).
-      fixedRowsH: head.offsetHeight + approxLabelEl.offsetHeight + (hintEl.hidden ? 0 : hintEl.offsetHeight) + buttons.offsetHeight,
+      // 근사 표시 줄은 안내 한 줄(보일 때만, 그 여백 포함)을 담는다: --os-sticky-h 와 같이 줄 전체를 잰다.
+      fixedRowsH: head.offsetHeight + approxEl.offsetHeight + buttons.offsetHeight,
       warnH: warnEl.hidden ? 0 : warnEl.offsetHeight,
       guidanceH: guidanceEl.hidden ? 0 : guidanceEl.offsetHeight,
       wide: isWideViewport(root.clientWidth, root.clientHeight),
@@ -601,7 +602,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     const px = canvasSize();
     const context = px.width >= 1 && px.height >= 1 ? getContext() : null;
     const input: EyepieceInput = {
-      target: t, place, when: instant, equipment, zoom, skyStars: deps.skyStars, info, drawers,
+      target: t, place, when: instant, equipment, zoom, skyStars: deps.skyStars, drawers,
       onDrawerError: (err) => {
         // 같은 오류를 그릴 때마다 남기지 않는다. 잘 그려지면 다시 남길 수 있다.
         if (drawerFailureLogged) return;
@@ -609,17 +610,19 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
         console.error(err);
       },
     };
-    const canDraw = info.state !== 'below' && !sunClose;
-    const drawer = canDraw ? drawers[t.kind] : undefined;
     let drawnView: EyepieceResult | null = null;
     if (context) {
       const dpr = sizeCanvas(px.width, px.height);
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawnView = renderEyepiece(context, px, { ...input, createLayer: drawer ? getLayerFactory() : undefined });
-      if (drawer && !drawnView.failed) drawerFailureLogged = false;
+      drawnView = renderEyepiece(context, px, { ...input, createLayer: getLayerFactory() });
     }
-    // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글과 수치만 보여 준다(틀은 같은 계산으로).
-    const frame = drawnView ? drawnView.frame : planEyepiece(px, input).frame;
+    // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글과 수치만 보여 준다(틀과 막힘은 같은 계산으로).
+    const plan = drawnView ?? planEyepiece(px, input);
+    const frame = plan.frame;
+    // 막혔는지(지평선 아래, 해 가까이)는 renderEyepiece 한 곳에서 정한다.
+    const canDraw = plan.blocked === null;
+    const drawer = canDraw ? drawers[t.kind] : undefined;
+    if (drawnView && drawer && !drawnView.failed) drawerFailureLogged = false;
     const failed = drawnView?.failed ?? false;
     const drew = drawnView?.drew ?? false;
     let notes: Note[] = drawnView?.notes ?? [];
@@ -693,6 +696,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     notesEl.replaceChildren(); // 지난 대상의 안내가 남지 않게
     root.hidden = false;
     render();
+    // 처음 그리는 중에(onRendered 에서) 닫혔으면 여기서 멈춘다: 조율자에 열렸다고 알리거나 감시를 시작하지 않는다.
+    if (!isOpen) return;
     scroll.scrollTop = 0;
     nameEl.focus();
     overlay.opened(); // 아래 판이 접혀 크기가 바뀌면 크기 감시가 다시 그린다

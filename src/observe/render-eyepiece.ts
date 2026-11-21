@@ -12,10 +12,7 @@ import { tooCloseToSunFor } from '../ui/sun-rule';
 import { zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, type DrawInput, type DrawResult, type DrawTarget, type Note, type ObserveFrame, type Zoom } from './frame';
 
-/**
- * 관측창 한 장을 그린다. 관측 화면과(나중의) 비교 화면이 함께 쓴다. DOM 과 조건 저장소는 쓰지 않는다:
- * 캔버스의 크기(화소 비율)와 변환은 부르는 쪽이 맞추고, 여기서는 캔버스를 지우는 것부터 그린다.
- */
+// 관측창 한 장을 그린다. 관측 화면과 (나중의) 비교 화면이 함께 쓴다. DOM 과 조건 저장소는 쓰지 않는다.
 
 export interface EyepieceInput {
   target: Target;
@@ -26,8 +23,6 @@ export interface EyepieceInput {
   skyStars: readonly Star[];
   createLayer?: DrawInput['createLayer'];
   drawers?: Partial<Record<TargetKind, DrawTarget>>;
-  /** 이미 구한 판정(같은 대상·장소·순간). 없으면 여기서 구한다. 관측 화면은 글을 쓰려고 먼저 구해 둔 것을 넘긴다. */
-  info?: ObservabilityInfo;
   /** 그리는 함수가 던졌을 때. 없으면 console.error. 관측 화면은 같은 오류를 거듭 남기지 않으려고 바꿔 끼운다. */
   onDrawerError?: (err: unknown) => void;
 }
@@ -56,7 +51,8 @@ export interface EyepieceResult extends EyepiecePlan {
 export function planEyepiece(size: { width: number; height: number }, input: EyepieceInput): EyepiecePlan {
   const { target: t, place, when, equipment, zoom } = input;
   const optics = opticsOf(equipment);
-  const info = input.info ?? observability(t, place, when);
+  // 판정은 늘 여기서 구한다(바깥에서 받지 않는다): 다른 대상이나 지난 순간의 판정으로 해 규칙을 비껴갈 수 없다.
+  const info = observability(t, place, when);
   const blocked = info.state === 'below' ? 'below' : tooCloseToSunFor(info, equipment) ? 'sun' : null; // R22: 판정은 늘 실제 시야(확대 1)로
   const moon = bodyState('moon', place, when);
   const sky = { sunAltDeg: info.sunAltDeg, moonAltDeg: moon.horizontal.altDeg, moonWash: moonWash(moon.horizontal.altDeg, moon.illuminatedFraction) };
@@ -65,7 +61,14 @@ export function planEyepiece(size: { width: number; height: number }, input: Eye
   return { blocked, frame, info, optics };
 }
 
-/** 관측창 한 장. below 나 sun 이면 3단계와 같은 빈 원만 그린다. 그리는 함수가 던지면 failed. save/restore 는 안에서 맞춘다. */
+/**
+ * 관측창 한 장. below 나 sun 이면 3단계와 같은 빈 원만 그린다. 그리는 함수가 던지면 failed. save/restore 는 안에서 맞춘다.
+ *
+ * 부르는 쪽과의 약속:
+ * - 캔버스의 크기(화소 비율 포함)와 변환은 부르는 쪽이 맞춘다. 이 함수는 지금의 사용자 좌표에서 (0, 0, size) 를 지우고 그 안에 그린다.
+ * - 칸(pane)으로 자르지 않는다. 한 캔버스에 두 칸을 그리는 쪽은 먼저 칸의 왼쪽 위로 옮기고(translate) 칸으로 잘라야(clip) 한다.
+ * - 그리는 함수가 던지면, 그 함수가 한 save 를 모두 풀고(부르는 쪽의 save 는 건드리지 않는다) 빈 원을 그린다.
+ */
 export function renderEyepiece(ctx: CanvasRenderingContext2D, size: { width: number; height: number }, input: EyepieceInput): EyepieceResult {
   const plan = planEyepiece(size, input);
   const { frame } = plan;
@@ -78,12 +81,14 @@ export function renderEyepiece(ctx: CanvasRenderingContext2D, size: { width: num
   // 그리는 함수가 던져도 save/restore 가 맞고, 깨진 그림 대신 빈 원을 그린다.
   let result: DrawResult = { notes: [] };
   let failed = false;
+  const guarded = guardSaves(ctx);
   ctx.save();
   try {
     drawFrameBackground(ctx, frame);
-    result = drawer(ctx, frame, { target: input.target, place: input.place, when: input.when, skyStars: input.skyStars, createLayer: input.createLayer });
+    result = drawer(guarded.ctx, frame, { target: input.target, place: input.place, when: input.when, skyStars: input.skyStars, createLayer: input.createLayer });
   } catch (err) {
     failed = true;
+    guarded.unwind(); // 그리는 함수가 풀지 못한 save 만
     (input.onDrawerError ?? ((e: unknown) => console.error(e)))(err);
   } finally {
     ctx.restore();
@@ -94,6 +99,35 @@ export function renderEyepiece(ctx: CanvasRenderingContext2D, size: { width: num
     return { ...plan, failed, notes: [], drew: false };
   }
   return { ...plan, failed, notes: result.notes, drew: result.drew === true };
+}
+
+/**
+ * 그리는 함수에 넘기는 컨텍스트: 호출은 그대로 넘기고, 그 함수가 한 save 와 restore 의 차이만 센다.
+ * 던졌을 때 그 차이만큼 restore 해서, 부르는 쪽의 save 는 건드리지 않고 그리는 함수가 남긴 상태(변환, 자르기, 스타일)를 푼다.
+ */
+function guardSaves(ctx: CanvasRenderingContext2D): { ctx: CanvasRenderingContext2D; unwind(): void } {
+  let depth = 0;
+  const bound = new Map<PropertyKey, unknown>();
+  const proxy = new Proxy(ctx, {
+    get(target, prop) {
+      if (prop === 'save') return () => { depth++; target.save(); };
+      if (prop === 'restore') return () => { if (depth > 0) { depth--; target.restore(); } };
+      const v: unknown = Reflect.get(target, prop, target);
+      if (typeof v !== 'function') return v;
+      let f = bound.get(prop);
+      if (!f) bound.set(prop, (f = (v as (...a: unknown[]) => unknown).bind(target)));
+      return f;
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+  return {
+    ctx: proxy,
+    unwind() {
+      for (; depth > 0; depth--) ctx.restore();
+    },
+  };
 }
 
 /** 테두리만 있는 빈 원(바탕을 채우지 않는다). 볼 수 없을 때와 그리기가 깨졌을 때. */

@@ -229,8 +229,8 @@ describe('renderEyepiece', () => {
       expect(r).toMatchObject({ failed: true, drew: false, notes: [], blocked: null });
       expect(err).toHaveBeenCalledTimes(1);
       const count = (op: string) => fake.log.calls.filter((c) => c.op === op).length;
-      // 그리는 함수가 남긴 save 하나는 그 함수의 몫이다: 바깥 save/restore 는 짝이 맞고, 빈 원은 자르기 없이 그린다.
-      expect(count('save') - 1).toBe(count('restore'));
+      // 그리는 함수가 풀지 못한 save 도 renderEyepiece 가 푼다(고침 1).
+      expect(count('save')).toBe(count('restore'));
       const last = fake.log.calls.at(-1)!;
       expect(last.op).toBe('restore');
       expect(fake.log.strokes().at(-1)!.style.strokeStyle).toBe('#3a4358');
@@ -261,5 +261,56 @@ describe('renderEyepiece', () => {
     const r = renderEyepiece(fake.ctx, SIZE, inputOf(sceneNamed('saturn-70-20-z16'), { drawers: {} }));
     expect(r).toMatchObject({ blocked: null, failed: false, drew: false, notes: [] });
     expect(fake.log.strokes()).toHaveLength(1);
+  });
+  describe('고침 1', () => {
+    test('그리는 함수가 자기 save 뒤에 던져도 save 와 restore 의 수가 같고, 변환·자르기·스타일이 남지 않는다', () => {
+      const s = sceneNamed('saturn-70-20-z16');
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const thrower: DrawTarget = (ctx) => {
+          ctx.save();
+          ctx.translate(3, 3);
+          ctx.globalAlpha = 0.2;
+          ctx.beginPath();
+          ctx.rect(0, 0, 1, 1);
+          ctx.clip();
+          ctx.save();
+          throw new Error('boom');
+        };
+        const fake = createFakeContext();
+        for (let i = 0; i < 3; i++) expect(renderEyepiece(fake.ctx, SIZE, inputOf(s, { drawers: { planet: thrower } })).failed).toBe(true);
+        const count = (op: string) => fake.log.calls.filter((c) => c.op === op).length;
+        expect(count('save')).toBe(count('restore'));
+        expect(fake.log.clipActive()).toBe(false);
+        // 같은 컨텍스트에 이어 그린 것이 새 컨텍스트에 그린 것과 같다(남은 것이 없다).
+        fake.log.reset();
+        renderEyepiece(fake.ctx, SIZE, inputOf(s));
+        expect(normalizeCalls(fake.log.calls)).toEqual(expected[s.name]);
+      } finally {
+        err.mockRestore();
+      }
+    });
+    test('부르는 쪽의 save 는 건드리지 않는다', () => {
+      const fake = createFakeContext();
+      fake.ctx.save();
+      fake.ctx.translate(10, 0);
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        renderEyepiece(fake.ctx, SIZE, inputOf(sceneNamed('saturn-70-20-z16'), { drawers: { planet: (ctx) => { ctx.save(); ctx.save(); throw new Error('x'); } } }));
+      } finally {
+        err.mockRestore();
+      }
+      const count = (op: string) => fake.log.calls.filter((c) => c.op === op).length;
+      expect(count('save') - count('restore')).toBe(1); // 부르는 쪽의 것 하나만 남는다
+      expect(fake.log.calls.at(-1)!.transform[4]).toBe(10);
+    });
+    test('판정은 늘 안에서 구한다: 바깥에서 준 판정(info)은 쓰지 않는다', () => {
+      const s = sceneNamed('mercury-sun-203-xcel-z1');
+      const spy = vi.fn<DrawTarget>(() => ({ notes: [], drew: true }));
+      const fakeInfo = { state: 'good', moonlit: false, altDeg: 40, azDeg: 180, sunAltDeg: -40, sunSeparationDeg: 120 };
+      const r = renderEyepiece(createFakeContext().ctx, SIZE, { ...inputOf(s, { drawers: { planet: spy } }), info: fakeInfo } as EyepieceInput);
+      expect(r.blocked).toBe('sun');
+      expect(spy).not.toHaveBeenCalled();
+    });
   });
 });
