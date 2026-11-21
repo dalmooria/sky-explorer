@@ -33,13 +33,21 @@ export function watchPanelRects(
     pending = false;
     if (stopped) return;
     const rects: PanelRect[] = [];
+    const now = new Set<Element>();
     for (const el of root.querySelectorAll('.ctl-panel')) {
+      now.add(el);
       if (resizeObserver && !observed.has(el)) {
         observed.add(el);
         resizeObserver.observe(el);
       }
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+    // 떼어 낸 판(하늘 비교의 이름표 줄 따위)은 더 보지 않는다: 붙잡고 있으면 비교할 때마다 쌓인다
+    for (const el of [...observed]) {
+      if (now.has(el)) continue;
+      observed.delete(el);
+      resizeObserver?.unobserve(el);
     }
     onChange(rects);
   };
@@ -50,12 +58,15 @@ export function watchPanelRects(
   };
 
   if (typeof ResizeObserver === 'function') resizeObserver = new ResizeObserver(request);
-  // 감추기·열기(hidden, class)만 본다. style 은 보지 않는다: 이름표가 매번 style 을 바꾸므로 되먹임이 생긴다.
-  // 글 바뀜(childList)도 보지 않는다: 크기가 바뀌면 ResizeObserver 가 알린다.
+  // 감추기·열기(hidden, class)와 판 자체가 붙거나 떨어지는 것만 본다. style 은 보지 않는다: 이름표가 매번 style 을 바꾸므로 되먹임이 생긴다.
+  // 판 안의 글 바뀜은 보지 않는다(붙거나 떨어진 노드가 판이거나 판을 품을 때만): 크기가 바뀌면 ResizeObserver 가 알린다.
+  const isPanelNode = (n: Node): boolean => n instanceof Element && (n.matches('.ctl-panel') || n.querySelector('.ctl-panel') !== null);
   const mutations = new MutationObserver((records) => {
-    if (records.some((r) => (r.target as Element).closest?.('.ctl-panel, .ctl-dock'))) request();
+    if (records.some((r) => (r.type === 'childList'
+      ? [...r.addedNodes, ...r.removedNodes].some(isPanelNode)
+      : (r.target as Element).closest?.('.ctl-panel, .ctl-dock')))) request();
   });
-  mutations.observe(root, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  mutations.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
   window.addEventListener('resize', request);
   window.addEventListener('orientationchange', request);
   measure();

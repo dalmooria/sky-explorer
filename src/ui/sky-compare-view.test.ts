@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { watchPanelRects } from './panel-rects';
 import { createSkyCompareView, SKY_COMPARE_VIEW_TEXT, type SkyCompareView } from './sky-compare-view';
 
 // Vitest 는 CSS 를 빈 글로 바꾸므로 파일을 직접 읽는다(@types/node 가 없어 이름을 글로 넘긴다).
@@ -597,5 +598,34 @@ describe('stop and destroy', () => {
     stopCompare();
     startCompare(['새 줄']);
     expect([...document.querySelectorAll('.sc-line')].map((l) => l.textContent)).toEqual(['새 줄']);
+  });
+});
+
+describe('panel observer (고칠 차례 B)', () => {
+  test('50 start/stop cycles: the panel observer tracks as many panels as before the first one', async () => {
+    const watched = new Set<Element>();
+    class FakeResizeObserver {
+      constructor(_cb: ResizeObserverCallback) {}
+      observe(el: Element) { watched.add(el); }
+      unobserve(el: Element) { watched.delete(el); }
+      disconnect() { watched.clear(); }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+    try {
+      const stopWatch = watchPanelRects(document.body, () => {}, (cb) => queueMicrotask(cb));
+      const initial = watched.size;
+      for (let i = 0; i < 50; i++) {
+        startCompare();
+        runFrames();
+        await flush();
+        stopCompare();
+        await flush();
+      }
+      expect(watched.size).toBe(initial);
+      stopWatch();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
