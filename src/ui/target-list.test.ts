@@ -57,6 +57,15 @@ let goTos: Date[];
 let opens: Array<[boolean, string | undefined]>;
 let sceneActive: boolean[];
 let clock: number;
+/** 뒤따르는 순서 바꿈 예약: 시험이 직접 돌린다. */
+let timers: Array<{ fn: () => void; ms: number; cancelled: boolean; fired: boolean }>;
+const pending = () => timers.filter((t) => !t.cancelled && !t.fired);
+const fire = () => {
+  for (const t of pending()) {
+    t.fired = true;
+    t.fn();
+  }
+};
 
 function build(): void {
   store = createConditionStore({ place: PLACES[0], instant: T0 });
@@ -77,6 +86,11 @@ function build(): void {
     onGoTo: (d) => goTos.push(d),
     onOpenChange: (open, reason) => opens.push([open, reason]),
     now: () => clock,
+    schedule: (fn, ms) => {
+      const t = { fn, ms, cancelled: false, fired: false };
+      timers.push(t);
+      return () => void (t.cancelled = true);
+    },
   });
 }
 beforeEach(() => {
@@ -87,6 +101,7 @@ beforeEach(() => {
   mocks.tables = 0;
   plan = {};
   clock = 1_000_000;
+  timers = [];
   build();
 });
 afterEach(() => {
@@ -95,6 +110,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const listEl = () => document.querySelector<HTMLElement>('.tl-list')!;
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.tl-row')];
 const rowIds = () => rows().map((r) => r.dataset.id);
 const byText = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text);
@@ -232,55 +248,202 @@ describe('target list: no good target', () => {
   });
 });
 
+/** .tl-list 의 자식이 빠지고 들어간 횟수(옮긴 노드 수). */
+function watchMoves(): { moved(): number; stop(): void } {
+  let n = 0;
+  const mo = new MutationObserver((recs) => {
+    for (const r of recs) n += r.addedNodes.length;
+  });
+  mo.observe(document.querySelector('.tl-list')!, { childList: true });
+  return {
+    moved: () => {
+      for (const r of mo.takeRecords()) n += r.addedNodes.length;
+      return n;
+    },
+    stop: () => mo.disconnect(),
+  };
+}
+const tick = (min: number) => store.setInstant(new Date(T0.getTime() + min * 60_000));
+
 describe('target list: playback stability', () => {
-  test('state text updates in place on the same nodes; order is kept when it did not change', () => {
+  test('state text updates in place on the same nodes; unchanged order means zero DOM moves', () => {
     plan = { [ids[0]]: info('ok', 50) };
     list.open();
     const before = rows();
-    const stateOf = (r: HTMLElement) => r.querySelector('.tl-state')!;
-    const stateEl = stateOf(before[0]);
+    const stateEl = before[0].querySelector('.tl-state')!;
     expect(stateEl.textContent).toBe(STATE_TEXT.ok);
+    const w = watchMoves();
     plan = { [ids[0]]: info('good', 55) };
-    store.setInstant(new Date(T0.getTime() + 60_000));
-    expect(rows()).toEqual(before);
-    expect(stateOf(rows()[0])).toBe(stateEl);
+    tick(1);
+    tick(2);
+    const after = rows();
+    expect(after.every((r, i) => r === before[i])).toBe(true);
+    expect(after[0].querySelector('.tl-state')).toBe(stateEl);
     expect(stateEl.textContent).toBe(STATE_TEXT.good);
+    expect(w.moved()).toBe(0);
+    expect(pending()).toHaveLength(0);
+    w.stop();
   });
 
-  test('re-orders at most once per second, moves the same nodes and keeps focus', () => {
+  test('observability is computed 29 times per tick', () => {
+    list.open();
+    mocks.obsCalls = 0;
+    tick(1);
+    expect(mocks.obsCalls).toBe(29);
+    tick(2);
+    expect(mocks.obsCalls).toBe(58);
+  });
+
+  test('swapping two rows moves only the one node, never recreates nodes, and keeps focus without scrolling', () => {
     plan = { [ids[0]]: info('good', 50), [ids[1]]: info('ok', 40) };
     list.open();
     const before = rows();
-    expect(rowIds().slice(0, 2)).toEqual([ids[0], ids[1]]);
     before[0].focus();
-    expect(document.activeElement).toBe(before[0]);
+    const focus = vi.spyOn(before[0], 'focus');
+    const w = watchMoves();
     plan = { [ids[0]]: info('ok', 40), [ids[1]]: info('good', 60) };
-    clock += 500;
-    store.setInstant(new Date(T0.getTime() + 60_000));
-    expect(rowIds().slice(0, 2)).toEqual([ids[0], ids[1]]); // 아직 1초가 안 됐다
-    expect(before[0].querySelector('.tl-state')!.textContent).toBe(STATE_TEXT.ok); // 글자는 바로 바뀐다
-    clock += 600;
-    store.setInstant(new Date(T0.getTime() + 120_000));
+    clock += 1100;
+    tick(1);
     expect(rowIds().slice(0, 2)).toEqual([ids[1], ids[0]]);
-    expect(rows()).toHaveLength(29);
-    expect(new Set(rows())).toEqual(new Set(before)); // 새로 만들지 않았다
+    expect(w.moved()).toBeLessThanOrEqual(1); // 나머지 27 개는 떼었다 붙이지 않았다
+    w.stop();
+    const after = rows();
+    expect(after).toHaveLength(29);
+    expect(after[0]).toBe(before[1]);
+    expect(after[1]).toBe(before[0]);
+    for (let i = 2; i < 29; i++) expect(after[i]).toBe(before[i]);
     expect(document.activeElement).toBe(before[0]);
-    // 곧이어 또 바뀌어도 1초 안에는 다시 놓지 않는다.
-    plan = { [ids[0]]: info('good', 60), [ids[1]]: info('ok', 40) };
-    clock += 100;
-    store.setInstant(new Date(T0.getTime() + 180_000));
+    if (focus.mock.calls.length) expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  test('focus is restored with preventScroll when moving a node drops it', () => {
+    plan = { [ids[0]]: info('good', 50), [ids[1]]: info('ok', 40) };
+    list.open();
+    const before = rows();
+    // 옮기면 초점이 빠지는 브라우저처럼: 옮겨진 줄(둘째)에 초점이 있고 insertBefore 가 blur 한다.
+    before[1].focus();
+    const orig = listEl().insertBefore.bind(listEl());
+    vi.spyOn(listEl(), 'insertBefore').mockImplementation(((n: Node, ref: Node | null) => {
+      const r = orig(n, ref);
+      (document.activeElement as HTMLElement | null)?.blur();
+      return r;
+    }) as never);
+    const focus = vi.spyOn(before[1], 'focus');
+    plan = { [ids[0]]: info('ok', 40), [ids[1]]: info('good', 60) };
+    clock += 1100;
+    tick(1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(before[1]);
+  });
+
+  test('120 ticks inside 0.9 s that would change the order re-order 0 times, then exactly once after the window', () => {
+    plan = { [ids[0]]: info('good', 50), [ids[1]]: info('ok', 40) };
+    list.open();
+    const w = watchMoves();
+    plan = { [ids[0]]: info('ok', 40), [ids[1]]: info('good', 60) };
+    for (let i = 1; i <= 120; i++) {
+      clock += 7.5; // 0.9 s
+      tick(i);
+    }
+    expect(w.moved()).toBe(0);
+    expect(rowIds().slice(0, 2)).toEqual([ids[0], ids[1]]);
+    expect(pending()).toHaveLength(1);
+    clock += 200;
+    tick(121);
+    expect(w.moved()).toBe(1);
     expect(rowIds().slice(0, 2)).toEqual([ids[1], ids[0]]);
+    expect(pending()).toHaveLength(0);
+    w.stop();
+  });
+
+  test('trailing re-order: a change inside the window with no further ticks is applied when the window ends', () => {
+    plan = { [ids[0]]: info('good', 50), [ids[1]]: info('ok', 40) };
+    list.open();
+    plan = { [ids[0]]: info('ok', 40), [ids[1]]: info('good', 60) };
+    clock += 300;
+    tick(1);
+    expect(rowIds().slice(0, 2)).toEqual([ids[0], ids[1]]);
+    expect(pending()).toHaveLength(1);
+    expect(pending()[0].ms).toBe(700);
+    clock += 700;
+    fire();
+    expect(rowIds().slice(0, 2)).toEqual([ids[1], ids[0]]);
+    expect(rowIds()).toEqual(sortByObservability(TARGETS.map((t) => ({ t, info: planned(t.id), id: t.id }))).map((x) => x.id));
+    expect(pending()).toHaveLength(0);
+  });
+
+  test('nothing is scheduled when the order did not change; a scheduled one is dropped if the order comes back', () => {
+    plan = { [ids[0]]: info('good', 50), [ids[1]]: info('ok', 40) };
+    list.open();
+    tick(1);
+    expect(timers).toHaveLength(0);
+    plan = { [ids[0]]: info('ok', 40), [ids[1]]: info('good', 60) };
+    clock += 100;
+    tick(2);
+    expect(pending()).toHaveLength(1);
+    plan = { [ids[0]]: info('good', 50), [ids[1]]: info('ok', 40) };
+    clock += 100;
+    tick(3);
+    expect(pending()).toHaveLength(0);
+  });
+
+  test('the trailing timer is cleared on close and on destroy', () => {
+    let minute = 0;
+    const delayed = () => {
+      plan = { [ids[0]]: info('good', 50), [ids[1]]: info('ok', 40) };
+      list.open();
+      plan = { [ids[0]]: info('ok', 40), [ids[1]]: info('good', 60) };
+      clock += 100;
+      tick(++minute);
+      expect(pending()).toHaveLength(1);
+    };
+    delayed();
+    list.close();
+    expect(pending()).toHaveLength(0);
+    timers.length = 0;
+    delayed();
+    list.destroy();
+    expect(pending()).toHaveLength(0);
+    build(); // afterEach 가 부술 목록
   });
 
   test('does nothing on store changes while closed and recomputes on open', () => {
     list.open();
     list.close();
     mocks.obsCalls = 0;
-    store.setInstant(new Date(T0.getTime() + 60_000));
+    tick(1);
     store.setPlace(PLACES[1]);
     expect(mocks.obsCalls).toBe(0);
     plan = { [ids[7]]: info('good', 70) };
     list.open();
     expect(rowIds()[0]).toBe(ids[7]);
+  });
+});
+
+describe('target list: every suggestion kind in the no-good block', () => {
+  const sentence = () => document.querySelector('.tl-scroll')!.textContent;
+  test.each([
+    ['null', null],
+    ['neverRises', { kind: 'neverRises' } as Suggestion],
+    ['noNight', { kind: 'noNight' } as Suggestion],
+    ['none', { kind: 'none' } as Suggestion],
+  ])('suggest -> %s shows the sentence and no button', (_n, result) => {
+    mocks.suggest = () => result;
+    list.open();
+    expect(sentence()).toContain('지금은 보기 좋은 대상이 없어.');
+    expect(document.querySelector<HTMLElement>('.tl-none')!.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>('.tl-goto')!.hidden).toBe(true);
+    expect(goTos).toEqual([]);
+  });
+
+  test('goTo shows the button that calls onGoTo with that instant', () => {
+    const instant = new Date('2026-12-01T13:00:00Z');
+    mocks.suggest = () => ({ kind: 'goTo', instant, quality: 'ok', withinDay: true });
+    list.open();
+    const go = document.querySelector<HTMLElement>('.tl-goto')!;
+    expect(go.hidden).toBe(false);
+    expect(go.textContent).toBe('볼 수 있는 시간으로 이동');
+    click(go);
+    expect(goTos).toEqual([instant]);
   });
 });

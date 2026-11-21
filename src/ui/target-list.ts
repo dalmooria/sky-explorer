@@ -40,6 +40,8 @@ export interface TargetListDeps {
   onOpenChange?: (open: boolean, reason?: CloseReason) => void;
   /** 순서 바꿈 간격을 재는 시계(ms). 시험이 바꿔 끼운다. */
   now?: () => number;
+  /** 뒤따르는 순서 바꿈을 예약한다(돌려주는 함수가 취소). 기본은 setTimeout. */
+  schedule?: (fn: () => void, ms: number) => () => void;
 }
 
 interface Row {
@@ -54,6 +56,12 @@ const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
 export function createTargetList(deps: TargetListDeps): TargetList {
   const { container, store } = deps;
   const now = deps.now ?? (() => performance.now());
+  const schedule =
+    deps.schedule ??
+    ((fn: () => void, ms: number) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    });
 
   // ---- 뼈대: 머리(제목, 닫기)는 스크롤 바깥, 목록만 스크롤한다.
   const root = div('target-list');
@@ -111,6 +119,11 @@ export function createTargetList(deps: TargetListDeps): TargetList {
   let hadNoGood = false;
   let suggestedKey: string | null = null;
   let goInstant: Date | null = null;
+  let cancelTrailing: (() => void) | null = null;
+  const clearTrailing = () => {
+    cancelTrailing?.();
+    cancelTrailing = null;
+  };
 
   const setText = (el: HTMLElement, text: string) => {
     if (el.textContent !== text) el.textContent = text;
@@ -133,6 +146,17 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     setHidden(goBtn, goInstant === null);
   }
 
+  /** 자리가 달라진 줄만 옮긴다(누르는 중인 줄을 떼었다 붙이지 않는다). 새로 만들지 않는다. 초점은 같은 줄에 남는다. */
+  function reorder(sorted: string[]): void {
+    const active = document.activeElement;
+    sorted.forEach((id, i) => {
+      const node = rows.get(id)!.btn;
+      const at = listEl.children[i];
+      if (at !== node) listEl.insertBefore(node, at ?? null);
+    });
+    if (active instanceof HTMLElement && listEl.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
+  }
+
   /** forceOrder: 열 때는 간격과 상관없이 새로 놓는다. */
   function refresh(forceOrder: boolean, opened: boolean): void {
     const c = store.get();
@@ -146,13 +170,19 @@ export function createTargetList(deps: TargetListDeps): TargetList {
 
     const t = now();
     const changed = sorted.some((id, i) => id !== shownOrder[i]) || sorted.length !== shownOrder.length;
-    if (changed && (forceOrder || t - lastReorderMs >= REORDER_MIN_MS)) {
+    if (!changed) {
+      clearTrailing(); // 순서가 이미 맞다
+    } else if (forceOrder || t - lastReorderMs >= REORDER_MIN_MS) {
+      clearTrailing();
       lastReorderMs = t;
       shownOrder = sorted;
-      const active = document.activeElement;
-      // append 는 있는 노드를 옮긴다(새로 만들지 않는다). 옮기면 초점이 빠지므로 되돌린다.
-      listEl.append(...sorted.map((id) => rows.get(id)!.btn));
-      if (active instanceof HTMLElement && listEl.contains(active) && document.activeElement !== active) active.focus();
+      reorder(sorted);
+    } else if (!cancelTrailing) {
+      // 간격 안이라 미뤘다: 순간이 더 바뀌지 않아도 간격이 끝날 때 한 번 맞춘다.
+      cancelTrailing = schedule(() => {
+        cancelTrailing = null;
+        if (isOpen) refresh(true, false);
+      }, REORDER_MIN_MS - (t - lastReorderMs));
     }
 
     const noGood = !items.some((x) => x.info.state === 'good');
@@ -187,6 +217,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
   function close(reason: CloseReason = 'user'): void {
     if (!isOpen) return;
     isOpen = false;
+    clearTrailing();
     root.hidden = true;
     overlay.closed();
     deps.onOpenChange?.(false, reason);
@@ -202,6 +233,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
     isOpen: () => isOpen,
     destroy() {
       unsubscribe();
+      clearTrailing();
       overlay.closed();
       root.remove();
     },

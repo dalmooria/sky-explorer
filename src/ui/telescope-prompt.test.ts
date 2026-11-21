@@ -85,3 +85,14 @@ describe('telescope prompt', () => {
     expect(f.subs.size).toBe(0);
   });
 });
+
+describe('telescope prompt focus', () => {
+  test('focus() focuses the button only while it is shown', () => {
+    const { f } = build();
+    prompt!.focus();
+    expect(document.activeElement).not.toBe(btn());
+    f.set({ nearTelescope: true });
+    prompt!.focus();
+    expect(document.activeElement).toBe(btn());
+  });
+});

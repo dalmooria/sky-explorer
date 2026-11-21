@@ -5,6 +5,8 @@ import { button } from './dom';
 export interface TelescopePrompt {
   /** 화면이 열리고 닫혀 `suppressed()` 의 답이 바뀌었을 때 앱이 부른다. */
   sync(): void;
+  /** 보이는 동안 단추에 초점을 준다(목록을 닫은 뒤 돌려줄 때). 숨어 있으면 아무것도 하지 않는다. */
+  focus(): void;
   destroy(): void;
 }
 
@@ -35,6 +37,9 @@ export function createTelescopePrompt(deps: TelescopePromptDeps): TelescopePromp
   const off = explorer.subscribe(sync);
   return {
     sync,
+    focus() {
+      if (!btn.hidden && btn.isConnected) btn.focus();
+    },
     destroy() {
       off();
       btn.remove();

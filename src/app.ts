@@ -268,7 +268,8 @@ export function createApp(deps: AppDeps): App {
     targetList.close();
   };
   // 대상 목록(작업 9): 망원경 앞에서 모든 대상을 지금 보기 좋은 순서로 보여 준다. 닫으면 연 단추로 초점이 돌아간다.
-  let listOpener: HTMLElement | null = null;
+  /** 목록을 연 것이 "망원경 보기" 단추인가(안 열리면 초점을 돌려줄 곳이 없다). activeElement 는 Safari·Firefox 에서 <body> 라 믿지 않는다. */
+  let listOpenedByPrompt = false;
   const targetList = createTargetList({
     container,
     store,
@@ -277,16 +278,19 @@ export function createApp(deps: AppDeps): App {
     onGoTo: (instant) => goTo(instant),
     onOpenChange: (open, reason) => {
       if (open) return;
-      const opener = listOpener;
-      listOpener = null;
-      if (reason === 'user' && !ov.anyScreenOpen() && opener?.isConnected && !opener.hidden) opener.focus();
+      const byPrompt = listOpenedByPrompt;
+      listOpenedByPrompt = false;
+      if (reason === 'user' && byPrompt && !ov.anyScreenOpen()) {
+        // Escape 로 닫을 때는 조율자가 닫는 일을 끝내기 전에 불리므로, 단추를 먼저 다시 보이게 한다.
+        prompt.sync();
+        prompt.focus();
+      }
     },
   });
   disposers.push(() => targetList.destroy());
   const openTargetList = () => {
     if (targetList.isOpen()) return;
-    const active = document.activeElement;
-    listOpener = active instanceof HTMLElement && active !== document.body ? active : null;
+    listOpenedByPrompt = true; // 지금은 이 단추만 목록을 연다
     targetList.open();
   };
   // 망원경 보기 단추(작업 9): 망원경 2.5 m 안, 걷기 시점에서만 나타난다.
@@ -294,7 +298,7 @@ export function createApp(deps: AppDeps): App {
     container,
     explorer: exp,
     store,
-    suppressed: () => ov.anyScreenOpen() || ov.anyModalOpen(),
+    suppressed: () => ov.isOpen(), // 화면, 대상 시트, 장비 가방, 대화 상자 어느 것이든 열려 있으면 숨긴다
     // 작업 10: 접안경 화면이 생기면 대상이 있을 때(id) observe(id) 를 부르도록 바꾼다. 지금은 둘 다 목록을 연다.
     onUse: () => openTargetList(),
   });

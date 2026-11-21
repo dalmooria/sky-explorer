@@ -23,6 +23,11 @@
 }
 .target-list[hidden] { display: none; }
 
+/* 낮은 화면: 지도 화면처럼 여백을 줄여 목록 자리를 넓힌다. */
+@media (max-height: 480px) {
+  .target-list { padding-top: calc(8px + env(safe-area-inset-top) + var(--top-panel-height, 0px)); padding-bottom: calc(8px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px)); gap: 4px; }
+}
+
 .tl-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .tl-title { margin: 0 auto 0 0; font-size: 17px; }
 

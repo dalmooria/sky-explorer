@@ -702,6 +702,46 @@ describe('createApp: telescope prompt and target list (task 9)', () => {
     expect(document.activeElement).toBe(promptEl());
   });
 
+  test('closing with 닫기 returns focus to the prompt even when it was not focused (Safari/Firefox click)', () => {
+    walkToTelescope();
+    (document.activeElement as HTMLElement | null)?.blur();
+    click(promptEl()); // 합성 click 은 초점을 옮기지 않는다: 초점은 <body> 에 있다
+    expect(document.activeElement).not.toBe(promptEl());
+    click(byText('닫기', q('.target-list')));
+    expect(document.activeElement).toBe(promptEl());
+  });
+
+  test('a replaced list does not take focus back; Escape (user) does', () => {
+    walkToTelescope();
+    click(promptEl());
+    click(q('.ctl-place'));
+    expect(document.activeElement).not.toBe(promptEl());
+    click(q('.map-close'));
+    click(promptEl());
+    escape();
+    expect(document.activeElement).toBe(promptEl());
+  });
+
+  test('the prompt is hidden while the target sheet, the equipment bag or a modal is open, and back afterwards', () => {
+    walkToTelescope();
+    expect(promptShown()).toBe(true);
+    const sheetHandle = app.overlays.register('probe-sheet', 'sheet', () => {});
+    sheetHandle.opened();
+    expect(promptShown()).toBe(false);
+    sheetHandle.closed();
+    expect(promptShown()).toBe(true);
+    const modal = app.overlays.register('probe-modal', 'modal', () => {});
+    modal.opened();
+    expect(promptShown()).toBe(false);
+    modal.closed();
+    expect(promptShown()).toBe(true);
+    click(q('.ctl-equipment'));
+    expect(app.overlays.isOpen()).toBe(true);
+    expect(promptShown()).toBe(false);
+    escape();
+    expect(promptShown()).toBe(true);
+  });
+
   test('opening the map while the list is open closes the list', () => {
     walkToTelescope();
     click(promptEl());
