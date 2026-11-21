@@ -314,3 +314,40 @@ describe('renderEyepiece', () => {
     });
   });
 });
+
+describe('고칠 차례 B: 정상으로 돌아온 그리는 함수가 남긴 save', () => {
+  test('그리는 함수가 save 를 하나 더 하고 정상으로 돌아와도 save 와 restore 의 수가 같고, 다음 그림에 남지 않는다', () => {
+    const s = sceneNamed('saturn-70-20-z16');
+    const leaky: DrawTarget = (ctx, frame, input) => {
+      const r = DRAWERS.planet!(ctx, frame, input);
+      ctx.save(); // 풀지 않고 돌아온다
+      ctx.translate(5, 5);
+      ctx.beginPath();
+      ctx.rect(0, 0, 1, 1);
+      ctx.clip();
+      return r;
+    };
+    const fake = createFakeContext();
+    for (let i = 0; i < 3; i++) {
+      const r = renderEyepiece(fake.ctx, SIZE, inputOf(s, { drawers: { planet: leaky } }));
+      expect(r.failed).toBe(false);
+      expect(r.drew).toBe(true);
+    }
+    const count = (op: string) => fake.log.calls.filter((c) => c.op === op).length;
+    expect(count('save')).toBe(count('restore'));
+    expect(fake.log.clipActive()).toBe(false);
+    fake.log.reset();
+    renderEyepiece(fake.ctx, SIZE, inputOf(s));
+    expect(normalizeCalls(fake.log.calls)).toEqual(expected[s.name]);
+  });
+
+  test('부르는 쪽의 save 는 정상 경로에서도 건드리지 않는다', () => {
+    const fake = createFakeContext();
+    fake.ctx.save();
+    fake.ctx.translate(10, 0);
+    renderEyepiece(fake.ctx, SIZE, inputOf(sceneNamed('saturn-70-20-z16'), { drawers: { planet: (ctx) => { ctx.save(); ctx.save(); return { notes: [], drew: true }; } } }));
+    const count = (op: string) => fake.log.calls.filter((c) => c.op === op).length;
+    expect(count('save') - count('restore')).toBe(1);
+    expect(fake.log.calls.at(-1)!.transform[4]).toBe(10);
+  });
+});

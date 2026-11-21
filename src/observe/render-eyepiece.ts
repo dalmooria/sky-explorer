@@ -67,7 +67,7 @@ export function planEyepiece(size: { width: number; height: number }, input: Eye
  * 부르는 쪽과의 약속:
  * - 캔버스의 크기(화소 비율 포함)와 변환은 부르는 쪽이 맞춘다. 이 함수는 지금의 사용자 좌표에서 (0, 0, size) 를 지우고 그 안에 그린다.
  * - 칸(pane)으로 자르지 않는다. 한 캔버스에 두 칸을 그리는 쪽은 먼저 칸의 왼쪽 위로 옮기고(translate) 칸으로 잘라야(clip) 한다.
- * - 그리는 함수가 던지면, 그 함수가 한 save 를 모두 풀고(부르는 쪽의 save 는 건드리지 않는다) 빈 원을 그린다.
+ * - 그리는 함수가 남긴 save 는 던졌든 정상으로 돌아왔든 모두 푼다(부르는 쪽의 save 는 건드리지 않는다). 던졌으면 빈 원을 그린다.
  */
 export function renderEyepiece(ctx: CanvasRenderingContext2D, size: { width: number; height: number }, input: EyepieceInput): EyepieceResult {
   const plan = planEyepiece(size, input);
@@ -88,9 +88,9 @@ export function renderEyepiece(ctx: CanvasRenderingContext2D, size: { width: num
     result = drawer(guarded.ctx, frame, { target: input.target, place: input.place, when: input.when, skyStars: input.skyStars, createLayer: input.createLayer });
   } catch (err) {
     failed = true;
-    guarded.unwind(); // 그리는 함수가 풀지 못한 save 만
     (input.onDrawerError ?? ((e: unknown) => console.error(e)))(err);
   } finally {
+    guarded.unwind(); // 그리는 함수가 풀지 못한 save 만(던졌을 때도, 정상으로 돌아왔을 때도)
     ctx.restore();
   }
   if (failed) {
@@ -103,7 +103,7 @@ export function renderEyepiece(ctx: CanvasRenderingContext2D, size: { width: num
 
 /**
  * 그리는 함수에 넘기는 컨텍스트: 호출은 그대로 넘기고, 그 함수가 한 save 와 restore 의 차이만 센다.
- * 던졌을 때 그 차이만큼 restore 해서, 부르는 쪽의 save 는 건드리지 않고 그리는 함수가 남긴 상태(변환, 자르기, 스타일)를 푼다.
+ * 그리기가 끝나면(던졌든 아니든) 그 차이만큼 restore 해서, 부르는 쪽의 save 는 건드리지 않고 그리는 함수가 남긴 상태(변환, 자르기, 스타일)를 푼다.
  */
 function guardSaves(ctx: CanvasRenderingContext2D): { ctx: CanvasRenderingContext2D; unwind(): void } {
   let depth = 0;
