@@ -34,15 +34,19 @@ export interface ControlsDeps {
   now?: () => Date;
   /** 도시 버튼: 세계 지도를 열고 닫는다. */
   onToggleMap: () => void;
-  /** 지도가 열려 있는가. 도시 버튼의 aria-expanded 와 낮 안내 숨김에 쓴다. */
+  /** 지도가 열려 있는가. 도시 버튼의 aria-expanded 에 쓴다. */
   mapOpen?: () => boolean;
+  /** 화면이나 대화 상자가 열려 있어 낮 안내를 숨겨야 하는가. 날짜 고르기와 흘려보내기 때문에 숨기는 것은 여기서 따로 본다. */
+  suppressGuidance?: () => boolean;
 }
 
 export interface Controls {
   setView(view: View): void;
   stopPlayback(): void;
-  /** 지도가 열리거나 닫힌 뒤에 부른다: 도시 버튼의 열림 표시와 낮 안내를 다시 맞춘다. */
+  /** 화면이 열리거나 닫힌 뒤에 부른다: 도시 버튼의 열림 표시와 낮 안내를 다시 맞춘다. */
   syncMap(): void;
+  /** 아래 판의 "◀ 하루 … 계절 ▶" 줄을 접거나 편다. 시각 막대, "지금", 흘려보내기 단추는 그대로다. */
+  setCompact(on: boolean): void;
   destroy(): void;
 }
 
@@ -282,7 +286,7 @@ export function createControls(deps: ControlsDeps): Controls {
     renderGuidance();
   }
   function renderGuidance(): void {
-    if (playMode !== 'off' || open !== null || mapIsOpen()) {
+    if (playMode !== 'off' || open !== null || (deps.suppressGuidance?.() ?? false)) {
       guidance.hidden = true;
       return;
     }
@@ -354,6 +358,10 @@ export function createControls(deps: ControlsDeps): Controls {
     syncPlayUi();
     renderGuidance();
   }
+  function setCompact(on: boolean): void {
+    bottom.classList.toggle('is-compact', on);
+    steps.hidden = on; // 보이는 것과 읽어 주는 것이 함께 따른다.
+  }
   function syncPlayUi(): void {
     for (const [mode, b] of playBtns) {
       const on = mode === playMode;
@@ -371,6 +379,7 @@ export function createControls(deps: ControlsDeps): Controls {
     setView: renderCompass,
     stopPlayback,
     syncMap,
+    setCompact,
     destroy() {
       stopPlayback();
       unsubscribe();

@@ -106,23 +106,24 @@ describe('my location dialog', () => {
     expect(s.dialog()).toBeNull();
   });
 
-  test('Escape closes the dialog and marks the key handled', () => {
+  test('escape() (what the coordinator calls on Escape) closes the dialog; the dialog itself ignores the Escape key', () => {
     const s = setup();
-    const seen: boolean[] = [];
-    document.addEventListener('keydown', (e) => seen.push(e.defaultPrevented));
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    const key = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(false);
+    expect(s.dialog()).not.toBeNull();
+    s.handle.escape();
     expect(s.dialog()).toBeNull();
-    expect(seen).toEqual([true]);
     expect(document.activeElement).toBe(s.mine);
     expect(s.onPlace).not.toHaveBeenCalled();
   });
 
-  test('Escape during the time zone notice behaves like the OK button', async () => {
+  test('escape() during the time zone notice behaves like the OK button', async () => {
     const s = setup();
     s.btn('위치 알려 주기')!.click();
     s.resolve(ok(true));
     await flush();
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    s.handle.escape();
     expect(s.onPlace).toHaveBeenCalledTimes(1);
     expect(s.dialog()).toBeNull();
   });

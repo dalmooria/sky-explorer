@@ -6,6 +6,7 @@ import { fitMap, type MapRect } from '../map/projection';
 import type { ConditionStore } from '../state/conditions';
 import { instantToLocal } from '../time/zoned';
 import { button, div, pad2 } from './dom';
+import type { Overlays } from './overlays';
 
 /** P18: 순간이 이만큼 넘게 바뀌어야 지도를 다시 그린다. */
 export const MAP_REDRAW_MS = 60_000;
@@ -27,6 +28,9 @@ export interface MapScreenDeps {
   places: readonly Place[];
   onMyLocation: () => void;
   onTravel: (place: Place) => void;
+  /** 화면 조율자. 그리기·입력 멈춤, inert, Escape, 한 번에 한 화면은 모두 조율자가 맡는다. */
+  overlays: Pick<Overlays, 'register'>;
+  /** 열림이 바뀐 뒤(조율자에 알린 다음) 불린다. 닫힌 뒤 초점을 돌려주는 데 쓴다. */
   onOpenChange?: (open: boolean) => void;
   /** 지도 캔버스가 쓸 수 있는 CSS 크기. 기본은 캔버스 부모의 clientWidth/clientHeight. */
   mapArea?: () => { width: number; height: number };
@@ -37,8 +41,6 @@ export interface MapScreenDeps {
 
 /** 지도 캔버스의 픽셀 비율 상한(3배 화면에서 9배 픽셀을 그리지 않게). */
 export const MAX_MAP_PIXEL_RATIO = 2;
-/** 지도가 열려 있는 동안 지도 밑에 가려지는 조작 도구: 탭으로 닿지 않게 inert 로 둔다. */
-const COVERED_SELECTOR = '.ctl-top-right, .explore-hint';
 
 const LIGHT_LABEL = { day: '낮', twilight: '해 질 녘이나 새벽', night: '밤' } as const;
 
@@ -101,7 +103,6 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   // ---- 상태
   let isOpen = false;
-  const inerted: HTMLElement[] = [];
   let mine: Place | null = null;
   let selected: Place | null = null;
   let rect: MapRect = fitMap(1, 1);
@@ -269,41 +270,26 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
   });
 
   // ---- 열고 닫기
+  const overlay = deps.overlays.register('map', 'screen', () => close());
   function open(): void {
     if (isOpen) return;
     isOpen = true;
     root.hidden = false;
-    for (const el of container.querySelectorAll<HTMLElement>(COVERED_SELECTOR)) {
-      if (!el.hasAttribute('inert')) {
-        el.setAttribute('inert', '');
-        inerted.push(el);
-      }
-    }
     relayout(true);
     renderList();
     renderCard();
     draw();
     closeBtn.focus();
+    overlay.opened();
     deps.onOpenChange?.(true);
   }
   function close(): void {
     if (!isOpen) return;
     isOpen = false;
     root.hidden = true;
-    for (const el of inerted) el.removeAttribute('inert');
-    inerted.length = 0;
+    overlay.closed();
     deps.onOpenChange?.(false);
   }
-
-  const onKey = (e: KeyboardEvent) => {
-    // 날짜 고르기가 먼저 Escape 를 받았으면(preventDefault) 지도는 닫지 않는다.
-    // 주의: controls 의 Escape 처리기가 이것보다 먼저 등록돼 있어야 한다(main.ts 에서 createControls 가 먼저).
-    if (e.key === 'Escape' && isOpen && !e.defaultPrevented) {
-      e.preventDefault();
-      close();
-    }
-  };
-  document.addEventListener('keydown', onKey);
 
   const onResize = () => {
     if (!isOpen) return;
@@ -350,10 +336,9 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     },
     destroy() {
       unsubscribe();
-      document.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
       observer?.disconnect();
-      for (const el of inerted) el.removeAttribute('inert');
+      overlay.closed();
       root.remove();
     },
   };

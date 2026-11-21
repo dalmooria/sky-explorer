@@ -32,7 +32,7 @@ export function openMyLocationDialog(deps: {
   returnFocus?: HTMLElement | null;
   /** 어떤 이유로든 대화 상자가 닫힐 때 한 번 불린다. */
   onClosed?: () => void;
-}): { close(): void } {
+}): { close(): void; escape(): void } {
   const previous = deps.returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
   const backdrop = div('loc-backdrop');
@@ -45,7 +45,7 @@ export function openMyLocationDialog(deps: {
 
   let closed = false;
   let requested = false;
-  /** Escape 가 하는 일. 시간대 알림에서는 "알겠어"와 같다. */
+  /** escape() 가 하는 일. 시간대 알림에서는 "알겠어"와 같다. */
   let onEscape: () => void = () => close();
 
   function close(): void {
@@ -117,12 +117,7 @@ export function openMyLocationDialog(deps: {
   }
 
   function onKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') {
-      // 지도가 같은 Escape 로 닫히지 않게(지도는 defaultPrevented 를 본다) 먼저 받는다.
-      e.preventDefault();
-      onEscape();
-      return;
-    }
+    // Escape 는 화면 조율자가 듣고 escape() 를 부른다. 여기서는 초점을 가두는 Tab 만 다룬다.
     if (e.key === 'Tab') {
       const items = [...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
       if (!items.length) return;
@@ -144,5 +139,5 @@ export function openMyLocationDialog(deps: {
   document.addEventListener('keydown', onKey, true);
 
   showAsk();
-  return { close };
+  return { close, escape: () => onEscape() };
 }

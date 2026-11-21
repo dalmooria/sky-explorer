@@ -1,10 +1,11 @@
 import type { Place } from '../astro/types';
 import type { requestMyLocation } from '../location/my-location';
 import { openMyLocationDialog } from './my-location-dialog';
+import type { Overlays } from './overlays';
 
 /**
- * 위치 대화 상자 하나의 수명을 맡는다: 이미 열려 있으면 다시 열지 않고,
- * 지도가 닫히면(`close`) 대화 상자도 함께 닫아 늦게 온 답을 쓰지 않는다.
+ * 위치 대화 상자 하나의 수명을 맡는다: 이미 열려 있으면 다시 열지 않는다.
+ * 지도가 닫힐 때 대화 상자를 닫고, 뒤의 판을 막고, Escape 를 듣는 일은 화면 조율자가 한다. 여기서는 조율자에 'modal' 로 등록만 한다.
  */
 export function createMyLocationSession(deps: {
   host: () => HTMLElement | null;
@@ -12,45 +13,38 @@ export function createMyLocationSession(deps: {
   request: () => ReturnType<typeof requestMyLocation>;
   onPlace: (place: Place) => void;
   onChooseCity: () => void;
-  /** 대화 상자가 열려 있는 동안 눌리지 않게 inert 로 둘 요소들(대화 상자 밖의 조작 판). */
-  inertTargets?: () => Iterable<HTMLElement>;
+  overlays: Pick<Overlays, 'register'>;
 }): { open(): void; close(): void; isOpen(): boolean } {
-  let handle: { close(): void } | null = null;
-  /** 우리가 inert 로 만든 것만 기억한다: 이미 다른 이유로 inert 인 요소는 건드리지 않는다. */
-  let inerted: HTMLElement[] = [];
-  const release = () => {
-    for (const el of inerted) el.removeAttribute('inert');
-    inerted = [];
-  };
+  let dialog: { close(): void; escape(): void } | null = null;
+  const overlay = deps.overlays.register(
+    'my-location',
+    'modal',
+    () => dialog?.close(),
+    // 시간대 알림에서 Escape 는 "알겠어"와 같다. 지도가 닫혀서 끝나는 것은 그냥 닫기다.
+    { onEscape: () => dialog?.escape() },
+  );
   return {
     open() {
-      if (handle) return;
+      if (dialog) return;
       const container = deps.host();
       if (!container) return;
-      const mine: { close(): void } = openMyLocationDialog({
+      const mine: { close(): void; escape(): void } = openMyLocationDialog({
         container,
         returnFocus: deps.returnFocus(),
         request: deps.request,
         onPlace: deps.onPlace,
         onChooseCity: deps.onChooseCity,
         onClosed: () => {
-          if (handle === mine) handle = null;
-          release();
+          if (dialog === mine) dialog = null;
+          overlay.closed();
         },
       });
-      handle = mine;
-      // aria-modal 대로 진짜 모달로: 밖의 판은 눌리지도, 탭으로 닿지도 않는다.
-      for (const el of deps.inertTargets?.() ?? []) {
-        if (!el.hasAttribute('inert')) {
-          el.setAttribute('inert', '');
-          inerted.push(el);
-        }
-      }
+      dialog = mine;
+      overlay.opened();
     },
     close() {
-      handle?.close();
-      handle = null;
+      dialog?.close();
     },
-    isOpen: () => handle !== null,
+    isOpen: () => dialog !== null,
   };
 }

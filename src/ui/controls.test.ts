@@ -33,6 +33,7 @@ function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): v
     cancelFrame: () => {},
     onToggleMap,
     mapOpen: () => mapIsOpen,
+    suppressGuidance: () => mapIsOpen,
   });
 }
 afterEach(() => {
@@ -452,5 +453,32 @@ describe('playback buttons', () => {
     day.value = '3';
     day.dispatchEvent(new Event('change'));
     expect(night.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('controls: compact bottom panel', () => {
+  beforeEach(() => setup());
+  const STEP_TEXTS = ['◀ 하루', '하루 ▶', '◀ 한 달', '한 달 ▶', '◀ 계절', '계절 ▶'];
+  const bottom = () => document.querySelector<HTMLElement>('.ctl-bottom')!;
+
+  test('setCompact(true) hides the six date-step buttons and keeps the slider, "지금" and the playback buttons', () => {
+    controls.setCompact(true);
+    expect(bottom().classList.contains('is-compact')).toBe(true);
+    const steps = document.querySelector<HTMLElement>('.ctl-steps')!;
+    expect(steps.hidden).toBe(true);
+    for (const t of STEP_TEXTS) expect(steps.contains(byText(t))).toBe(true);
+    expect(steps.querySelectorAll('button')).toHaveLength(6);
+    for (const t of ['지금', '하룻밤 흘려보내기', '한 해 넘겨 보기']) expect(steps.contains(byText(t))).toBe(false);
+    expect(bottom().querySelector<HTMLElement>('.ctl-slider')).not.toBeNull();
+    expect(byText('지금').closest('[hidden]')).toBeNull();
+    expect(byText('하룻밤 흘려보내기').closest('[hidden]')).toBeNull();
+    expect(bottom().querySelector('.ctl-slider')!.closest('[hidden]')).toBeNull();
+  });
+
+  test('setCompact(false) shows them again', () => {
+    controls.setCompact(true);
+    controls.setCompact(false);
+    expect(bottom().classList.contains('is-compact')).toBe(false);
+    expect(document.querySelector<HTMLElement>('.ctl-steps')!.hidden).toBe(false);
   });
 });

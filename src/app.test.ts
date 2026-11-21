@@ -173,6 +173,88 @@ describe('createApp: map pauses walking and drawing', () => {
   });
 });
 
+describe('createApp: overlay coordinator', () => {
+  beforeEach(() => start());
+  const steps = () => q('.ctl-steps');
+
+  test('the map is not a compact-bottom screen: the date-step row stays visible', () => {
+    click(q('.ctl-place'));
+    expect(app.overlays.isOpen('map')).toBe(true);
+    expect(app.overlays.needsCompactBottom()).toBe(false);
+    expect(steps().hidden).toBe(false);
+    expect(q('.ctl-bottom').classList.contains('is-compact')).toBe(false);
+  });
+
+  test('a compact-bottom screen registered through the coordinator folds the date-step row and unfolds it on close', () => {
+    const eye = app.overlays.register('eyepiece', 'screen', () => {}, { compactBottom: true });
+    eye.opened();
+    expect(steps().hidden).toBe(true);
+    eye.closed();
+    expect(steps().hidden).toBe(false);
+  });
+
+  test('a second screen closes the map, and closing it does not bring the map back', () => {
+    click(q('.ctl-place'));
+    const other = app.overlays.register('other', 'screen', () => {});
+    other.opened();
+    expect(app.mapScreen.isOpen()).toBe(false);
+    expect(q('.map-screen').hidden).toBe(true);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(false); // 3D 로 돌아가지 않고 새 화면이 덮는다
+    other.closed();
+    expect(app.mapScreen.isOpen()).toBe(false);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(true);
+  });
+
+  test('closing a sheet while a screen is open resumes neither rendering nor walking', () => {
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    click(q('.ctl-place'));
+    key('keyup', 'KeyW');
+    const sheet = app.overlays.register('sheet', 'sheet', () => {});
+    sheet.opened();
+    fake.scene.setRendering.mockClear();
+    sheet.closed();
+    expect(fake.scene.setRendering).not.toHaveBeenCalled();
+    const before = walker();
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    expect(walker()).toEqual(before);
+    click(byText('닫기', q('.map-head')));
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(true);
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    expect(walker().z).toBeGreaterThan(before.z);
+  });
+
+  test('the daytime guidance is hidden while any overlay is open', () => {
+    app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 낮
+    const g = q('.ctl-guidance');
+    expect(g.hidden).toBe(false);
+    click(q('.ctl-place'));
+    expect(g.hidden).toBe(true);
+    click(q('.map-mine-btn'));
+    click(byText('도시에서 고를래', q('.loc-dialog')));
+    expect(g.hidden).toBe(true); // 지도는 아직 열려 있다
+    click(byText('닫기', q('.map-head')));
+    expect(g.hidden).toBe(false);
+  });
+
+  test('a sheet alone stops walking but not rendering', () => {
+    const sheet = app.overlays.register('sheet', 'sheet', () => {});
+    sheet.opened();
+    expect(fake.scene.setRendering).not.toHaveBeenCalled();
+    const before = walker();
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    expect(walker()).toEqual(before);
+    sheet.closed();
+    key('keyup', 'KeyW');
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    expect(walker().z).toBeGreaterThan(before.z);
+  });
+});
+
 describe('createApp: travelling and saving', () => {
   beforeEach(() => start());
 

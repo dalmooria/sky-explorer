@@ -16,6 +16,7 @@ import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
+import { createOverlays, type Overlays } from './ui/overlays';
 import { watchPanelRects } from './ui/panel-rects';
 import { travelTo } from './ui/travel';
 
@@ -49,6 +50,8 @@ export interface App {
   explorer: Explorer;
   controls: Controls;
   mapScreen: MapScreen;
+  /** 화면 조율자. 뒤에 오는 화면(목록, 접안경, 장비 가방, 대상 시트)이 여기에 등록한다. */
+  overlays: Overlays;
   destroy(): void;
 }
 
@@ -91,8 +94,9 @@ export function createApp(deps: AppDeps): App {
   // 시작: 걷기 시점, 관측 터 가운데에서 남쪽을 본다(P6).
   const initialView: View = { azDeg: 180, altDeg: 0, fovDeg: 70 };
   let mapScreen: MapScreen | null = null;
-  // 주의: Escape 는 controls 의 처리기(날짜 고르기를 먼저 닫음)가 지도의 처리기보다 먼저 받아야 하므로
-  // createControls 가 createMapScreen 보다 먼저 와야 한다.
+  // 주의: Escape 는 controls 의 처리기(날짜 고르기를 먼저 닫음)가 조율자의 처리기보다 먼저 받아야 하므로
+  // createControls 가 createOverlays 보다 먼저 와야 한다.
+  let overlays: Overlays | null = null;
   const controls = createControls({
     container,
     store,
@@ -103,6 +107,7 @@ export function createApp(deps: AppDeps): App {
     cancelFrame: deps.cancelFrame,
     onToggleMap: () => (mapScreen?.isOpen() ? mapScreen.close() : mapScreen?.open()),
     mapOpen: () => mapScreen?.isOpen() ?? false,
+    suppressGuidance: () => overlays?.isOpen() ?? false,
   });
   disposers.push(() => controls.destroy());
 
@@ -165,18 +170,41 @@ export function createApp(deps: AppDeps): App {
     settings,
     onSettings: (s) => saveSettings(s, deps.storage),
     touch: touchQuery?.matches ?? false,
-    inputEnabled: () => !(mapScreen?.isOpen() ?? false),
+    inputEnabled: () => !(overlays?.isOpen() ?? false),
   });
   disposers.push(() => hud.destroy());
 
-  // 세계 지도(P12): 열려 있는 동안 3D 그리기와 걷기·시점 입력을 멈춘다.
-  // 위치는 대화 상자의 "위치 알려 주기"를 눌렀을 때만 묻는다.
+  // 화면 조율자: 어느 화면이 열려 있는지, 3D 그리기와 걷기·시점 입력을 멈추는 때, inert, Escape 를 한 곳에서 맡는다.
+  const ov = createOverlays({
+    container,
+    setSceneActive: (active) => {
+      scene.setRendering(active);
+      keyboard.setEnabled(active);
+      zones.setEnabled(active);
+    },
+    setInputActive: (active) => {
+      keyboard.setEnabled(active);
+      zones.setEnabled(active);
+    },
+    coveredByScreen: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-right, .explore-hint')],
+    coveredByModal: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock')],
+  });
+  overlays = ov;
+  disposers.push(() => ov.destroy());
+  disposers.push(
+    ov.subscribe(() => {
+      controls.setCompact(ov.needsCompactBottom());
+      controls.syncMap();
+    }),
+  );
+
+  // 세계 지도(P12). 위치는 대화 상자의 "위치 알려 주기"를 눌렀을 때만 묻는다.
   const requestLocation = deps.requestLocation ?? (() => requestMyLocation());
   const locationSession = createMyLocationSession({
     host: () => container.querySelector<HTMLElement>('.map-screen'),
     returnFocus: () => container.querySelector<HTMLElement>('.map-mine-btn'),
     request: requestLocation,
-    inertTargets: () => container.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock'),
+    overlays: ov,
     onPlace: (place) => {
       mapScreen?.setMyPlace(place);
       travelTo(place, { controls, store }); // P18
@@ -190,14 +218,10 @@ export function createApp(deps: AppDeps): App {
     store,
     places: PLACES,
     ...deps.map,
+    overlays: ov,
     onMyLocation: () => locationSession.open(),
     onTravel: (place) => travelTo(place, { controls, store }),
     onOpenChange: (open) => {
-      scene.setRendering(!open);
-      keyboard.setEnabled(!open);
-      zones.setEnabled(!open);
-      controls.syncMap();
-      if (!open) locationSession.close(); // 지도와 함께 위치 대화 상자도 끝난다.
       if (!open) container.querySelector<HTMLElement>('.ctl-place')?.focus();
     },
   });
@@ -216,6 +240,7 @@ export function createApp(deps: AppDeps): App {
     explorer: exp,
     controls,
     mapScreen: map,
+    overlays: ov,
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
     },

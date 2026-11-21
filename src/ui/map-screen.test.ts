@@ -5,6 +5,7 @@ import { PLACES } from '../data/places';
 import { fitMap, toMap } from '../map/projection';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
 import { createMapScreen, MAP_REDRAW_MS, type MapScreen } from './map-screen';
+import { createOverlays, type Overlays } from './overlays';
 
 const drawMapMock = vi.hoisted(() => vi.fn());
 vi.mock('../map/map-render', async (importOriginal) => {
@@ -19,6 +20,14 @@ const NOON = new Date('2026-11-20T12:00:00Z');
 
 let store: ConditionStore;
 let screen: MapScreen;
+let overlays: Overlays;
+const setSceneActive = vi.fn<(a: boolean) => void>();
+/** 조율자는 진짜를 쓴다. 지도가 조율자에 제대로 알리는지는 거기서 나오는 결과로 본다. */
+function makeOverlays(): Overlays {
+  overlays?.destroy();
+  overlays = createOverlays({ container: document.body, setSceneActive, setInputActive: () => {}, coveredByScreen: () => [...document.querySelectorAll<HTMLElement>('.ctl-top-right, .explore-hint')], coveredByModal: () => [] });
+  return overlays;
+}
 let onTravel: Mock<(place: Place) => void>;
 let onMyLocation: Mock<() => void>;
 let onOpenChange: Mock<(open: boolean) => void>;
@@ -31,10 +40,12 @@ function setup(current: Place = place('seoul'), instant: Date = NOON): void {
   onOpenChange = vi.fn<(open: boolean) => void>();
   area = { width: 360, height: 180 };
   drawMapMock.mockClear();
+  setSceneActive.mockClear();
   screen = createMapScreen({
     container: document.body,
     store,
     places: PLACES,
+    overlays: makeOverlays(),
     onMyLocation,
     onTravel,
     onOpenChange,
@@ -45,6 +56,7 @@ function setup(current: Place = place('seoul'), instant: Date = NOON): void {
 }
 afterEach(() => {
   screen.destroy();
+  overlays.destroy();
   document.body.replaceChildren();
 });
 
@@ -75,7 +87,7 @@ describe('map screen', () => {
     expect(screen.isOpen()).toBe(true);
     expect(document.activeElement).toBe(byText('닫기'));
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    overlays.closeTop(); // Escape 가 부르는 것: 조율자가 지도의 close 를 부른다
     expect(root().hidden).toBe(true);
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
     screen.open();
@@ -84,11 +96,30 @@ describe('map screen', () => {
     expect(onOpenChange).toHaveBeenCalledTimes(4);
   });
 
-  test('Escape already handled (date picker) does not close the map', () => {
+  test('registers as a screen: opening and closing tell the coordinator, which pauses drawing', () => {
     screen.open();
-    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    e.preventDefault();
-    document.dispatchEvent(e);
+    expect(overlays.isOpen('map')).toBe(true);
+    expect(overlays.anyScreenOpen()).toBe(true);
+    expect(overlays.needsCompactBottom()).toBe(false); // 지도는 아래 판을 접지 않는다
+    expect(setSceneActive).toHaveBeenLastCalledWith(false);
+    screen.close();
+    expect(overlays.isOpen('map')).toBe(false);
+    expect(setSceneActive).toHaveBeenLastCalledWith(true);
+  });
+
+  test('the coordinator can close the map (another screen opens, Escape) and the map hides itself', () => {
+    screen.open();
+    const other = overlays.register('other', 'screen', () => {});
+    other.opened();
+    expect(screen.isOpen()).toBe(false);
+    expect(root().hidden).toBe(true);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  test('the map no longer listens for Escape itself', () => {
+    screen.open();
+    overlays.destroy(); // 조율자가 없으면 아무도 Escape 를 듣지 않는다
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(screen.isOpen()).toBe(true);
   });
 
@@ -343,36 +374,20 @@ describe('map screen', () => {
     screen.destroy();
     document.body.replaceChildren();
     for (const [ratio, expected] of [[1.5, 540], [3, 720]] as const) {
-      const s = createMapScreen({ container: document.body, store, places: PLACES, onMyLocation: () => {}, onTravel: () => {}, mapArea: () => area, pixelRatio: () => ratio, createContext: () => null });
+      const s = createMapScreen({ container: document.body, store, places: PLACES, overlays: makeOverlays(), onMyLocation: () => {}, onTravel: () => {}, mapArea: () => area, pixelRatio: () => ratio, createContext: () => null });
       s.open();
       expect(document.querySelector<HTMLCanvasElement>('.map-screen canvas')!.width).toBe(expected);
       expect(document.querySelector<HTMLCanvasElement>('.map-screen canvas')!.height).toBe(expected / 2);
       s.destroy();
     }
-    screen = createMapScreen({ container: document.body, store, places: PLACES, onMyLocation: () => {}, onTravel: () => {}, createContext: () => null });
+    screen = createMapScreen({ container: document.body, store, places: PLACES, overlays: makeOverlays(), onMyLocation: () => {}, onTravel: () => {}, createContext: () => null });
   });
 
-  test('opening draws once even if the area is re-measured; the covered panels are inert while open', () => {
-    screen.destroy();
-    document.body.replaceChildren();
-    const tr = document.createElement('div');
-    tr.className = 'ctl-top-right';
-    const hint = document.createElement('div');
-    hint.className = 'explore-hint';
-    const tl = document.createElement('div');
-    tl.className = 'ctl-top-left';
-    document.body.append(tr, hint, tl);
-    screen = createMapScreen({ container: document.body, store, places: PLACES, onMyLocation: () => {}, onTravel: () => {}, mapArea: () => area, createContext: () => ({ setTransform() {}, fillRect() {} }) as unknown as CanvasRenderingContext2D });
+  test('opening draws once even if the area is re-measured', () => {
     drawMapMock.mockClear();
     screen.open();
     window.dispatchEvent(new Event('resize')); // 같은 크기: 다시 그리지 않는다
     expect(drawMapMock).toHaveBeenCalledTimes(1);
-    expect(tr.hasAttribute('inert')).toBe(true);
-    expect(hint.hasAttribute('inert')).toBe(true);
-    expect(tl.hasAttribute('inert')).toBe(false);
-    screen.close();
-    expect(tr.hasAttribute('inert')).toBe(false);
-    expect(hint.hasAttribute('inert')).toBe(false);
   });
 
   test('draw receives the fitted rect for the default 360x180 area', () => {

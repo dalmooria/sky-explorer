@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Place } from '../astro/types';
 import { myPlace, type requestMyLocation } from '../location/my-location';
 import { createMyLocationSession } from './my-location-session';
+import { createOverlays, type Overlays } from './overlays';
 
 type Result = Awaited<ReturnType<typeof requestMyLocation>>;
 
@@ -11,6 +12,14 @@ function setup() {
     '<div class="ctl-top-left"><button>도시</button></div><div class="ctl-top-right" inert><button>켜기</button></div><div class="ctl-dock"><button>지금</button></div>' +
     '<div id="host"><button id="mine">내 위치</button></div>';
   const host = document.getElementById('host')!;
+  const overlays: Overlays = createOverlays({
+    container: document.body,
+    setSceneActive: () => {},
+    setInputActive: () => {},
+    coveredByScreen: () => [],
+    coveredByModal: () => [...document.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock')],
+  });
+  allOverlays.push(overlays);
   let resolve!: (r: Result) => void;
   const request = vi.fn(() => new Promise<Result>((res) => (resolve = res)));
   const onPlace = vi.fn<(p: Place) => void>();
@@ -20,15 +29,17 @@ function setup() {
     request,
     onPlace,
     onChooseCity: () => {},
-    inertTargets: () => document.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock'),
+    overlays,
   });
   sessions.push(session);
-  return { host, request, onPlace, session, resolve: (r: Result) => resolve(r) };
+  return { host, overlays, request, onPlace, session, resolve: (r: Result) => resolve(r) };
 }
 const sessions: { close(): void }[] = [];
+const allOverlays: Overlays[] = [];
 const flush = () => new Promise((r) => setTimeout(r, 0));
 afterEach(() => {
   for (const x of sessions.splice(0)) x.close();
+  for (const o of allOverlays.splice(0)) o.destroy();
   document.body.innerHTML = '';
 });
 
@@ -53,7 +64,35 @@ describe('my location session', () => {
     expect(s.onPlace).not.toHaveBeenCalled();
   });
 
-  test('Tab and Escape are no longer intercepted afterwards', () => {
+  test('registers as a modal and ends together with the coordinator closing it', () => {
+    const s = setup();
+    s.session.open();
+    expect(s.overlays.isOpen('my-location')).toBe(true);
+    s.session.close();
+    expect(s.overlays.isOpen('my-location')).toBe(false);
+    s.session.open();
+    expect(s.overlays.closeTop()).toBe(true);
+    expect(s.session.isOpen()).toBe(false);
+    expect(s.host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test('Escape during the time zone notice accepts the place; the coordinator closing it from outside only discards', async () => {
+    const accept = async (end: (s: ReturnType<typeof setup>) => void) => {
+      const s = setup();
+      s.session.open();
+      [...s.host.querySelectorAll('button')].find((b) => b.textContent === '위치 알려 주기')!.click();
+      s.resolve({ ok: true, place: myPlace(37.6, 127, 'UTC'), timeZoneFallback: true });
+      await flush();
+      end(s);
+      return s;
+    };
+    const viaEscape = await accept((s) => void s.overlays.closeTop());
+    expect(viaEscape.onPlace).toHaveBeenCalledTimes(1);
+    const viaMapClosing = await accept((s) => s.session.close());
+    expect(viaMapClosing.onPlace).not.toHaveBeenCalled();
+  });
+
+  test('Tab is no longer intercepted afterwards, and the session itself never listens for Escape', () => {
     const s = setup();
     s.session.open();
     s.session.close();
@@ -97,7 +136,7 @@ describe('my location session', () => {
       expect(blocked()).toEqual([false, false]);
       s.session.open();
       expect(blocked()).toEqual([true, true]);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      s.overlays.closeTop(); // Escape
       expect(blocked()).toEqual([false, false]);
       s.session.open();
       expect(blocked()).toEqual([true, true]);
