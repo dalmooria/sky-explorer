@@ -327,3 +327,20 @@ function inst0() {
   return makeComparison('r', '2026-11-21T13:00:00.000Z', 'sky', { type: 'sky' }, 'sameDirection', state(),
     state({ instantIso: '2026-11-22T12:00:00.000Z' }))!;
 }
+
+describe('시간대 이름: 같은 도시는 저장소를 거쳐도 같은 곳', () => {
+  const delhi = { id: 'newdelhi', nameKo: '뉴델리', latDeg: 28.6, lonDeg: 77.2, elevationM: 216, timeZone: 'Asia/Kolkata' };
+  const alias = { ...delhi, timeZone: 'Asia/Calcutta' };
+  it('철자만 다른 시간대는 장소 차이가 아니다', () => {
+    expect(diffStates(state({ place: { ...delhi } }), state({ place: { ...alias } })).place).toBe(false);
+  });
+  it('저장소를 거친 같은 도시와의 장소 비교는 비교가 아니다', () => {
+    const a = state({ place: { ...delhi } });
+    const rec = { kind: 'found', id: 'r1', savedAt: '2026-11-21T00:00:00.000Z', iau: 'Ori', state: a };
+    const back = parseRecord(JSON.parse(JSON.stringify(rec)));
+    if (back?.kind !== 'found') throw new Error('not found');
+    expect(variesOf('sky', a, back.state)).toBeNull();
+    expect(makeComparison('r', '2026-11-21T13:00:00.000Z', 'sky', { type: 'sky' }, 'sameDirection', a, back.state)).toBeNull();
+    expect(makeComparison('r', '2026-11-21T13:00:00.000Z', 'sky', { type: 'sky' }, 'sameDirection', a, state({ place: { ...alias } }))).toBeNull();
+  });
+});

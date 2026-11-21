@@ -1,5 +1,6 @@
 import type { Place } from '../astro/types';
 import { PLACES } from '../data/places';
+import { samePlace as sameFields } from '../location/same-place';
 import { NAKED_EYE, isValidEquipment, sameEquipment, type Equipment } from '../optics/equipment';
 import { targetById } from '../targets/targets';
 import { normalizeEquipment } from './equipment-store';
@@ -40,9 +41,8 @@ export function initialConditions(now: Date, place: Place = PLACES[0]): { place:
 /** 해는 목록에도 없지만, 해를 대상으로 삼는 길이 없다는 것을 코드에서 분명히 한다. */
 const validTarget = (id: string | null): id is string | null => id === null || (id !== 'sun' && targetById(id) !== undefined);
 
-const samePlace = (a: Place, b: Place) =>
-  a === b ||
-  (a.id === b.id && a.nameKo === b.nameKo && a.latDeg === b.latDeg && a.lonDeg === b.lonDeg && a.elevationM === b.elevationM && a.timeZone === b.timeZone && a.climate === b.climate);
+/** 여섯 필드(시간대는 표준 이름으로, samePlace)와 기후대가 같으면 같은 장소다. */
+const samePlace = (a: Place, b: Place) => a === b || (sameFields(a, b) && a.climate === b.climate);
 /** 호출한 쪽의 Date 와 이어지지 않게 복사한다. 잘못된 Date 면 null. */
 const copyInstant = (d: Date): Date | null => (d instanceof Date && Number.isFinite(d.getTime()) ? new Date(d.getTime()) : null);
 

@@ -8,6 +8,7 @@ import type { SkyOptions } from '../sky/sky-options';
 import type { ObserveSnapshot } from '../ui/observe-screen';
 import type { ViewMode } from '../world/camera-rig';
 import { MY_LOCATION_ID, roundCoord } from '../location/my-location';
+import { canonicalTimeZone } from '../location/same-place';
 import {
   DATA_VERSION, newRecordId,
   type Aim, type ComparisonRecord, type FoundRecord, type ObservationRecord, type SavedPlace, type SavedState, type Subject,
@@ -23,7 +24,7 @@ const az = (deg: number): number => {
   return w >= 360 ? 0 : w;
 };
 
-/** 순간은 그대로(밀리초까지). 장소는 저장하는 여섯 필드만(기후대 같은 것은 버린다). */
+/** 순간은 그대로(밀리초까지). 장소는 저장하는 여섯 필드만(기후대 같은 것은 버린다). 시간대는 parseRecord 와 같은 표준 이름으로. */
 export function captureState(input: { conditions: Conditions; view: View; mode: ViewMode; zoom: Zoom; options: SkyOptions }): SavedState {
   const { conditions: c, view, mode, zoom, options } = input;
   const mine = c.place.id === MY_LOCATION_ID;
@@ -31,7 +32,7 @@ export function captureState(input: { conditions: Conditions; view: View; mode: 
     id: c.place.id, nameKo: c.place.nameKo,
     // 내 위치는 0.1° 로 반올림하고 고도는 저장하지 않는다(가져오기 검사와 같은 규칙).
     latDeg: mine ? roundCoord(c.place.latDeg) : c.place.latDeg, lonDeg: mine ? roundCoord(c.place.lonDeg) : c.place.lonDeg,
-    elevationM: mine ? 0 : c.place.elevationM, timeZone: c.place.timeZone,
+    elevationM: mine ? 0 : c.place.elevationM, timeZone: canonicalTimeZone(c.place.timeZone) ?? c.place.timeZone,
   };
   return {
     place,

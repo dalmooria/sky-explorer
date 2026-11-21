@@ -350,3 +350,16 @@ describe('store fix round 1', () => {
     expect(seen.at(-1)).toBe('none');
   });
 });
+
+describe('시간대의 다른 철자', () => {
+  test('철자만 다른 시간대의 같은 도시는 바뀐 장소가 아니다(처음 객체를 그대로 둔다)', () => {
+    const delhi = PLACES.find((p) => p.id === 'newdelhi')!;
+    const alias = delhi.timeZone === 'Asia/Kolkata' ? 'Asia/Calcutta' : 'Asia/Kolkata';
+    const store = createConditionStore({ place: delhi, instant: new Date('2026-11-20T12:00:00Z') });
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.setPlace({ ...delhi, timeZone: alias });
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.get().place).toBe(delhi);
+  });
+});

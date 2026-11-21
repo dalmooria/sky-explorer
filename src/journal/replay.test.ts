@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { placeById } from '../data/places';
-import { DATA_VERSION, type ComparisonRecord, type FoundRecord, type ObservationRecord, type SavedState } from './record';
+import { DATA_VERSION, parseRecord, type ComparisonRecord, type FoundRecord, type ObservationRecord, type SavedState } from './record';
 import { differingConditions, placeOf, planReplay, recordsNote, REPLAY_FAIL_TEXT, STALE_TEXT } from './replay';
 
 const SEOUL = placeById('seoul')!;
@@ -154,5 +154,22 @@ describe('recordsNote와 문장', () => {
       unknownEquipment: '이 기록의 장비는 지금 자료에 없어서 다시 볼 수 없어.',
     });
     expect(STALE_TEXT).toBe('이 기록은 예전 자료로 남긴 거야. 지금 모습과 조금 다를 수 있어.');
+  });
+});
+
+describe('시간대 이름이 달라도 같은 도시', () => {
+  const DELHI = placeById('newdelhi')!;
+  const delhiSaved = { id: DELHI.id, nameKo: DELHI.nameKo, latDeg: DELHI.latDeg, lonDeg: DELHI.lonDeg, elevationM: DELHI.elevationM, timeZone: DELHI.timeZone };
+  it('뉴델리의 두 관측 기록(하나는 저장소를 거친 것)은 장소가 다르지 않다', () => {
+    const fresh = obs({ state: state({ place: { ...delhiSaved }, zoom: 4 }) });
+    const back = parseRecord(JSON.parse(JSON.stringify(fresh)));
+    if (back?.kind !== 'observation') throw new Error('not an observation');
+    expect(differingConditions(fresh.state, back.state)).not.toContain('place');
+    expect(placeOf(back.state.place)).toBe(DELHI);
+  });
+  it('다른 철자의 시간대로 저장된 뉴델리도 목록의 객체로 돌아온다', () => {
+    const alias = DELHI.timeZone === 'Asia/Kolkata' ? 'Asia/Calcutta' : 'Asia/Kolkata';
+    expect(placeOf({ ...delhiSaved, timeZone: alias })).toBe(DELHI);
+    expect(differingConditions(state({ place: { ...delhiSaved } }), state({ place: { ...delhiSaved, timeZone: alias } }))).toEqual([]);
   });
 });

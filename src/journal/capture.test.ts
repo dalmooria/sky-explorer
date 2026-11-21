@@ -6,6 +6,8 @@ import type { Conditions } from '../state/conditions';
 import { captureState, createRecordFactory } from './capture';
 import { DATA_VERSION, parseRecord } from './record';
 import { MY_LOCATION_ID } from '../location/my-location';
+import { samePlace } from '../location/same-place';
+import { placeOf } from './replay';
 
 const SEOUL = PLACES.find((p) => p.id === 'seoul')!;
 const INSTANT = new Date('1899-12-31T15:32:08.000Z');
@@ -51,7 +53,7 @@ describe('captureState', () => {
 describe('captureState: 내 위치와 한계', () => {
   const mine = { id: MY_LOCATION_ID, nameKo: '내 위치', latDeg: 37.56651, lonDeg: 126.97812, elevationM: 123, timeZone: 'Asia/Seoul' };
   test('내 위치는 0.1° 로 반올림하고 고도는 0 이며 parseRecord 를 통과한다', () => {
-    const s = captureState({ conditions: cond({ place: mine }), view: VIEW, mode: 'walk', zoom: 1, options: OPTS });
+    const s = captureState({ conditions: cond({ place: mine, instant: MID }), view: VIEW, mode: 'walk', zoom: 1, options: OPTS });
     expect(s.place.latDeg).toBe(37.6);
     expect(s.place.lonDeg).toBe(127);
     expect(s.place.elevationM).toBe(0);
@@ -126,5 +128,28 @@ describe('createRecordFactory', () => {
     const r = f.comparison('sky', { type: 'sky' }, 'sameDirection', a, b)!;
     expect(r.varies).toBe('instant');
     expect(parseRecord(r)).toEqual(r);
+  });
+});
+
+const MID = new Date('2026-11-21T12:00:00.000Z');
+describe('시간대 이름: 새 기록과 다시 읽은 기록은 같다', () => {
+  test('도시 목록의 모든 곳: 기록 → JSON → parseRecord 는 처음과 같은 곳이고 placeOf 는 목록의 객체', () => {
+    for (const city of PLACES) {
+      const s = captureState({ conditions: cond({ place: city, instant: MID }), view: VIEW, mode: 'sky', zoom: 1, options: OPTS });
+      const rec = { kind: 'found' as const, id: 'r1', savedAt: '2026-11-21T00:00:00.000Z', iau: 'Ori', state: s };
+      const back = parseRecord(JSON.parse(JSON.stringify(rec)));
+      expect(back, city.id).not.toBeNull();
+      if (back?.kind !== 'found') throw new Error('not found');
+      expect(back, city.id).toEqual(rec); // 새 기록과 다시 읽은 기록이 똑같다
+      expect(samePlace(back.state.place, city), city.id).toBe(true);
+      expect(placeOf(back.state.place), city.id).toBe(city);
+    }
+  });
+  test('내 위치도 새 기록과 다시 읽은 기록이 같다', () => {
+    const mine = { id: MY_LOCATION_ID, nameKo: '내 위치', latDeg: 22.6, lonDeg: 88.4, elevationM: 0, timeZone: 'Asia/Kolkata' };
+    const s = captureState({ conditions: cond({ place: mine, instant: MID }), view: VIEW, mode: 'sky', zoom: 1, options: OPTS });
+    const rec = { kind: 'found' as const, id: 'r1', savedAt: '2026-11-21T00:00:00.000Z', iau: 'Ori', state: s };
+    expect(parseRecord(JSON.parse(JSON.stringify(rec)))).toEqual(rec);
+    expect(samePlace(s.place, mine)).toBe(true);
   });
 });

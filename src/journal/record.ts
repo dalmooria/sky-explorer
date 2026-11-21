@@ -2,6 +2,7 @@
 // parseRecord 는 모양만 본다(저장소·가져온 파일은 믿을 수 없는 입력). 지금 자료에 있는지는 checkReferences 가 본다.
 import { isValidEquipment, type Equipment } from '../optics/equipment';
 import { isValidTimeZone, MY_LOCATION_ID } from '../location/my-location';
+import { canonicalTimeZone } from '../location/same-place';
 import type { Zoom } from '../observe/frame';
 import { targetById } from '../targets/targets';
 import { localToInstant, MAX_LOCAL, MIN_LOCAL } from '../time/zoned';
@@ -100,13 +101,9 @@ function parsePlace(rawIn: unknown): SavedPlace | null {
   const { id, nameKo, latDeg, lonDeg, elevationM, timeZone } = raw;
   if (!isStr(id, 1, 40) || !isStr(nameKo, 1, 40)) return null;
   if (typeof timeZone !== 'string' || !isValidTimeZone(timeZone)) return null;
-  let canonical: string;
-  try {
-    canonical = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
-  } catch {
-    return null;
-  }
-  if (typeof canonical !== 'string' || canonical === '') return null;
+  // 시간대는 런타임의 표준 이름으로 맞춘다(captureState 도 같은 함수로 맞춘다: 새 기록과 다시 읽은 기록이 같다).
+  const canonical = canonicalTimeZone(timeZone);
+  if (canonical === null) return null;
   if (!inRange(latDeg, -90, 90) || !inRange(lonDeg, -180, 180) || !inRange(elevationM, -500, 9000)) return null;
   if (id === MY_LOCATION_ID) {
     const tenth = (v: number) => Math.abs(v * 10 - Math.round(v * 10)) <= 1e-9;

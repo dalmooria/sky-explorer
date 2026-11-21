@@ -2,15 +2,16 @@
 // 비대칭(일부러): 하늘 비교(sky)는 b 의 장비·대상을 a 의 것으로 조용히 맞춘다(비교 중에 기구를 바꿔도 저장은 막지 않고,
 // 하늘 비교는 기구를 쓰지 않는다). 접안 비교(eyepiece)는 a 와 b 의 장소·순간·대상이 다르면 만들기를 거절한다
 // (두 기록을 나란히 놓는 호출자가 아무도 본 적 없는 b 를 저장하지 못하게). 시선·확대·표시 설정은 어느 쪽이든 맞춘다.
+import { sameLocation } from '../location/same-place';
 import { sameEquipment } from '../optics/equipment';
 import type { Aim, ComparisonRecord, SavedState, Subject, Varies } from '../journal/record';
 
 export interface Diff { place: boolean; instant: boolean; equipment: boolean; target: boolean }
 
-/** 장소는 위도·경도·시간대가 같으면 같다(id 와 이름은 보지 않는다). 순간은 밀리초 값이 같으면 같다. */
+/** 장소는 위도·경도·시간대가 같으면 같다(id 와 이름은 보지 않는다, sameLocation: 시간대는 표준 이름으로). 순간은 밀리초 값이 같으면 같다. */
 export function diffStates(a: SavedState, b: SavedState): Diff {
   return {
-    place: a.place.latDeg !== b.place.latDeg || a.place.lonDeg !== b.place.lonDeg || a.place.timeZone !== b.place.timeZone,
+    place: !sameLocation(a.place, b.place),
     instant: new Date(a.instantIso).getTime() !== new Date(b.instantIso).getTime(),
     equipment: !sameEquipment(a.equipment, b.equipment),
     target: a.targetId !== b.targetId,
