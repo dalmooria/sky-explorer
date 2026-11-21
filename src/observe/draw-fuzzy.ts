@@ -12,6 +12,7 @@ import { DOT_ENLARGED_NOTE } from './draw-saturn';
 import { catalogueNotice, starsInView } from './field-stars';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { fillDot, starColor, starRadiusPx } from './star-dot';
+import { stepNote } from './note-role';
 
 const DEG = Math.PI / 180;
 /** 얼룩은 회색 하나(R = G = B). 가정한 화면 색이다. */
@@ -82,10 +83,10 @@ export function drawFuzzy(ctx: CanvasRenderingContext2D, frame: ObserveFrame, in
   const notes: Note[] = [];
   // 점으로 그리면 방향과 "시야에 다 들어와."는 더할 말이 없다(점에는 안내가 둘 이하).
   const steps: DetailStep[] = asDot ? detail.steps.filter((s) => s.id !== 'fuzzy-no-orientation' && s.id !== 'fuzzy-fits') : detail.steps;
-  for (const s of steps) notes.push({ text: s.textKo, basis: s.basis });
+  for (const s of steps) notes.push(stepNote(s));
   if (shown && asDot) {
-    if (!detail.pointLike && size && frame.zoom < 16) notes.push({ text: ZOOM_HINT });
-    else if (!(majorPx >= MIN_PATCH_PX)) notes.push({ text: DOT_ENLARGED_NOTE, basis: 'assumed' });
+    if (!detail.pointLike && size && frame.zoom < 16) notes.push({ text: ZOOM_HINT, role: 'hint' });
+    else if (!(majorPx >= MIN_PATCH_PX)) notes.push({ text: DOT_ENLARGED_NOTE, basis: 'assumed', role: 'enlarged' });
   }
 
   if (shown) {

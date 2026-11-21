@@ -13,6 +13,7 @@ import { fieldOffsetDeg } from './eyepiece-geometry';
 import { BORDER_WIDTH_PX, skyRgb, ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { MOON_MAP } from './reference-data';
 import { fillDot } from './star-dot';
+import { stepNote } from './note-role';
 
 const DEG = Math.PI / 180;
 export const MOON_TELESCOPE_NOTE = '이 화면의 달 무늬는 달 지름의 1/57보다 작은 것은 담지 못해.';
@@ -242,16 +243,16 @@ export function drawMoonView(ctx: CanvasRenderingContext2D, frame: ObserveFrame,
     // 넘치는지는 다른 그리기와 같이 진짜 시야와 견준다: 진짜 시야에 들어오면 확대한 화면만 넘친 것이다.
     if (s.id === 'moon-disk' && detail.diskFraction > 1) {
       const overTrueField = v.angularDiameterDeg > frame.optics.trueFovDeg;
-      notes.push({ text: overTrueField ? MOON_LARGER_NOTE : MOON_LARGER_SCREEN_NOTE, basis: s.basis });
+      notes.push({ text: overTrueField ? MOON_LARGER_NOTE : MOON_LARGER_SCREEN_NOTE, basis: s.basis, role: 'size' });
     }
-    else if (s.id === 'moon-feature' && !hasMap) notes.push({ text: MOON_NO_MAP_NOTE, basis: 'derived' });
+    else if (s.id === 'moon-feature' && !hasMap) notes.push({ text: MOON_NO_MAP_NOTE, basis: 'derived', role: 'other' });
     else if (s.id === 'moon-feature' && telescopeNote) continue; // 같은 말: 아래 1/57 문장 하나만
-    else notes.push({ text: s.textKo, basis: s.basis });
+    else notes.push(stepNote(s));
   }
-  if (telescopeNote) notes.push({ text: MOON_TELESCOPE_NOTE, basis: 'derived' });
-  if (hasMap && frame.zoom < 16 && !isDrawable(detail.featureArcsec, frame)) notes.push({ text: ZOOM_HINT });
+  if (telescopeNote) notes.push({ text: MOON_TELESCOPE_NOTE, basis: 'derived', role: 'other' });
+  if (hasMap && frame.zoom < 16 && !isDrawable(detail.featureArcsec, frame)) notes.push({ text: ZOOM_HINT, role: 'hint' });
   const k = Math.min(1, Math.max(0, v.illuminatedFraction));
-  if (k < NEAR_NEW_FRACTION) notes.push({ text: MOON_NEAR_NEW_NOTE, basis: 'assumed' });
+  if (k < NEAR_NEW_FRACTION) notes.push({ text: MOON_NEAR_NEW_NOTE, basis: 'assumed', role: 'visibility' });
 
   const R = frame.px(v.angularDiameterDeg / 2);
   if (!(R > 0) || !Number.isFinite(R)) return { notes, drew: false };

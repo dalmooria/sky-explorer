@@ -3,6 +3,7 @@
 import { clusterDetail } from './detail';
 import { catalogueNotice, fieldStarsAtEpoch, inView } from './field-stars';
 import type { DrawInput, DrawResult, Note, ObserveFrame } from './frame';
+import { stepNote } from './note-role';
 import { fillDot, starColor, starRadiusPx } from './star-dot';
 
 export function drawCluster(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
@@ -14,7 +15,7 @@ export function drawCluster(ctx: CanvasRenderingContext2D, frame: ObserveFrame, 
     trueFovDeg: frame.optics.trueFovDeg,
     instrumentLimitMag: frame.optics.limitingMag,
   });
-  const notes: Note[] = detail.steps.map((s) => ({ text: s.textKo, basis: s.basis }));
+  const notes: Note[] = detail.steps.map(stepNote);
   const shown = inView(stars, centre, frame);
   for (const s of shown) {
     fillDot(ctx, frame.cx + frame.px(s.x), frame.cy + frame.px(s.y), starRadiusPx(s.mag, frame.limitingMag, frame.radiusPx), starColor(s.ci));

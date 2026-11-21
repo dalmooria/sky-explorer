@@ -7,7 +7,7 @@ import { bodyState } from '../astro/bodies';
 import type { BodyId } from '../astro/types';
 import { PLACES } from '../data/places';
 import { createFakeContext } from '../observe/fake-context';
-import { DRAWERS, type DrawInput, type DrawResult, type Note, type ObserveFrame } from '../observe/frame';
+import { DRAWERS, type DrawInput, type DrawResult, type Note, type NoteRole, type ObserveFrame } from '../observe/frame';
 import { allEquipment, NAKED_EYE, type Equipment } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
@@ -15,7 +15,7 @@ import { localToInstant } from '../time/zoned';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { TARGETS, type TargetKind } from '../targets/targets';
 import { createOverlays, type Overlays } from './overlays';
-import { APPROX_LABEL, createObserveScreen, REAL_DATA_NOTE, type ObserveScreen } from './observe-screen';
+import { APPROX_LABEL, createObserveScreen, REAL_DATA_NOTE, withScreenNote, type ObserveScreen } from './observe-screen';
 import { STATE_TEXT } from './target-sheet';
 
 /** 판정과 제안을 시험이 정할 수 있게 감싼다. 정하지 않으면 진짜 계산으로 넘긴다. */
@@ -1536,4 +1536,86 @@ describe('아주 낮은 가로 화면 (전체 검토 고침 9)', () => {
     runFrame();
     expect(root().classList.contains('os-short')).toBe(false);
   });
+});
+
+describe('안내를 역할로 줄인다 (재검토 N4)', () => {
+  const noteItems = () => [...q('.os-notes').querySelectorAll('li')].map((li) => ({ text: li.firstChild!.textContent! }));
+  const n = (role: NoteRole, text = role): Note => ({ text, role });
+  const extra: Note = { text: 'YEAR', basis: 'cited', role: 'other' };
+  const texts = (a: Note[]) => a.map((x) => x.text);
+  test('자리가 있으면 빼지 않는다', () => {
+    expect(texts(withScreenNote([n('tier'), n('hint')], extra))).toEqual(['tier', 'hint', 'YEAR']);
+  });
+  test.each([
+    [['visibility', 'tier', 'size', 'catalogue', 'hint'], 'hint'],
+    [['tier', 'enlarged', 'cited-extra', 'size', 'catalogue'], 'cited-extra'],
+    [['tier', 'offscreen', 'enlarged', 'size', 'catalogue'], 'enlarged'],
+    [['tier', 'tier', 'offscreen', 'size', 'catalogue'], 'offscreen'],
+    [['tier', 'tier', 'tier', 'size', 'catalogue'], 'size'],
+  ] as const)('정해진 순서(hint → cited-extra → enlarged → offscreen → size): %j 에서 %s 를 뺀다', (roles, dropped) => {
+    const out = withScreenNote(roles.map((r) => n(r)), extra);
+    expect(out).toHaveLength(5);
+    expect(texts(out)).not.toContain(dropped);
+    expect(texts(out).at(-1)).toBe('YEAR');
+  });
+  test('뺄 것이 없으면(보호된 역할만) 여섯 줄을 보인다: 보이지 않는 까닭, 8등급 안내, 단계 문장, 그 밖은 빼지 않는다', () => {
+    const roles = ['visibility', 'catalogue', 'tier', 'other', 'tier'] as const;
+    const out = withScreenNote(roles.map((r) => n(r)), extra);
+    expect(texts(out)).toEqual([...roles, 'YEAR']);
+  });
+  test('역할이 없는 안내(옛 그리기)는 보호한다', () => {
+    const out = withScreenNote([{ text: 'a' }, { text: 'b' }, { text: 'c' }, { text: 'd' }, { text: 'e' }], extra);
+    expect(out).toHaveLength(6);
+  });
+
+  test('진짜 그리기 전부(대상 29 × 장비 12 × 확대 1·16 × {밤, 낮, 1900, 2100}): 안내마다 역할이 있고, 다섯 줄 이하(보호된 것만 남으면 여섯), 보호된 안내는 빠지지 않고, 잰 해의 문장은 이중성을 그렸고 20년보다 멀 때만', () => {
+    const SKIES = [
+      { iso: '2026-11-21T12:00:00Z', sun: -40 },
+      { iso: '2026-11-21T03:00:00Z', sun: 30 },
+      { iso: '1900-03-01T12:00:00Z', sun: -40 },
+      { iso: '2100-03-01T12:00:00Z', sun: -40 },
+    ];
+    const PROTECTED: NoteRole[] = ['visibility', 'catalogue', 'tier', 'other'];
+    const yearOf = (iso: string) => Number(iso.slice(0, 4));
+    let cases = 0;
+    let withYear = 0;
+    let dropped = 0;
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ drawers: recordingRealDrawers() });
+    mocks.suggest = () => null;
+    mocks.clear = () => null;
+    screen.open();
+    for (const t of TARGETS) {
+      for (const eq of allEquipment()) {
+        store.setTarget(t.id);
+        store.setEquipment(eq);
+        for (const sky of SKIES) {
+          mocks.obs = () => info('good', { sunAltDeg: sky.sun, sunSeparationDeg: 120 });
+          for (const z of [1, 16] as const) {
+            if (z === 16) { click(q('.os-zoom-btn')); click(q('.os-zoom-btn')); }
+            store.setInstant(new Date(new Date(sky.iso).getTime() + cases * 1000));
+            runFrame();
+            const label = `${t.id} ${JSON.stringify(eq)} ${sky.iso} z${z}`;
+            expect(drawn.at(-1)!.frame.zoom, label).toBe(z);
+            const raw = realNotes;
+            for (const r of raw) expect(r.role, `${label}: ${r.text}`).toBeDefined();
+            const shownTexts = noteItems().map((x) => x.text);
+            const far = t.double ? Math.max(...t.double.components.map((c) => Math.abs(yearOf(sky.iso) - c.epochYear))) > 20 : false;
+            const wantYear = !!t.double && realDrew === true && far;
+            const hasYear = shownTexts.some((x) => x.endsWith('잰 값이야. 이 날짜에는 조금 달랐을 수 있어.'));
+            expect(hasYear, label).toBe(wantYear);
+            for (const r of raw.filter((x) => PROTECTED.includes(x.role!))) expect(shownTexts, label).toContain(r.text);
+            if (shownTexts.length > 5) expect(raw.every((x) => PROTECTED.includes(x.role!)), label).toBe(true);
+            if (hasYear) withYear++;
+            dropped += raw.length + (hasYear ? 1 : 0) - shownTexts.length;
+            if (z === 16) click(q('.os-zoom-btn'));
+            cases++;
+          }
+        }
+      }
+    }
+    expect(cases).toBe(29 * 12 * 4 * 2);
+    expect(withYear).toBeGreaterThan(0);
+    expect(dropped).toBeGreaterThan(0); // 줄인 경우를 실제로 지났다
+  }, 120_000);
 });

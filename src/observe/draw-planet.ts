@@ -16,6 +16,7 @@ import { DOT_ENLARGED_NOTE, drawSaturn, EYE_TOO_FAINT_NOTE, planetHiddenNotes, P
 import { fieldOffsetDeg, screenAngleDeg } from './eyepiece-geometry';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame, type Zoom } from './frame';
 import { fillDot, starRadiusPx } from './star-dot';
+import { stepNote } from './note-role';
 
 const DEG = Math.PI / 180;
 
@@ -115,12 +116,12 @@ export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFram
     .filter((s) => !(s.id === 'planet-moons' && detail.moonsShown.length > 0))
     .filter((s) => !(diskAsDot && SHAPE_STEP_IDS.has(s.id)))
     .filter((s) => !(s.id === 'planet-phase' && shape !== 'phase'))
-    .map((s) => ({ text: s.textKo, basis: s.basis }));
+    .map(stepNote);
   const addNote = (n: Note) => {
     if (!notes.some((m) => m.text === n.text)) notes.push(n);
   };
-  if (diskAsDot) addNote({ text: DOT_FOR_DISK_NOTE, basis: 'assumed' });
-  if (hint) addNote({ text: ZOOM_HINT });
+  if (diskAsDot) addNote({ text: DOT_FOR_DISK_NOTE, basis: 'assumed', role: 'enlarged' });
+  if (hint) addNote({ text: ZOOM_HINT, role: 'hint' });
 
   let drawnR: number;
   if (shape === 'dot') {
@@ -132,8 +133,8 @@ export function drawPlanetView(ctx: CanvasRenderingContext2D, frame: ObserveFram
     else fillPhase(ctx, frame, drawnR, v.illuminatedFraction, v.brightLimbPaDeg, color);
     // 원판이 4px 이상으로 보일 때만: 점일 때 이 말은 군더더기다
     if (diameterPx >= MIN_PHASE_PX) {
-      if (v.body === 'jupiter') addNote({ text: JUPITER_BANDS_NOTE, basis: 'assumed' });
-      if (v.body === 'mars') addNote({ text: MARS_MARKINGS_NOTE, basis: 'assumed' });
+      if (v.body === 'jupiter') addNote({ text: JUPITER_BANDS_NOTE, basis: 'assumed', role: 'other' });
+      if (v.body === 'mars') addNote({ text: MARS_MARKINGS_NOTE, basis: 'assumed', role: 'other' });
     }
   }
 
@@ -194,12 +195,12 @@ function drawMoons(
   // 화면의 수는 그린 점의 수. 하나도 못 그렸으면 그 까닭(목성에 합쳐짐 / 시야 밖)만 말한다.
   // 서로 1px 보다 가까이 붙은 점들은 화면에서 한 덩어리로 보이므로 하나로 센다.
   const seen = visibleGroups(drawn, 2 * r + MOON_MIN_GAP_PX);
-  if (seen > 0) addNote({ text: moonsCountNote(seen), basis: 'assumed' });
-  else if (merged > 0) addNote(frame.zoom < 16 ? { text: ZOOM_HINT } : { text: MOONS_TOO_CLOSE_NOTE, basis: 'assumed' });
-  if (offScreen.length > 0) addNote({ text: moonsOffScreenNote(offScreen), basis: fieldGeometryBasis(frame.optics) });
-  if (outside.length > 0) addNote({ text: moonsOutOfFieldNote(outside), basis: fieldGeometryBasis(frame.optics) });
+  if (seen > 0) addNote({ text: moonsCountNote(seen), basis: 'assumed', role: 'other' });
+  else if (merged > 0) addNote(frame.zoom < 16 ? { text: ZOOM_HINT, role: 'hint' } : { text: MOONS_TOO_CLOSE_NOTE, basis: 'assumed', role: 'enlarged' });
+  if (offScreen.length > 0) addNote({ text: moonsOffScreenNote(offScreen), basis: fieldGeometryBasis(frame.optics), role: 'offscreen' });
+  if (outside.length > 0) addNote({ text: moonsOutOfFieldNote(outside), basis: fieldGeometryBasis(frame.optics), role: 'offscreen' });
   const hidden = moons.filter((m) => m.state !== 'visible').map((m) => MOON_NAME_KO[m.id]);
-  if (hidden.length > 0) addNote({ text: moonsHiddenNote(hidden), basis: 'calculated' });
+  if (hidden.length > 0) addNote({ text: moonsHiddenNote(hidden), basis: 'calculated', role: 'visibility' });
 }
 
 /** 점들을 가운데 사이가 linkPx 보다 가까운 것끼리 이어 묶었을 때 묶음의 수. */
@@ -221,5 +222,5 @@ export function drawPlanet(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   const body = input.target.body;
   if (body === 'saturn') return drawSaturn(ctx, frame, input);
   if (body && OTHER.has(body)) return drawPlanetView(ctx, frame, planetView(body as OtherPlanet, input.place, input.when));
-  return { notes: [{ text: PLANET_PENDING_NOTE }], drew: false };
+  return { notes: [{ text: PLANET_PENDING_NOTE, role: 'other' }], drew: false };
 }

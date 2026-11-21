@@ -57,10 +57,13 @@ function run(draw: (ctx: CanvasRenderingContext2D) => { notes: { text: string; b
   ctx.save();
   drawFrameBackground(ctx, frame);
   const before = log.calls.length;
-  const result = draw(ctx);
+  const raw = draw(ctx);
+  // 안내의 역할(role)은 화면이 줄일 때 쓰는 표시다. 여기서는 글과 근거만 견주고, 역할은 roles 로 따로 본다.
+  const result = { ...raw, notes: raw.notes.map(({ text, basis }) => (basis === undefined ? { text } : { text, basis })) };
+  const roles = raw.notes.map((n) => (n as { role?: string }).role);
   ctx.restore();
   const calls = log.calls.slice(before);
-  return { result, calls, draws: calls.filter((c) => c.draw), texts: result.notes.map((n) => n.text) };
+  return { result, calls, draws: calls.filter((c) => c.draw), texts: result.notes.map((n) => n.text), roles };
 }
 const fullCircles = (calls: Call[]) =>
   calls.filter((c) => c.op === 'fill').flatMap((c) => c.shapes.flatMap((s) => (s.type === 'arc' && s.full ? [{ ...s, fillStyle: c.style.fillStyle }] : [])));

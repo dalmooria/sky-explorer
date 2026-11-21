@@ -6,8 +6,7 @@ import { createSkyTable, suggest, suggestClearOfSun, type SkyTable } from '../as
 import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
 import { zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
-import { catalogueNotice } from '../observe/field-stars';
-import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_HINT, ZOOM_STEPS, type DrawInput, type DrawResult, type Note, type ObserveFrame, type Zoom } from '../observe/frame';
+import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawInput, type DrawResult, type Note, type NoteRole, type ObserveFrame, type Zoom } from '../observe/frame';
 import { equipmentLabel, type ImageOrientation } from '../optics/equipment';
 import { EYE_PUPIL_MM, opticsOf, type Basis, type OpticsResult } from '../optics/optics';
 import type { ConditionStore } from '../state/conditions';
@@ -185,23 +184,20 @@ export function measurementYearNote(t: Target, place: Place, when: Date): Note |
   let far = comps[0].epochYear;
   for (const c of comps) if (Math.abs(year - c.epochYear) > Math.abs(year - far)) far = c.epochYear;
   if (Math.abs(year - far) <= MEASUREMENT_YEAR_GAP) return null;
-  return { text: `별 사이의 거리는 ${far}년에 잰 값이야. 이 날짜에는 조금 달랐을 수 있어.`, basis: 'cited' };
+  return { text: `별 사이의 거리는 ${far}년에 잰 값이야. 이 날짜에는 조금 달랐을 수 있어.`, basis: 'cited', role: 'other' };
 }
 
 /**
- * 화면이 덧붙이는 안내를 다섯 줄 안에 넣는다. 자리가 없으면 그리기의 안내에서 덜 급한 것을 뒤에서부터 뺀다:
- * 먼저 "가까이 보기를 눌러 봐"(단추가 늘 보인다), 다음은 단계 문장을 출처로 다시 말하는 문장(8등급 안내가 아닌 출처 있음 문장),
- * 다음은 "확대한 화면 밖에 있어"(확대를 풀면 보인다). 8등급 안내(R16), 하늘·장비 때문에 안 보인다는 문장, 단계 문장은 빼지 않는다.
+ * 화면이 덧붙이는 안내를 다섯 줄 안에 넣는다. 자리가 없으면 그리기의 안내에서 덜 급한 역할을 정한 순서로, 뒤에서부터 뺀다:
+ * hint("가까이 보기를 눌러 봐", 단추가 늘 보인다) → cited-extra(단계를 출처로 다시 말함) → enlarged(그림이 실제와 다른 점)
+ * → offscreen(확대를 풀면 보인다) → size. 보이지 않는 까닭(visibility), 8등급 안내(catalogue), 단계 문장(tier), 그 밖(other),
+ * 역할이 없는 안내는 빼지 않는다: 뺄 것이 없으면 여섯 줄을 보인다. 해에 관한 말은 안내가 아니라 경고 줄에 있다.
  */
-export function withScreenNote(notes: readonly Note[], extra: Note, keepText: string | null): Note[] {
+export const DROP_ORDER: readonly NoteRole[] = ['hint', 'cited-extra', 'enlarged', 'offscreen', 'size'];
+export function withScreenNote(notes: readonly Note[], extra: Note): Note[] {
   const out = [...notes];
-  const droppable: Array<(n: Note) => boolean> = [
-    (n) => n.text === ZOOM_HINT,
-    (n) => n.basis === 'cited' && n.text !== keepText,
-    (n) => n.text.endsWith('확대한 화면 밖에 있어.'),
-  ];
-  for (const can of droppable) {
-    for (let i = out.length - 1; i >= 0 && out.length + 1 > MAX_NOTES; i--) if (can(out[i])) out.splice(i, 1);
+  for (const role of DROP_ORDER) {
+    for (let i = out.length - 1; i >= 0 && out.length + 1 > MAX_NOTES; i--) if (out[i].role === role) out.splice(i, 1);
   }
   out.push(extra);
   return out;
@@ -616,7 +612,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     // 하늘이나 장비 때문에 아무것도 그리지 못했으면 보이지 않는 까닭 한 문장뿐이다.
     let notes = failed ? [] : result.notes;
     const yearNote = drawer && context && !failed && result.drew === true ? measurementYearNote(t, place, instant) : null;
-    if (yearNote) notes = withScreenNote(notes, yearNote, catalogueNotice(t, frame)?.text ?? null);
+    if (yearNote) notes = withScreenNote(notes, yearNote);
     // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글만 보여 준다.
     showNotes(t.id, notes, (canDraw && !drawer) || failed);
   }

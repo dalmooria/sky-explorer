@@ -60,10 +60,13 @@ function run(draw: (ctx: CanvasRenderingContext2D) => { notes: { text: string; b
   ctx.save();
   drawFrameBackground(ctx, frame);
   const before = log.calls.length;
-  const result = draw(ctx);
+  const raw = draw(ctx);
+  // 안내의 역할(role)은 화면이 줄일 때 쓰는 표시다. 여기서는 글과 근거만 견주고, 역할은 roles 로 따로 본다.
+  const result = { ...raw, notes: raw.notes.map(({ text, basis }) => (basis === undefined ? { text } : { text, basis })) };
+  const roles = raw.notes.map((n) => (n as { role?: string }).role);
   ctx.restore();
   const calls = log.calls.slice(before);
-  return { result, calls, draws: calls.filter((c) => c.draw), log, texts: result.notes.map((n) => n.text) };
+  return { result, calls, draws: calls.filter((c) => c.draw), log, texts: result.notes.map((n) => n.text), roles };
 }
 
 /** 도형의 가장 먼 점(자르기와 상관없이). */
@@ -1985,9 +1988,46 @@ describe('전체 검토 고침 3: 자료의 등급 안내(R16)는 세 그리기�
   it('도우미: 주변 별 자료가 없으면 6.5등급, 한계가 자료의 등급과 같거나 얕으면 말하지 않는다', () => {
     const bare: Target = { ...targetById('albireo')!, field: undefined };
     expect(completeToMagOf(bare)).toBe(6.5);
-    expect(catalogueNotice(bare, { limitingMag: 7 })).toEqual({ text: '이 화면의 별은 6.5등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.', basis: 'cited' });
+    expect(catalogueNotice(bare, { limitingMag: 7 })).toEqual({ text: '이 화면의 별은 6.5등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.', basis: 'cited', role: 'catalogue' });
     expect(catalogueNotice(bare, { limitingMag: 6.5 })).toBeNull();
     expect(catalogueNotice(targetById('albireo')!, { limitingMag: 8 })).toBeNull();
-    expect(catalogueNotice(targetById('albireo')!, { limitingMag: 8.01 })).toEqual({ text: R16_8, basis: 'cited' });
+    expect(catalogueNotice(targetById('albireo')!, { limitingMag: 8.01 })).toEqual({ text: R16_8, basis: 'cited', role: 'catalogue' });
+  });
+});
+
+describe('안내의 역할과 그렸는지 (재검토 N4)', () => {
+  const run2 = (e: Equipment, id: string, when: string, sky = NIGHT, zoom: Zoom = 1) => {
+    const t = targetById(id)!;
+    const f = frameOf(e, zoom, 30, SIZE, sky);
+    return DRAWERS[t.kind]!(createFakeContext().ctx, f, { target: t, place: seoul, when: new Date(when), skyStars: SKY });
+  };
+  it('보이지 않는 까닭은 visibility, 그때는 그리지 않았다(drew false)', () => {
+    const r = run2(EYE, 'albireo', '2026-11-21T03:00:00Z', { sunAltDeg: 30, moonAltDeg: -30, moonWash: 0 });
+    expect(r).toEqual({ notes: [{ text: '하늘이 밝아서 안 보여.', basis: 'assumed', role: 'visibility' }], drew: false });
+  });
+  it('밤의 알비레오 70AZ·20mm: 단계 문장은 tier, 8등급 안내는 catalogue, 가까이 보기 안내는 hint, 그렸다(drew true)', () => {
+    const r = run2(S70, 'albireo', '2026-11-21T12:00:00Z');
+    expect(r.drew).toBe(true);
+    const role = (text: string) => r.notes.find((n) => n.text === text)?.role;
+    expect(role('B: 두 별로 갈라져 보여.')).toBe('tier');
+    expect(role('이 화면의 별은 8등급까지만 들어 있어. 진짜 하늘에는 더 어두운 별이 많아.')).toBe('catalogue');
+    expect(role(ZOOM_HINT)).toBe('hint');
+  });
+  it('출처로 다시 말하는 문장은 cited-extra(거문고자리 엡실론 쌍안경), 화면 밖 짝별은 offscreen', () => {
+    const r = run2(BINO, 'epsilon-lyrae', '2026-11-21T12:00:00Z', NIGHT, 4);
+    expect(r.notes.find((n) => n.text.includes('안내 자료에 적혀 있어'))?.role).toBe('cited-extra');
+    const m = run2(XCEL8, 'mizar', '2026-11-21T12:00:00Z', NIGHT, 4);
+    expect(m.notes.find((n) => n.text === offScreenNote('Alcor'))?.role).toBe('offscreen');
+  });
+  it('모든 그리기의 모든 안내에 역할이 있고 drew 는 참/거짓이다', () => {
+    for (const t of TARGETS) {
+      for (const e of [EYE, BINO, S70, XCEL8]) {
+        for (const sky of [NIGHT, { sunAltDeg: 30, moonAltDeg: -30, moonWash: 0 }]) {
+          const r = run2(e, t.id, '2026-11-21T12:00:00Z', sky);
+          expect(typeof r.drew, t.id).toBe('boolean');
+          for (const n of r.notes) expect(n.role, `${t.id}: ${n.text}`).toBeDefined();
+        }
+      }
+    }
   });
 });

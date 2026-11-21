@@ -18,6 +18,7 @@ import { fieldOffsetDeg } from './eyepiece-geometry';
 import { catalogueNotice, componentOffsetsArcsec, starsInView } from './field-stars';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { fillDot, starColor, starRadiusPx } from './star-dot';
+import { stepNote } from './note-role';
 
 const PRIMARY = 'primary';
 /** 겹친 두 점: 가운데 사이의 거리를 두 반지름의 합의 이 비율 이하로 둔다. 0.8 은 가정이다(분해능 아래의 간격에서만 쓰인다). */
@@ -177,7 +178,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     const d = Math.hypot(ax - bx, ay - by);
     if (d >= (a.trueR ?? a.r) + (b.trueR ?? b.r) + SPLIT_MIN_GAP_PX) continue;
     if (frame.zoom < 16) {
-      addNote({ text: ZOOM_HINT });
+      addNote({ text: ZOOM_HINT, role: 'hint' });
       continue;
     }
     if (d < 2 * MIN_DOT_PX + SPLIT_MIN_GAP_PX) {
@@ -194,19 +195,19 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
       b.r = starRadiusPx(b.mag, frame.limitingMag, frame.radiusPx);
       a.mergedAway = true;
       mergedLabels.add(c.label);
-      addNote({ text: CANNOT_SPLIT_NOTE, basis: 'assumed' });
+      addNote({ text: CANNOT_SPLIT_NOTE, basis: 'assumed', role: 'enlarged' });
       continue;
     }
     const f = Math.max(0, (d - SPLIT_MIN_GAP_PX) / (a.r + b.r));
     a.r = Math.max(MIN_DOT_PX, Math.min(a.r, a.r * f));
     b.r = Math.max(MIN_DOT_PX, Math.min(b.r, b.r * f));
-    addNote({ text: SMALLER_DOTS_NOTE, basis: 'assumed' });
+    addNote({ text: SMALLER_DOTS_NOTE, basis: 'assumed', role: 'enlarged' });
   }
   // 시야 밖의 짝별은 그리지 않는다(그 짝별이 홀로 묶음일 때). 장비의 진짜 시야 밖이면 "시야 밖", 진짜 시야 안인데
   // 확대한 화면 밖이면 "확대한 화면 밖"이라고 한다. 둘 다 시야(가정이면 근사)에서 나온 계산이다.
   for (const c of comps) {
     const g = placed.get(find(c.label));
-    if (g && !g.inField) addNote({ text: g.inTrueField ? offScreenNote(c.label) : outOfFieldNote(c.label), basis: fieldGeometryBasis(frame.optics) });
+    if (g && !g.inField) addNote({ text: g.inTrueField ? offScreenNote(c.label) : outOfFieldNote(c.label), basis: fieldGeometryBasis(frame.optics), role: 'offscreen' });
   }
 
   // 둘레의 별, 그다음 이중성(어두운 것부터)
@@ -221,7 +222,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     // 하나도 그리지 못했다: 가장 밝은 묶음도 장비의 한계보다 어두우면 장비 탓, 아니면 하늘 탓. 그 한 문장만.
     const brightest = Math.min(...[...placed.values()].filter((g) => g.inField).map((g) => g.mag));
     const instrument = brightest > frame.optics.limitingMag;
-    return { notes: [{ text: instrument ? (isEye ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE) : SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }], drew: false };
+    return { notes: [{ text: instrument ? (isEye ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE) : SKY_TOO_BRIGHT_NOTE, basis: 'assumed', role: 'visibility' }], drew: false };
   }
   // 단계 문장(합친 짝은 뺀다), 그다음 이 그림이 덧붙인 안내
   // 시야 밖의 짝별도 뺀다: 그 짝별에 대해서는 "시야 밖에 있어." 한 문장만 말한다.
@@ -238,8 +239,8 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
       (g.mag > frame.optics.limitingMag ? faintHidden : skyHidden).push(c.label);
     } else if (placed.get(find(c.from))?.faint) quiet.add(c.label);
   }
-  if (skyHidden.length > 0) addNote({ text: skyHidesCompanionsNote(skyHidden), basis: 'assumed' });
-  if (faintHidden.length > 0) addNote({ text: tooFaintCompanionsNote(faintHidden, isEye), basis: 'assumed' });
+  if (skyHidden.length > 0) addNote({ text: skyHidesCompanionsNote(skyHidden), basis: 'assumed', role: 'visibility' });
+  if (faintHidden.length > 0) addNote({ text: tooFaintCompanionsNote(faintHidden, isEye), basis: 'assumed', role: 'visibility' });
   const hidden = new Set<string>();
   for (const l of quiet) {
     hidden.add(`double-${l}`);
@@ -250,7 +251,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   const notes: (Note & { stepId?: string })[] = [];
   for (const st of detail.steps) {
     if (hidden.has(st.id) || notes.some((m) => m.text === st.textKo)) continue;
-    notes.push({ text: st.textKo, basis: st.basis, stepId: st.id });
+    notes.push({ ...stepNote(st), stepId: st.id });
   }
   for (const n of extra) if (!notes.some((m) => m.text === n.text)) notes.push(n);
   // R16: 자료가 담은 등급보다 깊이 보이면 그렇다고 한다(마지막 줄). 안내가 다섯 줄을 넘게 되면 단계 문장을 거듭 말하는
@@ -262,5 +263,5 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
     }
     notes.push(notice);
   }
-  return { notes: notes.map(({ text, basis }) => (basis === undefined ? { text } : { text, basis })), drew: true };
+  return { notes: notes.map(({ stepId: _id, ...n }) => n), drew: true };
 }

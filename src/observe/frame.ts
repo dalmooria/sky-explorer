@@ -102,9 +102,23 @@ export interface DrawInput {
    */
   createLayer?: (width: number, height: number) => { ctx: CanvasRenderingContext2D; source: CanvasImageSource };
 }
+/**
+ * 안내의 역할. 그리는 함수가 안내를 만들 때 정한다. 화면은 다섯 줄을 넘을 때 이 역할로 뺄 것을 고른다(글로 고르지 않는다).
+ * - visibility: 보이지 않는 까닭(하늘, 장비). 빼지 않는다.
+ * - tier: 장비로 보이는 정도(단계 문장). 빼지 않는다.
+ * - catalogue: 자료가 담은 등급의 안내(R16). 빼지 않는다.
+ * - other: 그 밖(그리지 않은 무늬, 위성 수 등). 빼지 않는다.
+ * - size: 시야에 들어오는가, 넘치는가.
+ * - offscreen: 확대한 화면 밖, 시야 밖.
+ * - enlarged: 그림이 실제와 다르게 그려진 점(크게, 작게, 하나로 합침).
+ * - cited-extra: 단계 문장을 출처로 다시 말하는 문장.
+ * - hint: "가까이 보기를 눌러 봐".
+ */
+export type NoteRole = 'visibility' | 'tier' | 'catalogue' | 'other' | 'size' | 'offscreen' | 'enlarged' | 'cited-extra' | 'hint';
 export interface Note {
   text: string;
   basis?: Basis;
+  role?: NoteRole;
 }
 export interface DrawResult {
   notes: Note[];

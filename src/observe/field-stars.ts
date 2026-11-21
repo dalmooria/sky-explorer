@@ -124,5 +124,5 @@ export const catalogueLimitText = (completeToMag: number) =>
 export function catalogueNotice(t: Target, frame: Pick<ObserveFrame, 'limitingMag'>): Note | null {
   const complete = completeToMagOf(t);
   if (!(frame.limitingMag > complete)) return null;
-  return { text: catalogueLimitText(complete), basis: 'cited' };
+  return { text: catalogueLimitText(complete), basis: 'cited', role: 'catalogue' };
 }

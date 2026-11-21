@@ -10,6 +10,7 @@ import { screenAngleDeg } from './eyepiece-geometry';
 import { ZOOM_HINT, type DrawInput, type DrawResult, type Note, type ObserveFrame } from './frame';
 import { RING } from './reference-data';
 import { fillDot, starRadiusPx } from './star-dot';
+import { stepNote } from './note-role';
 
 const DEG = Math.PI / 180;
 export const SATURN_COLOR = 'rgb(232, 220, 170)';
@@ -31,8 +32,8 @@ export const SKY_TOO_BRIGHT_NOTE = '하늘이 밝아서 안 보여.';
  */
 export function planetHiddenNotes(magnitude: number, frame: ObserveFrame): Note[] | null {
   const hidden = planetHiddenReason(magnitude, frame.optics.limitingMag, frame.limitingMag);
-  if (hidden === 'instrument') return [{ text: frame.optics.kind === 'eye' ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE, basis: 'assumed' }];
-  if (hidden === 'sky') return [{ text: SKY_TOO_BRIGHT_NOTE, basis: 'assumed' }];
+  if (hidden === 'instrument') return [{ text: frame.optics.kind === 'eye' ? EYE_TOO_FAINT_NOTE : TOO_FAINT_NOTE, basis: 'assumed', role: 'visibility' }];
+  if (hidden === 'sky') return [{ text: SKY_TOO_BRIGHT_NOTE, basis: 'assumed', role: 'visibility' }];
   return null;
 }
 /** 화면에서 이보다 가는 틈과 간극은 화면이 거칠어 그릴 수 없다(px). */
@@ -47,7 +48,7 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
   const hiddenNotes = planetHiddenNotes(v.magnitude, frame);
   if (hiddenNotes) return { notes: hiddenNotes, drew: false };
   const detail = saturnDetail({ ringMajorArcsec: v.ringMajorArcsec, ringTiltDeg: v.ringTiltDeg }, frame.optics);
-  const notes: Note[] = detail.steps.map((s) => ({ text: s.textKo, basis: s.basis }));
+  const notes: Note[] = detail.steps.map(stepNote);
   const addNote = (n: Note) => {
     if (!notes.some((m) => m.text === n.text)) notes.push(n);
   };
@@ -58,7 +59,7 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
   ctx.fillStyle = SATURN_COLOR;
 
   if (v.ringMajorArcsec === null || !RING) {
-    addNote({ text: RING_NOT_DRAWN_NOTE, basis: 'assumed' });
+    addNote({ text: RING_NOT_DRAWN_NOTE, basis: 'assumed', role: 'other' });
     fillDot(ctx, cx, cy, Math.max(diskR, dotR), SATURN_COLOR);
     return { notes, drew: true };
   }
@@ -99,14 +100,14 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
 
   if (detail.ring === 'ears' || gapPx < MIN_GAP_PX) {
     // 고리와 원판이 하나로 붙은 길쭉한 모양. 화면에서 너무 작으면 실제 모양의 가로세로 비를 지킨 채 점 크기까지 키운다.
-    if (detail.ring !== 'ears' && frame.zoom < 16) addNote({ text: ZOOM_HINT });
+    if (detail.ring !== 'ears' && frame.zoom < 16) addNote({ text: ZOOM_HINT, role: 'hint' });
     const trueA = majorPx / 2;
     const trueB = Math.max(diskR, minorPx / 2);
     const ratio = trueB > 0 ? trueA / trueB : 1;
     const b = Math.max(trueB, dotR);
     const a = Math.max(trueA, b * ratio);
     // 확대해도 작아지지 않는다(긴 끝 a 는 실제 크기 이상이고 다음 단계의 실제 크기는 4배). 실제보다 크게 그렸으면 그렇다고 말한다.
-    if (b > trueB) addNote({ text: ENLARGED_SHAPE_NOTE, basis: 'assumed' });
+    if (b > trueB) addNote({ text: ENLARGED_SHAPE_NOTE, basis: 'assumed', role: 'enlarged' });
     ctx.beginPath();
     ctx.ellipse(cx, cy, a, b, rot, 0, Math.PI * 2);
     ctx.fill();
@@ -124,9 +125,9 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
       const mid = (RING.cassiniInnerKm + RING.cassiniOuterKm) / 2;
       const halfKm = 0.5 / kmPx;
       bands = [[RING.bInnerKm, mid - halfKm], [mid + halfKm, RING.aOuterKm]];
-      addNote({ text: CASSINI_THINNER_NOTE, basis: 'assumed' });
+      addNote({ text: CASSINI_THINNER_NOTE, basis: 'assumed', role: 'enlarged' });
     } else {
-      addNote({ text: ZOOM_HINT });
+      addNote({ text: ZOOM_HINT, role: 'hint' });
     }
   }
   const aspect = majorPx > 0 ? minorPx / majorPx : 0;
@@ -150,7 +151,7 @@ export function drawSaturnView(ctx: CanvasRenderingContext2D, frame: ObserveFram
 
 /** 행성 그리기(draw-planet.ts 의 drawPlanet)의 토성 갈래: 그 순간의 토성. 토성이 아닌 대상은 그리지 않고 "준비 중". */
 export function drawSaturn(ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput): DrawResult {
-  if (input.target.body !== 'saturn') return { notes: [{ text: PLANET_PENDING_NOTE }], drew: false };
+  if (input.target.body !== 'saturn') return { notes: [{ text: PLANET_PENDING_NOTE, role: 'other' }], drew: false };
   const v = saturnView(input.place, input.when);
   return drawSaturnView(ctx, frame, { ...v, magnitude: bodyState('saturn', input.place, input.when).magnitude });
 }
