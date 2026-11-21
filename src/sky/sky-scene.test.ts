@@ -974,6 +974,24 @@ describe('target markers layer', () => {
   });
 });
 
+describe('projectUnclipped', () => {
+  beforeEach(() => scene.resize(800, 400, 1));
+
+  test('on-screen points equal projectHorizontal', () => {
+    scene.setView({ azDeg: 180, altDeg: 20, fovDeg: 70 });
+    const h = { azDeg: 190, altDeg: 25 };
+    expect(scene.projectUnclipped(h)).toEqual(scene.projectHorizontal(h));
+  });
+
+  test('off-screen points still get a position outside the viewport; behind the camera is null', () => {
+    scene.setView({ azDeg: 180, altDeg: 20, fovDeg: 70 });
+    expect(scene.projectHorizontal({ azDeg: 180, altDeg: 85 })).toBeNull();
+    const p = scene.projectUnclipped({ azDeg: 180, altDeg: 85 })!;
+    expect(p.y).toBeLessThan(0);
+    expect(scene.projectUnclipped({ azDeg: 0, altDeg: 20 })).toBeNull();
+  });
+});
+
 describe('projectHorizontal', () => {
   beforeEach(() => scene.resize(800, 400, 1));
 

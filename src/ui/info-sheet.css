@@ -1,0 +1,31 @@
+/*
+ * 정보 시트: 하늘에서 누른 별이나 별자리가 무엇인지 알려 주는 판. 대상 시트와 같은 자리에 뜨고, 둘은 한 번에 하나만 열린다.
+ * 높이는 화면의 40%를 넘지 않고, 넘치면 .is-scroll 안에서만 스크롤한다. 단추 줄은 스크롤 바깥이라 늘 보인다.
+ */
+.ctl-panel.info-sheet {
+  z-index: 7;
+  left: calc(8px + env(safe-area-inset-left));
+  right: calc(8px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
+  margin: 0 auto;
+  max-width: 520px;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.ctl-panel.info-sheet[hidden] { display: none; }
+
+.is-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+.is-scroll [hidden], .is-actions [hidden] { display: none; }
+.is-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.is-heading, .is-name { margin: 0; font-size: 18px; }
+.is-heading { flex: 1 0 100%; }
+.is-detail { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.is-detail p { margin: 0; }
+.is-basis { margin-left: 6px; font-size: 12px; opacity: 0.8; }
+.is-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.is-record { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; font-weight: 600; }
+.is-name:focus, .is-heading:focus { outline: none; }

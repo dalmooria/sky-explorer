@@ -452,6 +452,15 @@ export class SkyScene {
     return { x, y };
   }
 
+  /** 화면 밖이어도 자리를 돌려준다(캔버스 CSS 픽셀, 밖이면 범위 밖의 값). 카메라 뒤면 null. */
+  projectUnclipped(h: Horizontal): { x: number; y: number } | null {
+    this.camera.updateMatrixWorld();
+    const v = new THREE.Vector3(...horizontalToScene(h));
+    if (v.clone().applyMatrix4(this.camera.matrixWorldInverse).z >= 0) return null; // 카메라 뒤
+    v.project(this.camera);
+    return { x: ((v.x + 1) / 2) * this.width, y: ((1 - v.y) / 2) * this.height };
+  }
+
   /** 기기가 허용하는 점 크기 상한(기기 픽셀, ALIASED_POINT_SIZE_RANGE). */
   maxPointSize(): number {
     return this.pointSizeLimit;

@@ -1,12 +1,16 @@
 import { bodyState } from './astro/bodies';
+import { starVisibility } from './astro/sky-light';
+import { starHorizontal } from './astro/stars';
 import { targetHorizontal } from './astro/target-position';
 import type { Place } from './astro/types';
-import type { Star } from './data/load';
+import type { SkyData, Star } from './data/load';
 import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
+import { allConstellationSkies } from './sky/constellation-geometry';
+import { pickSky } from './sky/pick-sky';
 import { pickTargets, type Pickable } from './sky/pick-target';
 import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
 import type { SkyScene, View } from './sky/sky-scene';
@@ -19,6 +23,7 @@ import { createActivityBar, type ActivityBar } from './ui/activity-bar';
 import { createControls, type Controls } from './ui/controls';
 import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
 import { createExploreHud } from './ui/explore-hud';
+import { createInfoSheet } from './ui/info-sheet';
 import { createMenuSheet, type MenuSheet } from './ui/menu-sheet';
 import { startIdleFade } from './ui/idle-fade';
 import { watchLayoutVars } from './ui/layout-vars';
@@ -46,6 +51,7 @@ export type AppScene = Pick<
   | 'setCharacter'
   | 'onBeforeRender'
   | 'projectHorizontal'
+  | 'projectUnclipped'
   | 'captureStill'
   | 'setSteadyView'
   | 'onRestored'
@@ -56,6 +62,8 @@ export interface AppDeps {
   canvas: HTMLCanvasElement;
   /** 관측 화면이 별 자리를 그릴 때 쓰는 하늘의 별(main.ts 가 불러온 data.stars). */
   skyStars: readonly Star[];
+  /** 하늘에서 누른 별과 별자리를 알아보는 데 쓰는 자료(main.ts 가 불러온 것). 없으면 별과 별자리는 눌리지 않는다. */
+  sky?: SkyData;
   /** 판과 지도를 붙일 곳. 기본은 document.body. */
   container?: HTMLElement;
   win?: Window;
@@ -236,6 +244,7 @@ export function createApp(deps: AppDeps): App {
   };
   let menu: MenuSheet | null = null;
   let sheet: ReturnType<typeof createTargetSheet> | null = null;
+  let info: ReturnType<typeof createInfoSheet> | null = null;
   /** 메뉴와 대상 시트는 한 번에 하나만: 조율자는 sheet 끼리 서로 닫지 않으므로 여기서 맞춘다. */
   const toggleMenu = () => {
     if (!menu) return;
@@ -244,6 +253,7 @@ export function createApp(deps: AppDeps): App {
       return;
     }
     sheet?.hide();
+    info?.hide();
     menu.open();
   };
 
@@ -391,6 +401,9 @@ export function createApp(deps: AppDeps): App {
   const activityBar = createActivityBar({ host: controls.dockUpper, overlays: ov });
   disposers.push(() => activityBar.destroy());
   const openJournal = () => toast.show(NOT_READY_TEXT);
+  // 정보 시트의 두 단추도 뒤 작업이 채울 때까지 알림만 띄운다: 바꿀 곳은 아래 두 함수.
+  const recordFound = (_iau: string) => toast.show(NOT_READY_TEXT);
+  const compareConstellation = (_subject: { type: 'constellation'; iau: string }) => toast.show(NOT_READY_TEXT);
   const openSkyCompare = () => toast.show(NOT_READY_TEXT);
   const openMission = () => toast.show(NOT_READY_TEXT);
   const menuSheet = createMenuSheet({
@@ -406,6 +419,22 @@ export function createApp(deps: AppDeps): App {
   });
   menu = menuSheet;
   disposers.push(() => menuSheet.destroy());
+  // 정보 시트(작업 12): 이름 있는 별과 별자리를 눌렀을 때. 자료가 없으면 만들지 않는다.
+  const skyData = deps.sky;
+  const infoSheet = skyData
+    ? createInfoSheet({
+        container,
+        store,
+        overlays: ov,
+        sky: skyData,
+        onRecordFound: (iau) => recordFound(iau),
+        onSkyCompare: (subject) => compareConstellation(subject),
+        returnFocus: () => canvas,
+      })
+    : null;
+  info = infoSheet;
+  if (infoSheet) disposers.push(() => infoSheet.destroy());
+  const namedStars = skyData ? skyData.stars.filter((st) => skyData.names.has(st.id)) : [];
   /** 하늘을 눌렀다: 누른 자리 가까이의 대상(없으면 시트를 닫는다). 지평선 위의 모든 대상과 해가 누를 수 있는 점이다. */
   onSkyTap = (xPx, yPx) => {
     if (ov.anyScreenOpen() || ov.anyModalOpen()) return;
@@ -416,16 +445,36 @@ export function createApp(deps: AppDeps): App {
       const p = scene.projectHorizontal(h);
       if (p) points.push({ id, x: p.x, y: p.y });
     };
+    const sun = bodyState('sun', place, instant);
     for (const t of TARGETS) add(t.id, targetHorizontal(t, place, instant));
-    add('sun', bodyState('sun', place, instant).horizontal);
+    add('sun', sun.horizontal);
     const ids = pickTargets(points, xPx, yPx);
     if (ids.length > 0) {
-      menu?.close(); // 메뉴와 대상 시트는 한 번에 하나
+      menu?.close(); // 메뉴와 대상 시트와 정보 시트는 한 번에 하나
+      infoSheet?.hide();
       targetSheet.show(ids);
-    } else {
-      menu?.close();
-      targetSheet.hide();
+      return;
     }
+    // 대상도 해도 아니다: 밤이면 이름 있는 별과 별자리를 찾는다(낮에는 별이 보이지 않으니 누를 수 없다).
+    if (infoSheet && skyData && starVisibility(sun.horizontal.altDeg) > 0) {
+      const hits = pickSky(
+        { x: xPx, y: yPx },
+        (h) => scene.projectUnclipped(h),
+        {
+          namedStars: namedStars.map((st) => ({ id: st.id, h: starHorizontal(st, place, instant) })),
+          constellations: allConstellationSkies(skyData, place, instant),
+        },
+      );
+      if (hits.length > 0) {
+        menu?.close();
+        targetSheet.hide();
+        infoSheet.show(hits);
+        return;
+      }
+    }
+    menu?.close();
+    targetSheet.hide();
+    infoSheet?.hide();
   };
 
   // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.

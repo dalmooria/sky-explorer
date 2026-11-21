@@ -6,6 +6,7 @@ import './ui/explore-hud.css';
 import './ui/controls.css';
 import './ui/map-screen.css';
 import './ui/target-sheet.css';
+import './ui/info-sheet.css';
 import './ui/target-list.css';
 import './ui/equipment-bag.css';
 import './ui/observe-screen.css';
@@ -40,7 +41,7 @@ async function start(): Promise<void> {
     return;
   }
 
-  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars });
+  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data });
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
   installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast });

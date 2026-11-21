@@ -7,13 +7,22 @@ import type { Horizontal } from './astro/types';
 import type { Star } from './data/load';
 import { PLACES } from './data/places';
 import { createFakeContext } from './observe/fake-context';
-import { targetById } from './targets/targets';
+import { starHorizontal } from './astro/stars';
+import type { Constellation, SkyData } from './data/load';
+import * as pickSkyModule from './sky/pick-sky';
+import { starConversionCount } from './sky/constellation-geometry';
+import { TARGETS, targetById } from './targets/targets';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
 import { LAST_PLACE_KEY } from './state/last-place';
 import { SETTINGS_KEY } from './state/settings';
 import type { CameraPose } from './world/camera-rig';
 import { SITE } from './world/terrain';
+
+vi.mock('./sky/pick-sky', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./sky/pick-sky')>();
+  return { ...actual, pickSky: vi.fn(actual.pickSky) };
+});
 
 type Located = Awaited<ReturnType<typeof requestMyLocation>>;
 
@@ -37,6 +46,7 @@ function fakeScene() {
     setCameraPose: vi.fn<(p: CameraPose) => void>(),
     setCharacter: vi.fn(),
     projectHorizontal: vi.fn<(h: Horizontal) => { x: number; y: number } | null>(() => null),
+    projectUnclipped: vi.fn<(h: Horizontal) => { x: number; y: number } | null>(() => null),
     onBeforeRender: vi.fn((l: (dtMs: number) => void) => {
       listeners.add(l);
       return () => void listeners.delete(l);
@@ -1300,5 +1310,182 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     app.destroy();
     for (const sel of ['.menu-sheet', '.activity-bar', '.toast']) expect(document.querySelector(sel)).toBeNull();
     start(); // afterEach destroys again
+  });
+});
+
+describe('createApp: tapping named stars and constellations (task 12)', () => {
+  const mkStar = (id: number, hip: number | null, raHours: number, decDeg: number, mag: number): Star => ({ id, hip, raHours, decDeg, mag, ci: 0.5, pmRaMasYr: 0, pmDecMasYr: 0 });
+  // 별 1·2: 서울에서 늘 떠 있는 북극 가까운 별(선으로 이어진 별자리). 별 3: 이름에 <b> 가 든 별.
+  const SKY_STARS = [mkStar(1, 101, 3, 85, 1.234), mkStar(2, 102, 5, 80, 4.5), mkStar(3, null, 12, 70, 3), mkStar(4, null, 20, 60, 2.04)];
+  const CONS: Constellation[] = [{ iau: 'Aaa', nameKo: '가나자리', lines: [[101, 102]] }];
+  let sky: SkyData;
+
+  function startSky() {
+    sky = {
+      stars: SKY_STARS,
+      byHip: new Map(SKY_STARS.filter((s) => s.hip !== null).map((s) => [s.hip!, s])),
+      names: new Map([[1, 'Polaris'], [3, 'Evil <b>Star</b>'], [4, 'Loner']]),
+      constellations: CONS,
+    };
+    start();
+    app.destroy();
+    document.body.replaceChildren();
+    document.body.append(canvas);
+    fake = fakeScene();
+    app = createApp({
+      scene: fake.scene,
+      canvas: canvas as HTMLCanvasElement,
+      skyStars: STARS,
+      sky,
+      storage: memoryStorage(),
+      matchMedia: null,
+      now: () => NOW,
+      requestFrame: (cb) => rafQueue.push(cb),
+      cancelFrame: () => void (rafQueue = []),
+      observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
+      map: { createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D, mapArea: () => ({ width: 360, height: 180 }) },
+    });
+  }
+  beforeEach(() => {
+    startSky();
+    vi.mocked(pickSkyModule.pickSky).mockClear();
+  });
+
+  function tap(x: number, y: number) {
+    const fire = (type: string) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+      Object.defineProperty(e, 'pointerId', { value: 7 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    };
+    fire('pointerdown');
+    fire('pointerup');
+  }
+  const here = (id: number) => starHorizontal(SKY_STARS.find((s) => s.id === id)!, app.store.get().place, app.store.get().instant);
+  const near = (a: { azDeg: number; altDeg: number }, b: { azDeg: number; altDeg: number }) => Math.abs(a.azDeg - b.azDeg) < 1e-6 && Math.abs(a.altDeg - b.altDeg) < 1e-6;
+  /** 별 1 → (200, 100), 별 2 → (400, 100), 별 3 → (600, 350). 선분은 (200,100)-(400,100). */
+  function layout() {
+    const h1 = here(1);
+    const h2 = here(2);
+    const h3 = here(3);
+    const h4 = here(4);
+    fake.scene.projectUnclipped.mockImplementation((h) =>
+      near(h, h1) ? { x: 200, y: 100 } : near(h, h2) ? { x: 400, y: 100 } : near(h, h3) ? { x: 600, y: 350 } : near(h, h4) ? { x: 700, y: 250 } : null,
+    );
+  }
+  const info = () => document.querySelector<HTMLElement>('.info-sheet')!;
+  const infoShown = () => !info().hidden;
+  const targetShown = () => !document.querySelector<HTMLElement>('.target-sheet')!.hidden;
+
+  test('a tap on a named star opens its sheet; empty space closes it', () => {
+    layout();
+    tap(705, 253);
+    expect(infoShown()).toBe(true);
+    expect(info().querySelector('.is-name')!.textContent).toBe('Loner');
+    expect(info().textContent).toContain('밝기 2.0등급');
+    expect(info().textContent).toContain('출처 있음');
+    tap(500, 300);
+    expect(infoShown()).toBe(false);
+  });
+
+  test('a tap on the middle of a line opens the constellation sheet; its buttons show the placeholder toast once', () => {
+    layout();
+    tap(300, 108);
+    expect(info().querySelector('.is-name')!.textContent).toBe('가나자리');
+    const rec = byText('도감에 기록', info());
+    click(rec);
+    click(rec);
+    expect(infoShown()).toBe(false);
+    expect(document.body.textContent!.split('아직 준비 중이야.').length - 1).toBe(1);
+    tap(300, 108);
+    click(byText('이것으로 하늘 비교', info()));
+    expect(infoShown()).toBe(false);
+  });
+
+  test('a star on a line gives both as candidates', () => {
+    layout();
+    tap(203, 100);
+    expect(info().textContent).toContain('어느 것을 볼까?');
+    expect(byText('Polaris', info())).toBeDefined();
+    expect(byText('가나자리', info())).toBeDefined();
+  });
+
+  test('a target within 22 px wins: only the target sheet opens', () => {
+    layout();
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById('saturn')!, place, instant);
+    const h1 = here(1);
+    fake.scene.projectHorizontal.mockImplementation((h) => (near(h, want) ? { x: 205, y: 100 } : null));
+    fake.scene.projectUnclipped.mockImplementation((h) => (near(h, h1) ? { x: 200, y: 100 } : null));
+    tap(203, 100);
+    expect(targetShown()).toBe(true);
+    expect(infoShown()).toBe(false);
+    expect(pickSkyModule.pickSky).not.toHaveBeenCalled();
+  });
+
+  test('the info sheet and the target sheet and the menu close one another', () => {
+    layout();
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById('saturn')!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) => (near(h, want) ? { x: 600, y: 50 } : null));
+    tap(600, 50);
+    expect(targetShown()).toBe(true);
+    tap(205, 103);
+    expect(targetShown()).toBe(false);
+    expect(infoShown()).toBe(true);
+    tap(600, 50);
+    expect(infoShown()).toBe(false);
+    expect(targetShown()).toBe(true);
+    tap(205, 103);
+    click(q('.explore-menu-btn')); // 메뉴가 열리면 정보 시트가 닫힌다
+    expect(app.menu.isOpen()).toBe(true);
+    expect(infoShown()).toBe(false);
+    tap(205, 103); // 하늘을 누르면 메뉴가 닫히고 정보 시트가 열린다
+    expect(app.menu.isOpen()).toBe(false);
+    expect(infoShown()).toBe(true);
+  });
+
+  test('with a screen open the tap does nothing', () => {
+    layout();
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(true);
+    tap(205, 103);
+    expect(infoShown()).toBe(false);
+    expect(pickSkyModule.pickSky).not.toHaveBeenCalled();
+  });
+
+  test('by day pickSky is not called, but a tap on a target still opens the target sheet', () => {
+    layout();
+    app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 정오
+    const { place, instant } = app.store.get();
+    const up = TARGETS.find((t) => targetHorizontal(t, place, instant).altDeg > 0);
+    expect(up).toBeDefined();
+    const want = targetHorizontal(up!, place, instant);
+    const h1 = here(1);
+    fake.scene.projectUnclipped.mockImplementation((h) => (near(h, h1) ? { x: 200, y: 100 } : null));
+    tap(205, 103);
+    expect(infoShown()).toBe(false);
+    expect(pickSkyModule.pickSky).not.toHaveBeenCalled();
+    fake.scene.projectHorizontal.mockImplementation((h) => (near(h, want) ? { x: 500, y: 300 } : null));
+    tap(500, 300);
+    expect(targetShown()).toBe(true);
+    expect(pickSkyModule.pickSky).not.toHaveBeenCalled();
+  });
+
+  test('the horizontal coordinates of the constellation stars are computed once per (place, instant) over repeated taps', () => {
+    layout();
+    tap(500, 300);
+    const after = starConversionCount();
+    expect(after).toBeGreaterThan(0);
+    tap(520, 310);
+    tap(500, 300);
+    expect(starConversionCount()).toBe(after);
+  });
+
+  test('a <b> in a star name creates no element', () => {
+    layout();
+    tap(603, 350);
+    expect(info().querySelector('.is-name')!.textContent).toBe('Evil <b>Star</b>');
+    expect(info().querySelectorAll('b')).toHaveLength(0);
   });
 });
