@@ -250,6 +250,80 @@ describe('하늘 비교: 별자리', () => {
   });
 });
 
+describe('하늘 비교: 고친 것', () => {
+  test('천정 가까이(80° 넘게)에서는 기울기를 말하지 않는다: 게자리, 멕시코시티, 2026-03-10T04:00Z 와 10분 뒤', () => {
+    const cnc: Subject = { type: 'constellation', iau: 'Cnc' };
+    const isoA = '2026-03-10T04:00:00.000Z';
+    const isoB = '2026-03-10T04:10:00.000Z';
+    const sa = subjectSky(cnc, place('mexicocity'), new Date(isoA), data);
+    const sb = subjectSky(cnc, place('mexicocity'), new Date(isoB), data);
+    expect(sa.visibility).toBe('up');
+    expect(sb.visibility).toBe('up');
+    expect(sa.h.altDeg).toBeGreaterThan(80);
+    // 가운데가 천정을 지나며 "위쪽" 방향이 돌아서 기울기 값은 크게 다르다(별자리가 돈 것이 아니다)
+    expect(tiltGap(sa.tiltDeg!, sb.tiltDeg!)).toBeGreaterThan(120);
+    const d = describeDifference(instantPair(cnc, 'mexicocity', isoA, isoB), data);
+    expect(d.findings.tilt).toBeUndefined();
+    expect(texts(d).some((x) => /뒤집|누운|같은 모양/.test(x))).toBe(false);
+    expect(d.findings.moved).toBe('stayed');
+  });
+
+  test('일부만 떠 있는 쪽은 가운데가 땅 위여도 숫자 없이 "일부만 땅 위": 쌍둥이자리, 서울과 트롬쇠', () => {
+    const gem: Subject = { type: 'constellation', iau: 'Gem' };
+    const sa = subjectSky(gem, place('seoul'), new Date(T_JAN), data);
+    const sb = subjectSky(gem, place('tromso'), new Date(T_JAN), data);
+    expect(sa.visibility).toBe('up');
+    expect(sb.visibility).toBe('partial');
+    expect(sb.h.altDeg).toBeGreaterThanOrEqual(0);
+    const d = describeDifference(placePair(gem, 'seoul', 'tromso', T_JAN), data);
+    expect(texts(d)[0]).toBe(`서울에서는 높이 ${Math.round(sa.h.altDeg)}°에 있고, 트롬쇠에서는 일부만 땅 위에 있어.`);
+    const r = describeDifference(placePair(gem, 'tromso', 'reykjavik', T_JAN), data);
+    expect(subjectSky(gem, place('reykjavik'), new Date(T_JAN), data).visibility).toBe('partial');
+    expect(texts(r)[0]).toBe('두 곳 모두 일부만 땅 위에 있어.');
+  });
+
+  test('대상 주제는 별의 규칙이 아니라 그 대상의 보임(observability)으로: 낮의 달, 서울과 도쿄 2026-01-07T23Z', () => {
+    const moon = { type: 'target', id: 'moon' } as const;
+    const iso = '2026-01-07T23:00:00.000Z';
+    for (const p of ['seoul', 'tokyo']) {
+      const s = subjectSky(moon, place(p), new Date(iso), data);
+      expect(s.visibility).toBe('up');
+      expect(s.sunAltDeg).toBeGreaterThan(0);
+    }
+    const d = describeDifference(placePair(moon, 'seoul', 'tokyo', iso), data);
+    const t = texts(d);
+    expect(t.some((x) => x.includes('별이 안 보여') || x.includes('별을 찾기 어려워'))).toBe(false);
+    expect(t).toContain('서울에서는 하늘이 밝아서 잘 안 보여.');
+    expect(t).toContain('도쿄에서는 하늘이 밝아서 잘 안 보여.');
+    for (const l of d.lines) if (l.text.includes('잘 안 보여')) expect(l.basis).toBe('derived');
+    expect(d.findings.visible).toBe('neitherUp');
+    expect(d.findings.height).toBeDefined();
+  });
+
+  test('밤의 달은 보인다(bothUp), 별 문장 없음; 박명의 토성도 ok 이면 보인다', () => {
+    const moon = { type: 'target', id: 'moon' } as const;
+    const iso = '2026-01-25T12:00:00.000Z';
+    const d = describeDifference(placePair(moon, 'seoul', 'tokyo', iso), data);
+    expect(d.findings.visible).toBe('bothUp');
+    // 시드니 2026-01-15T10Z: 해 −10°(별은 박명), 토성은 밝은 종류라 ok
+    const s = describeDifference(placePair({ type: 'target', id: 'saturn' }, 'seoul', 'sydney', T_SAT), data);
+    expect(s.findings.visible).toBe('bothUp');
+    expect(texts(s).some((x) => x.includes('별을 찾기 어려워'))).toBe(false);
+  });
+
+  test('순간 비교에서 대상이 밝은 하늘: "바꾼 뒤에는 하늘이 밝아서 잘 안 보여."', () => {
+    const moon = { type: 'target', id: 'moon' } as const;
+    // 서울: 2026-01-07T20Z(새벽 5시, 해 아래) 와 23Z(해 위)
+    const isoA = '2026-01-07T20:00:00.000Z';
+    const sa = subjectSky(moon, place('seoul'), new Date(isoA), data);
+    expect(sa.visibility).toBe('up');
+    expect(sa.sunAltDeg).toBeLessThan(0);
+    const d = describeDifference(instantPair(moon, 'seoul', isoA, '2026-01-07T23:00:00.000Z'), data);
+    expect(texts(d)).toContain('바꾼 뒤에는 하늘이 밝아서 잘 안 보여.');
+    expect(d.findings.visible).toBe('onlyA');
+  });
+});
+
 describe('하늘 비교: 둘 다 일부만 떠 있을 때', () => {
   test('조각가자리, 서울과 도쿄(2026-01-15T12Z): "두 곳 모두 일부만 땅 위에 있어."', () => {
     const scl: Subject = { type: 'constellation', iau: 'Scl' };
@@ -333,6 +407,22 @@ describe('하늘 비교: 대상과 sky', () => {
     // 받침이 있는 이름: 서울은
     const q = describeDifference(placePair({ type: 'sky' }, 'ushuaia', 'seoul', '2026-01-15T03:00:00.000Z'), data);
     expect(texts(q)).toContain('서울은 낮이라서 별이 안 보여.');
+  });
+
+  test('한글이 아닌 끝: 숫자와 L·M·N·R 은 읽는 소리로 은/과, 그 밖에는 는/와', () => {
+    const pairOf = (na: string, nb: string) => {
+      const a = state({ place: { ...saved('ushuaia'), nameKo: na } });
+      const b = state({ place: { ...saved('seoul'), nameKo: nb } });
+      return texts(describeDifference(valid(makeComparison('r1', '2026-11-21T00:00:00.000Z', 'sky', { type: 'sky' }, 'sameDirection', a, b)), data));
+    };
+    // 우수아이아 쪽(A)이 낮이다
+    expect(pairOf('Spot 3', 'Base 2')).toEqual(['Spot 3과 Base 2의 같은 방향 하늘이야.', 'Spot 3은 낮이라서 별이 안 보여.']);
+    expect(pairOf('Base 2', 'X')).toEqual(['Base 2와 X의 같은 방향 하늘이야.', 'Base 2는 낮이라서 별이 안 보여.']);
+    expect(pairOf('Camp M', 'X')).toEqual(['Camp M과 X의 같은 방향 하늘이야.', 'Camp M은 낮이라서 별이 안 보여.']);
+    expect(pairOf('Spot 7', 'X')[1]).toBe('Spot 7은 낮이라서 별이 안 보여.');
+    expect(pairOf('Spot 9', 'X')[1]).toBe('Spot 9는 낮이라서 별이 안 보여.');
+    expect(pairOf('Hill', 'X')[1]).toBe('Hill은 낮이라서 별이 안 보여.');
+    expect(pairOf('Base K', 'X')[1]).toBe('Base K는 낮이라서 별이 안 보여.');
   });
 
   test('한글이 아닌 끝은 "는"/"와"', () => {
@@ -429,12 +519,31 @@ describe('장비 비교', () => {
 
   test('같은 망원경의 두 접안렌즈는 배율을 붙인다(70mm 45배, 70mm 90배)', () => {
     const d = describeDifference(equipmentPair('saturn', S70_20, S70_10, T_SAT), data);
-    expect(900 / 20).toBe(45);
-    expect(900 / 10).toBe(90);
     expect(texts(d)[0]).toMatch(/^토성의 원판은 70mm 45배에서는 관측창 지름의 .+%, 70mm 90배에서는 .+%를 차지해\.$/);
     // 203mm: 1200/25 = 48배, 1200/9 = 133.3… → 133배(정수로 반올림)
     const e = describeDifference(equipmentPair('saturn', S203_25, S203_X, T_SAT), data);
     expect(texts(e)[0]).toMatch(/203mm 48배에서는 .*203mm 133배에서는/);
+  });
+
+  test('0.01% 미만은 "점처럼 아주 작게": 한쪽, 양쪽, 토성의 원판', () => {
+    const fov = (e: Equipment) => opticsOf(e).trueFovDeg;
+    const share = (body: 'uranus' | 'neptune' | 'saturn', e: Equipment) =>
+      (bodyState(body, place('seoul'), new Date(T_SAT)).angularDiameterArcsec / 3600 / fov(e)) * 100;
+    expect(share('uranus', EYE)).toBeLessThan(0.01);
+    const u = describeDifference(equipmentPair('uranus', EYE, S70_20, T_SAT), data);
+    expect(u.findings.size).toBe('biggerInB');
+    expect(texts(u)).toEqual([`맨눈에서는 점처럼 아주 작게 보이고, 70mm에서는 관측창 지름의 ${share('uranus', S70_20).toFixed(2)}%를 차지해.`]);
+    const u2 = describeDifference(equipmentPair('uranus', S70_20, EYE, T_SAT), data);
+    expect(texts(u2)).toEqual([`70mm에서는 관측창 지름의 ${share('uranus', S70_20).toFixed(2)}%를 차지하고, 맨눈에서는 점처럼 아주 작게 보여.`]);
+    expect(u2.findings.size).toBe('smallerInB');
+    expect(share('neptune', EYE)).toBeLessThan(0.01);
+    expect(share('neptune', BINO)).toBeLessThan(0.01);
+    const n = describeDifference(equipmentPair('neptune', EYE, BINO, T_SAT), data);
+    expect(texts(n)).toEqual(['두 장비 모두 점처럼 아주 작게 보여.']);
+    expect(n.findings.size).toBe('biggerInB');
+    expect(share('saturn', EYE)).toBeLessThan(0.01);
+    const s = describeDifference(equipmentPair('saturn', EYE, BINO, T_SAT), data);
+    expect(texts(s)).toEqual([`토성의 원판은 맨눈에서는 점처럼 아주 작게 보이고, 쌍안경에서는 관측창 지름의 ${share('saturn', BINO).toFixed(2)}%를 차지해.`]);
   });
 
   test('알비레오(크기 없음): size·fits 없이 한 문장', () => {
@@ -513,13 +622,25 @@ describe('지금 자료에 없는 것', () => {
     });
   });
 
-  test('하늘 비교에서도 기록에 든 장비나 고른 대상이 지금 자료에 없으면 그 문장(checkReferences 와 같은 규칙)', () => {
+  test('하늘 비교는 주제만 본다: 기록에 든 장비나 고른 대상이 지금 자료에 없어도 보통의 결과', () => {
     const r = placePair(ORI, 'seoul', 'sydney', T_JAN);
+    const normal = describeDifference(r, data);
+    expect(normal.findings.tilt).toBe('tiltFlipped');
     const bad: Equipment = { kind: 'scope', scopeId: 'gone', eyepieceId: 'gone' };
-    const p: PairInput = { ...r, a: { ...r.a, equipment: bad }, b: { ...r.b, equipment: bad } };
-    expect(describeDifference(p, data).lines).toEqual([{ text: '이 기록의 장비는 지금 자료에 없어.', basis: 'calculated' }]);
+    const p: PairInput = { ...r, a: { ...r.a, equipment: bad }, b: { ...r.b, equipment: { kind: 'binocular', binocularId: 'gone' } } };
+    expect(describeDifference(p, data)).toEqual(normal);
     const q: PairInput = { ...r, a: { ...r.a, targetId: 'pluto' }, b: { ...r.b, targetId: 'pluto' } };
-    expect(describeDifference(q, data).lines).toEqual([{ text: '이 기록의 대상은 지금 자료에 없어.', basis: 'calculated' }]);
+    expect(describeDifference(q, data)).toEqual(normal);
+    // 대상 주제의 하늘 비교: 주제가 없으면 그 문장
+    const t = placePair({ type: 'target', id: 'saturn' }, 'seoul', 'sydney', T_SAT);
+    expect(describeDifference({ ...t, subject: { type: 'target', id: 'pluto' } }, data).lines)
+      .toEqual([{ text: '이 기록의 대상은 지금 자료에 없어.', basis: 'calculated' }]);
+  });
+
+  test('장비 비교는 여전히 두 장비를 본다', () => {
+    const r = equipmentPair('saturn', BINO, S203_X, T_SAT);
+    const p: PairInput = { ...r, a: { ...r.a, equipment: { kind: 'binocular', binocularId: 'gone' } } };
+    expect(describeDifference(p, data).lines).toEqual([{ text: '이 기록의 장비는 지금 자료에 없어.', basis: 'calculated' }]);
   });
 
   test('모르는 별자리', () => {
@@ -537,6 +658,7 @@ describe('훑기', () => {
     expect(d.lines.length).toBeLessThanOrEqual(5);
     for (const l of d.lines) {
       expect(l.text.length).toBeGreaterThan(0);
+      expect(l.text).not.toContain('0.00%');
       expect(['calculated', 'cited', 'derived', 'assumed']).toContain(l.basis);
     }
   };
@@ -562,6 +684,24 @@ describe('훑기', () => {
       const s: Subject = { type: 'constellation', iau: c.iau };
       for (const [pa, pb] of placePairs) for (const iso of isos) check(describeDifference(placePair(s, pa, pb, iso), data));
       for (const iso of isos) check(describeDifference(instantPair(s, 'seoul', iso, '2026-01-15T09:00:00.000Z'), data));
+    }
+  });
+
+  test('29개 대상 주제의 하늘 비교: 별 문장이 없다', () => {
+    const placePairs: [string, string][] = [['seoul', 'sydney'], ['seoul', 'ushuaia'], ['singapore', 'tromso'], ['seoul', 'tokyo']];
+    const isos = [T_JAN, T_SAT, '2026-01-07T23:00:00.000Z', '2026-06-21T03:00:00.000Z', '2026-12-20T03:00:00.000Z'];
+    for (const t of TARGETS.filter((x) => x.body !== 'sun')) {
+      const s: Subject = { type: 'target', id: t.id };
+      const all: Difference[] = [];
+      for (const [pa, pb] of placePairs) for (const iso of isos) all.push(describeDifference(placePair(s, pa, pb, iso), data));
+      for (const iso of isos) all.push(describeDifference(instantPair(s, 'seoul', iso, '2026-01-15T09:00:00.000Z'), data));
+      for (const d of all) {
+        check(d);
+        for (const l of d.lines) {
+          expect(l.text).not.toContain('별이 안 보여');
+          expect(l.text).not.toContain('별을 찾기 어려워');
+        }
+      }
     }
   });
 });

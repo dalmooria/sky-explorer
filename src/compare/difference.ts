@@ -1,14 +1,14 @@
 // 두 상태(한 조건만 다른 비교 쌍)에서 무엇이 다른지 계산하고 짧은 문장으로 말한다. 화면이 없는 순수 모듈이다.
 // 문장의 숫자와 판정은 모두 두 상태에서 계산한다(외워서 쓰는 설명이 없다). 미션은 findings 로 예측이 맞았는지 본다.
 import { bodyState } from '../astro/bodies';
-import { observability } from '../astro/observability';
+import { observability, type Observability } from '../astro/observability';
 import { starVisibility } from '../astro/sky-light';
 import { separationDeg } from '../astro/target-position';
 import type { Place } from '../astro/types';
 import type { SkyData } from '../data/load';
 import { checkReferences, type ComparisonRecord, type SavedPlace, type SavedState } from '../journal/record';
 import { fieldGeometryBasis } from '../observe/detail';
-import { equipmentShortLabel, type Equipment } from '../optics/equipment';
+import { equipmentShortLabel, NAKED_EYE, type Equipment } from '../optics/equipment';
 import { opticsOf, type Basis, type OpticsResult } from '../optics/optics';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
@@ -33,11 +33,14 @@ const HEIGHT_STEP_DEG = 5;
 /** 기울기 차이의 경계: 이 미만은 같은 모양, 두 번째 값 초과는 뒤집힘. */
 const TILT_SAME_BELOW_DEG = 60;
 const TILT_FLIPPED_ABOVE_DEG = 120;
+/** 가운데가 이보다 높으면(천정 가까이) "위쪽" 방향이 크게 돌아서 기울기를 말하지 않는다. */
+const TILT_MAX_CENTRE_ALT_DEG = 80;
 /** 순간 비교에서 이만큼 이상 옮겨 가면 moved. */
 const MOVED_DEG = 15;
 /** 화면 속 크기의 비가 이 이상(또는 그 역수 이하)이면 커짐(작아짐). */
 const SIZE_RATIO = 1.2;
-const MAX_LINES = 5;
+/** 관측창 지름의 이 퍼센트보다 작으면 "점처럼 아주 작게"(0.00% 를 적지 않는다). */
+const TINY_PERCENT = 0.01;
 
 const UNKNOWN_TEXT = {
   unknownTarget: '이 기록의 대상은 지금 자료에 없어.',
@@ -50,41 +53,31 @@ function toPlace(p: SavedPlace): Place {
   return { id: p.id, nameKo: p.nameKo, latDeg: p.latDeg, lonDeg: p.lonDeg, elevationM: p.elevationM, timeZone: p.timeZone };
 }
 
-/** 마지막 한글 음절에 받침이 있는가. 한글로 끝나지 않으면 거짓. */
+/** 읽으면 받침으로 끝나는 숫자(영 일 삼 육 칠 팔)와 로마자(엘 엠 엔 알). */
+const CONSONANT_ENDINGS = new Set(['0', '1', '3', '6', '7', '8', 'L', 'M', 'N', 'R']);
+
+/** 마지막 글자를 읽은 소리가 받침으로 끝나는가. 한글은 음절의 받침, 숫자와 로마자는 읽는 소리로, 그 밖에는 거짓. */
 function hasFinalConsonant(word: string): boolean {
   const s = word.trim();
   if (s === '') return false;
-  const code = s.charCodeAt(s.length - 1);
-  if (code < 0xac00 || code > 0xd7a3) return false;
-  return (code - 0xac00) % 28 !== 0;
+  const last = s[s.length - 1];
+  const code = last.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
+  return CONSONANT_ENDINGS.has(last.toUpperCase());
 }
 const topic = (name: string) => `${name}${hasFinalConsonant(name) ? '은' : '는'}`;
 const and = (name: string) => `${name}${hasFinalConsonant(name) ? '과' : '와'}`;
 
 const one = (text: string, basis: Basis = 'calculated'): Difference => ({ findings: {}, lines: [{ text, basis }], blocked: null });
 
-/** 줄이 다섯을 넘으면 낮 문장과 해 경고는 남기고, 높이부터, 그다음 뒤에서부터 뺀다. */
-interface Tagged { line: DifferenceLine; dim: Dimension | 'daylight' | 'other' }
-function capped(tagged: Tagged[]): DifferenceLine[] {
-  const out = [...tagged];
-  while (out.length > MAX_LINES) {
-    let i = out.findIndex((t) => t.dim === 'height');
-    if (i < 0) {
-      for (let k = out.length - 1; k >= 0; k--) {
-        if (out[k].dim !== 'daylight') {
-          i = k;
-          break;
-        }
-      }
-    }
-    if (i < 0) break;
-    out.splice(i, 1);
-  }
-  return out.map((t) => t.line);
-}
+// 줄은 다섯을 넘지 않는다: 하늘 비교는 땅 아래 문장이 있으면 높이·기울기·옮겨 감이 없어서 많아야
+// 높이 + 기울기 + 옮겨 감 + 박명 둘 = 5, 대상 주제는 보임 둘 + 높이 + 옮겨 감 = 4, 장비 비교는 2 다(훑기 시험이 확인한다).
 
 export function describeDifference(pair: PairInput, data: SkyData): Difference {
-  const record: ComparisonRecord = { kind: 'comparison', id: 'pair', savedAt: pair.a.instantIso, ...pair };
+  // 하늘 비교는 주제만 본다(고른 대상과 장비는 쓰지 않는다). 장비 비교는 대상과 두 장비를 본다.
+  const sky = pair.varies !== 'equipment';
+  const strip = (st: SavedState): SavedState => (sky ? { ...st, targetId: null, equipment: NAKED_EYE } : st);
+  const record: ComparisonRecord = { kind: 'comparison', id: 'pair', savedAt: pair.a.instantIso, ...pair, a: strip(pair.a), b: strip(pair.b) };
   const problem = checkReferences(record, { constellations: new Set(data.constellations.map((c) => c.iau)) });
   if (problem) return one(UNKNOWN_TEXT[problem]);
   return pair.varies === 'equipment' ? equipmentDifference(pair) : skyDifference(pair, data);
@@ -105,36 +98,50 @@ function skyDifference(pair: PairInput, data: SkyData): Difference {
   const places = states.map((s) => toPlace(s.place));
   const whens = states.map((s) => new Date(s.instantIso));
 
-  const daylight = (sunAlt: number[]): Tagged[] => {
-    const out: Tagged[] = [];
+  const lines: DifferenceLine[] = [];
+  const say = (text: string, basis: Basis = 'calculated') => lines.push({ text, basis });
+  /** 별의 낮·박명 문장(별자리와 sky 주제만). */
+  const daylight = (sunAlt: number[]) => {
     sunAlt.forEach((alt, i) => {
       const v = starVisibility(alt);
-      if (v === 0) out.push({ line: { text: `${who[i]} 낮이라서 별이 안 보여.`, basis: 'calculated' }, dim: 'daylight' });
-      else if (v < 1) out.push({ line: { text: `${who[i]} 하늘이 밝아서 별을 찾기 어려워.`, basis: 'calculated' }, dim: 'daylight' });
+      if (v === 0) say(`${who[i]} 낮이라서 별이 안 보여.`);
+      else if (v < 1) say(`${who[i]} 하늘이 밝아서 별을 찾기 어려워.`);
     });
-    return out;
   };
 
   const subject = pair.subject;
   if (subject.type === 'sky') {
-    const sunAlt = [0, 1].map((i) => bodyState('sun', places[i], whens[i]).horizontal.altDeg);
-    const first = byInstant ? '같은 곳의 두 순간이야.' : `${and(nameA)} ${nameB}의 같은 방향 하늘이야.`;
-    return { findings: {}, lines: capped([{ line: { text: first, basis: 'calculated' }, dim: 'other' }, ...daylight(sunAlt)]), blocked: null };
+    say(byInstant ? '같은 곳의 두 순간이야.' : `${and(nameA)} ${nameB}의 같은 방향 하늘이야.`);
+    daylight([0, 1].map((i) => bodyState('sun', places[i], whens[i]).horizontal.altDeg));
+    return { findings: {}, lines, blocked: null };
   }
 
   const s: SubjectSky[] = [0, 1].map((i) => subjectSky(subject, places[i], whens[i], data));
   const findings: Difference['findings'] = {};
-  const tagged: Tagged[] = [];
-  const push = (dim: Dimension, text: string) => tagged.push({ line: { text, basis: 'calculated' }, dim });
   const below = s.map((x) => x.visibility === 'below');
   const lightOf = s.map((x) => starVisibility(x.sunAltDeg));
 
-  // 보이는가
-  const sees = s.map((x, i) => x.visibility !== 'below' && lightOf[i] > 0);
+  // 보이는가. 별자리는 별의 규칙(below 가 아니고 starVisibility > 0), 대상은 그 대상의 보임(ok·good).
+  let sees: boolean[];
+  if (subject.type === 'target') {
+    const t = targetById(subject.id)!; // describeDifference 가 먼저 확인했다
+    const state: Observability[] = [0, 1].map((i) => observability(t, places[i], whens[i]).state);
+    sees = state.map((x) => x === 'ok' || x === 'good');
+    if (below[0] && below[1]) say(`${both} 땅 아래에 있어.`);
+    else {
+      state.forEach((x, i) => {
+        if (x === 'below') say(`${at[i]} 땅 아래에 있어서 안 보여.`);
+        // 밝기 기준(R6 의 하늘 종류)은 앱이 정한 근사다
+        else if (x === 'tooBright') say(`${at[i]} 하늘이 밝아서 잘 안 보여.`, 'derived');
+      });
+    }
+  } else {
+    sees = s.map((x, i) => x.visibility !== 'below' && lightOf[i] > 0);
+    if (below[0] && below[1]) say(`${both} 땅 아래에 있어.`);
+    else if (below[0]) say(`${at[0]} 땅 아래에 있어서 안 보여.`);
+    else if (below[1]) say(`${at[1]} 땅 아래에 있어서 안 보여.`);
+  }
   findings.visible = sees[0] && sees[1] ? 'bothUp' : sees[0] ? 'onlyA' : sees[1] ? 'onlyB' : 'neitherUp';
-  if (below[0] && below[1]) push('visible', `${both} 땅 아래에 있어.`);
-  else if (below[0]) push('visible', `${at[0]} 땅 아래에 있어서 안 보여.`);
-  else if (below[1]) push('visible', `${at[1]} 땅 아래에 있어서 안 보여.`);
 
   // 높이: below 인 쪽이 가장 낮다
   if (below[0] && below[1]) findings.height = 'heightSame';
@@ -143,29 +150,30 @@ function skyDifference(pair: PairInput, data: SkyData): Difference {
   else {
     const dAlt = s[1].h.altDeg - s[0].h.altDeg;
     findings.height = dAlt >= HEIGHT_STEP_DEG ? 'higherInB' : dAlt <= -HEIGHT_STEP_DEG ? 'lowerInB' : 'heightSame';
-    const part = s.map((x) => x.h.altDeg < 0); // 가운데가 땅 아래인 별자리: 일부만 떠 있다
+    const part = s.map((x) => x.visibility === 'partial'); // 일부만 떠 있는 별자리에는 숫자를 적지 않는다
     const deg = s.map((x) => Math.round(x.h.altDeg));
-    if (part[0] && part[1]) push('height', `${both} 일부만 땅 위에 있어.`);
-    else if (part[0]) push('height', `${at[0]} 일부만 땅 위에 있고, ${at[1]} 높이 ${deg[1]}°에 있어.`);
-    else if (part[1]) push('height', `${at[0]} 높이 ${deg[0]}°에 있고, ${at[1]} 일부만 땅 위에 있어.`);
-    else push('height', `${at[0]} 높이 ${deg[0]}°, ${at[1]} 높이 ${deg[1]}°에 있어.`);
+    if (part[0] && part[1]) say(`${both} 일부만 땅 위에 있어.`);
+    else if (part[0]) say(`${at[0]} 일부만 땅 위에 있고, ${at[1]} 높이 ${deg[1]}°에 있어.`);
+    else if (part[1]) say(`${at[0]} 높이 ${deg[0]}°에 있고, ${at[1]} 일부만 땅 위에 있어.`);
+    else say(`${at[0]} 높이 ${deg[0]}°, ${at[1]} 높이 ${deg[1]}°에 있어.`);
   }
 
-  // 기울기: 별자리이고 둘 다 다 떠 있고 어느 쪽도 낮이 아닐 때
+  // 기울기: 별자리이고 둘 다 다 떠 있고, 어느 쪽도 낮이 아니고, 어느 쪽 가운데도 천정 가까이가 아닐 때
   const [ta, tb] = [s[0].tiltDeg, s[1].tiltDeg];
   if (subject.type === 'constellation' && s[0].visibility === 'up' && s[1].visibility === 'up'
-    && ta !== null && tb !== null && lightOf[0] > 0 && lightOf[1] > 0) {
+    && ta !== null && tb !== null && lightOf[0] > 0 && lightOf[1] > 0
+    && s[0].h.altDeg <= TILT_MAX_CENTRE_ALT_DEG && s[1].h.altDeg <= TILT_MAX_CENTRE_ALT_DEG) {
     const raw = Math.abs(ta - tb) % 360;
     const gap = raw > 180 ? 360 - raw : raw;
     if (gap < TILT_SAME_BELOW_DEG) {
       findings.tilt = 'tiltSame';
-      push('tilt', '거의 같은 모양으로 놓여 있어.');
+      say('거의 같은 모양으로 놓여 있어.');
     } else if (gap <= TILT_FLIPPED_ABOVE_DEG) {
       findings.tilt = 'tiltSideways';
-      push('tilt', '옆으로 누운 것처럼 보여.');
+      say('옆으로 누운 것처럼 보여.');
     } else {
       findings.tilt = 'tiltFlipped';
-      push('tilt', '거꾸로 뒤집혀 보여.');
+      say('거꾸로 뒤집혀 보여.');
     }
   }
 
@@ -174,14 +182,16 @@ function skyDifference(pair: PairInput, data: SkyData): Difference {
     const sep = separationDeg(s[0].h, s[1].h);
     if (sep >= MOVED_DEG) {
       findings.moved = 'moved';
-      push('moved', `하늘에서 자리가 ${Math.round(sep)}° 옮겨 갔어.`);
+      say(`하늘에서 자리가 ${Math.round(sep)}° 옮겨 갔어.`);
     } else {
       findings.moved = 'stayed';
-      push('moved', '거의 같은 자리에 있어.');
+      say('거의 같은 자리에 있어.');
     }
   }
 
-  return { findings, lines: capped([...tagged, ...daylight(s.map((x) => x.sunAltDeg))]), blocked: null };
+  // 별의 낮·박명 문장은 별자리만(대상은 위의 보임 문장이 말한다)
+  if (subject.type === 'constellation') daylight(s.map((x) => x.sunAltDeg));
+  return { findings, lines, blocked: null };
 }
 
 // ---------- 장비 비교 ----------
@@ -234,7 +244,7 @@ function equipmentDifference(pair: PairInput): Difference {
   const basis: Basis = fieldGeometryBasis(oa) === 'calculated' && fieldGeometryBasis(ob) === 'calculated' && size.basis !== 'derived'
     ? 'calculated' : 'derived';
   const findings: Difference['findings'] = {};
-  const tagged: Tagged[] = [];
+  const lines: DifferenceLine[] = [];
 
   // 화면 속 크기: 관측창(보이는 시야 = 실제 시야 ÷ 확대) 지름에 대한 대상 지름의 비율
   const shareA = (size.deg / (oa.trueFovDeg / zoom)) * 100;
@@ -242,14 +252,24 @@ function equipmentDifference(pair: PairInput): Difference {
   const ratio = shareB / shareA;
   findings.size = ratio >= SIZE_RATIO ? 'biggerInB' : ratio <= 1 / SIZE_RATIO ? 'smallerInB' : 'sizeSame';
   const prefix = t.body === 'saturn' ? '토성의 원판은 ' : '';
-  const overA = shareA > 100;
-  const overB = shareB > 100;
+  type Look = 'tiny' | 'over' | 'share';
+  const look = (x: number): Look => (x < TINY_PERCENT ? 'tiny' : x > 100 ? 'over' : 'share');
+  const [la, lb] = [look(shareA), look(shareB)];
+  const ongoing: Record<Look, (x: number) => string> = {
+    tiny: () => '점처럼 아주 작게 보이고',
+    over: () => '관측창보다 크고',
+    share: (x) => `관측창 지름의 ${percent(x)}%를 차지하고`,
+  };
+  const final: Record<Look, (x: number) => string> = {
+    tiny: () => '점처럼 아주 작게 보여.',
+    over: () => '관측창보다 커.',
+    share: (x) => `관측창 지름의 ${percent(x)}%를 차지해.`,
+  };
   let sizeText: string;
-  if (overA && overB) sizeText = '두 장비 모두 관측창보다 커.';
-  else if (overB) sizeText = `${na}에서는 관측창 지름의 ${percent(shareA)}%를 차지하고, ${nb}에서는 관측창보다 커.`;
-  else if (overA) sizeText = `${na}에서는 관측창보다 크고, ${nb}에서는 관측창 지름의 ${percent(shareB)}%를 차지해.`;
-  else sizeText = `${na}에서는 관측창 지름의 ${percent(shareA)}%, ${nb}에서는 ${percent(shareB)}%를 차지해.`;
-  tagged.push({ line: { text: prefix + sizeText, basis }, dim: 'size' });
+  if (la === 'share' && lb === 'share') sizeText = `${na}에서는 관측창 지름의 ${percent(shareA)}%, ${nb}에서는 ${percent(shareB)}%를 차지해.`;
+  else if (la === lb) sizeText = `두 장비 모두 ${final[la](0)}`;
+  else sizeText = `${na}에서는 ${ongoing[la](shareA)}, ${nb}에서는 ${final[lb](shareB)}`;
+  lines.push({ text: prefix + sizeText, basis });
 
   // 한눈에 들어오는가: 확대하기 전의 실제 시야로. 행성은 늘 작아서 만들지 않는다.
   if (t.kind !== 'planet') {
@@ -260,8 +280,8 @@ function equipmentDifference(pair: PairInput): Difference {
       : fa ? `${na}에서는 한눈에 다 들어오고, ${nb}에서는 일부만 보여.`
         : fb ? `${na}에서는 일부만 보이고, ${nb}에서는 한눈에 다 들어와.`
           : '두 장비 모두 일부만 보여.';
-    tagged.push({ line: { text, basis }, dim: 'fits' });
+    lines.push({ text, basis });
   }
 
-  return { findings, lines: capped(tagged), blocked: null };
+  return { findings, lines, blocked: null };
 }
