@@ -10,7 +10,8 @@ const BROKEN_SLOTS = [JOURNAL_BROKEN_KEY, `${JOURNAL_BROKEN_KEY}.2`, `${JOURNAL_
 export const JOURNAL_LIMIT = 400;
 const PROBE_KEY = 'sky-explorer:journal.probe';
 
-export type SaveResult = { ok: true } | { ok: false; reason: 'full' | 'storage' };
+export type SaveResult = { ok: true } | { ok: false; reason: 'full' | 'storage' | 'newer' };
+// 'newer': 저장된 값이 더 새로운 앱의 형식이라 이번 세션은 쓰지 않는다(status().newerFormat).
 export interface JournalStore {
   all(): readonly JournalRecord[];
   add(record: JournalRecord): SaveResult;
@@ -54,8 +55,8 @@ function parseStored(raw: string): Parsed {
   }
   if (!isObjectLike(value)) return { kind: 'broken' };
   const env = value as { v?: unknown; records?: unknown };
-  if (!Array.isArray(env.records)) return { kind: 'broken' };
   if (typeof env.v === 'number' && env.v > 1) return { kind: 'newer' };
+  if (!Array.isArray(env.records)) return { kind: 'broken' };
   if (env.v !== 1) return { kind: 'broken' };
   const records: JournalRecord[] = [];
   const pass: unknown[] = [];
@@ -186,7 +187,7 @@ export function createJournalStore(deps: { storage?: Store | null }): JournalSto
     if (fresh.kind !== 'ok') {
       if (fresh.kind === 'unreadable') writable = false;
       else adopt(fresh);
-      return { ok: false, reason: 'storage' };
+      return { ok: false, reason: fresh.kind === 'newer' ? 'newer' : 'storage' };
     }
     const { next, early } = plan(fresh.records, fresh.pass.length);
     if (next === null) {
@@ -194,11 +195,17 @@ export function createJournalStore(deps: { storage?: Store | null }): JournalSto
       return early ?? { ok: true };
     }
     const text = JSON.stringify({ v: 1, records: [...next, ...fresh.pass] });
+    let stored = false;
     try {
       storage!.setItem(JOURNAL_KEY, text);
+      stored = storage!.getItem(JOURNAL_KEY) === text; // 던지지 않고 무시하는 저장소도 있다
     } catch {
+      stored = false;
+    }
+    if (!stored) {
       writable = false;
-      adopt(fresh);
+      const again = readFresh();
+      adopt(again.kind === 'unreadable' ? fresh : again);
       return { ok: false, reason: 'storage' };
     }
     writable = true;
@@ -224,7 +231,7 @@ export function createJournalStore(deps: { storage?: Store | null }): JournalSto
     if (storage && fresh.kind !== 'unreadable') {
       try {
         storage.setItem(PROBE_KEY, '1');
-        writable = true;
+        writable = storage.getItem(PROBE_KEY) === '1';
         try {
           storage.removeItem(PROBE_KEY);
         } catch {
@@ -283,6 +290,6 @@ export function createJournalStore(deps: { storage?: Store | null }): JournalSto
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    status: () => ({ writable, recoveredBroken, unreadable: pass.length, newerFormat }),
+    status: () => ({ writable: writable && !newerFormat, recoveredBroken, unreadable: pass.length, newerFormat }),
   };
 }

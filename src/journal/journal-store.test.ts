@@ -343,9 +343,10 @@ describe('journal store: no data loss', () => {
     const s = createJournalStore({ storage: f });
     expect(s.all()).toEqual([]);
     expect(s.status().newerFormat).toBe(true);
-    expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'storage' });
-    expect(s.addMany([obs('a')]).result).toEqual({ ok: false, reason: 'storage' });
-    expect(s.remove('a')).toEqual({ ok: false, reason: 'storage' });
+    expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'newer' });
+    expect(s.addMany([obs('a')]).result).toEqual({ ok: false, reason: 'newer' });
+    expect(s.remove('a')).toEqual({ ok: false, reason: 'newer' });
+    expect(s.status().writable).toBe(false);
     s.reload();
     expect(f.m.get(JOURNAL_KEY)).toBe(raw);
     expect([...f.m.keys()].filter((k) => k.includes('broken'))).toEqual([]);
@@ -421,5 +422,51 @@ describe('journal store: no data loss', () => {
     expect(calls).toBe(3);
     s.add(obs('c'));
     expect(calls).toBe(3); // 구독을 끊은 뒤에는 불리지 않는다
+  });
+});
+
+describe('journal store: verified writes', () => {
+  const silent = (init: Record<string, string> = {}) => {
+    const f = memory(init);
+    const set = f.setItem;
+    f.setItem = (k, v) => {
+      if (k === JOURNAL_KEY) return; // 던지지 않고 무시한다
+      set(k, v);
+    };
+    return f;
+  };
+  test('a storage that silently ignores writes: add, addMany and remove report failure', () => {
+    const base = envelope([obs('a')]);
+    const f = silent({ [JOURNAL_KEY]: base });
+    const s = createJournalStore({ storage: f });
+    expect(s.add(obs('b'))).toEqual({ ok: false, reason: 'storage' });
+    expect(s.all()).toEqual([obs('a')]);
+    expect(s.addMany([obs('c')])).toMatchObject({ added: 0, result: { ok: false, reason: 'storage' } });
+    expect(s.remove('a')).toEqual({ ok: false, reason: 'storage' });
+    expect(s.all()).toEqual([obs('a')]);
+    expect(f.m.get(JOURNAL_KEY)).toBe(base);
+    expect(s.status().writable).toBe(false);
+  });
+  test('a silently ignored write does not poison the parse cache', () => {
+    const f = silent();
+    const s = createJournalStore({ storage: f });
+    expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'storage' });
+    f.m.set(JOURNAL_KEY, envelope([obs('z')]));
+    s.reload();
+    expect(s.all()).toEqual([obs('z')]);
+  });
+  test('probe is read back: a storage that ignores the probe write starts not writable', () => {
+    const f = memory();
+    f.setItem = () => undefined;
+    expect(createJournalStore({ storage: f }).status().writable).toBe(false);
+  });
+  test('{ v: 2, items } is a newer format, not broken', () => {
+    const raw = JSON.stringify({ v: 2, items: [1] });
+    const f = memory({ [JOURNAL_KEY]: raw });
+    const s = createJournalStore({ storage: f });
+    expect(s.status()).toMatchObject({ newerFormat: true, recoveredBroken: false, writable: false });
+    expect(s.add(obs('a'))).toEqual({ ok: false, reason: 'newer' });
+    expect(f.m.get(JOURNAL_KEY)).toBe(raw);
+    expect(f.m.has(JOURNAL_BROKEN_KEY)).toBe(false);
   });
 });
