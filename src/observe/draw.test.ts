@@ -344,13 +344,18 @@ describe('그리기: 달 (작은 달의 위상, 칭동, 화면의 방향, 그려
     }
   });
 
-  it('그려 둔 원판: 1분 뒤에는 다시 만들지 않고 drawImage 한 번(자르기 안). 확대나 장비가 바뀌면 다시 만든다', () => {
-    let builds = 0;
+  it('그려 둔 원판: 1분 뒤에는 다시 만들지 않고 drawImage 한 번(자르기 안). 확대나 장비가 바뀌면 다시 그린다', () => {
+    // 다시 그린 수 = 그림판에 putImageData 한 수(그림판 자체는 크기가 같으면 다시 쓴다: 전체 검토 고침 7)
     const layers: ReturnType<typeof createFakeContext>[] = [];
+    let builds = 0;
     const createLayer = (w: number, h: number) => {
-      builds++;
       const fc = createFakeContext();
       layers.push(fc);
+      const put = fc.ctx.putImageData.bind(fc.ctx);
+      fc.ctx.putImageData = ((...a: Parameters<CanvasRenderingContext2D['putImageData']>) => {
+        builds++;
+        put(...a);
+      }) as CanvasRenderingContext2D['putImageData'];
       return { ctx: fc.ctx, source: { width: w, height: h } as unknown as CanvasImageSource };
     };
     const moonT = targetById('moon')!;
@@ -442,10 +447,16 @@ describe('그려 둔 원판의 반올림 폭: 화면에서 0.5px 이하 (기기 
   });
 
   it('큰 달은 작은 위상 변화에도 다시 그리고, 작은 달은 다시 그리지 않는다', () => {
+    // 다시 그린 수 = 그림판에 putImageData 한 수(그림판은 크기가 같으면 다시 쓴다)
     let builds = 0;
     const createLayer = (w: number, h: number) => {
-      builds++;
-      return { ctx: createFakeContext().ctx, source: { width: w, height: h } as unknown as CanvasImageSource };
+      const c = createFakeContext().ctx;
+      const put = c.putImageData.bind(c);
+      c.putImageData = ((...a: Parameters<CanvasRenderingContext2D['putImageData']>) => {
+        builds++;
+        put(...a);
+      }) as CanvasRenderingContext2D['putImageData'];
+      return { ctx: c, source: { width: w, height: h } as unknown as CanvasImageSource };
     };
     const v = { ...quarterV(), illuminatedFraction: 0.5 };
     const v2 = { ...v, illuminatedFraction: 0.5 + 2e-4 };
@@ -489,6 +500,58 @@ function saturnAt(iso: string): SaturnViewInput & { when: Date } {
 const OPEN = saturnAt('2030-11-27T12:00:00Z'); // 충 무렵, 기울기 약 −25° (남쪽 면)
 const OPEN_NORTH = saturnAt('2020-07-20T12:00:00Z'); // 충 무렵, 기울기 약 +21° (북쪽 면)
 const EDGE = saturnAt('2025-03-23T12:00:00Z');
+
+describe('전체 검토 고침 7: 그려 둔 원판의 그림판을 다시 쓴다', () => {
+  /** 만든 그림판의 수와 각 그림판에 다시 그린(putImageData) 수를 세는 가짜 공장. */
+  const countingFactory = () => {
+    const made: ReturnType<typeof createFakeContext>[] = [];
+    const createLayer = (w: number, h: number) => {
+      const fc = createFakeContext();
+      made.push(fc);
+      return { ctx: fc.ctx, source: { width: w, height: h } as unknown as CanvasImageSource };
+    };
+    const puts = () => made.reduce((n, fc) => n + fc.log.calls.filter((c) => c.op === 'putImageData').length, 0);
+    const lastImage = () => {
+      const all = made.flatMap((fc) => fc.log.calls.filter((c) => c.op === 'putImageData'));
+      return all[all.length - 1].args[0] as { width: number; height: number; data: Uint8ClampedArray };
+    };
+    return { createLayer, made, puts, lastImage };
+  };
+
+  it('같은 크기 N 에서 120번 다시 그려도 그림판은 하나, N 이 바뀌면 둘', () => {
+    const c = countingFactory();
+    const f = frameOf(S70, 1, 30);
+    const v = quarterV();
+    for (let i = 0; i < 120; i++) {
+      drawMoonView(createFakeContext().ctx, f, { ...v, illuminatedFraction: 0.1 + i * 0.006 }, { createLayer: c.createLayer });
+    }
+    expect(c.puts(), '120번 모두 다시 그렸다').toBe(120);
+    expect(c.made).toHaveLength(1);
+    drawMoonView(createFakeContext().ctx, frameOf(S70, 4, 30), v, { createLayer: c.createLayer });
+    expect(c.made).toHaveLength(2);
+  });
+
+  it('다시 쓴 그림판의 픽셀은 새로 만든 그림판과 바이트까지 같다(앞의 그림이 남지 않는다)', () => {
+    const f = frameOf(S70, 1, 30);
+    const v = quarterV();
+    const reused = countingFactory();
+    // 보름달에 가까운 그림 다음에 가는 초승달: 지우지 않으면 앞의 밝은 픽셀이 남는다
+    drawMoonView(createFakeContext().ctx, f, { ...v, illuminatedFraction: 0.95 }, { createLayer: reused.createLayer });
+    drawMoonView(createFakeContext().ctx, f, { ...v, illuminatedFraction: 0.5 }, { createLayer: reused.createLayer });
+    drawMoonView(createFakeContext().ctx, f, { ...v, illuminatedFraction: 0.2 }, { createLayer: reused.createLayer });
+    expect(reused.made).toHaveLength(1);
+    const fresh = countingFactory();
+    drawMoonView(createFakeContext().ctx, f, { ...v, illuminatedFraction: 0.2 }, { createLayer: fresh.createLayer });
+    const a = reused.lastImage();
+    const b = fresh.lastImage();
+    expect([a.width, a.height]).toEqual([b.width, b.height]);
+    expect(a.data.length).toBe(b.data.length);
+    let differ = 0;
+    for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) differ++;
+    expect(differ, '다른 바이트의 수').toBe(0);
+    expect(b.data.some((x) => x > 0), '빈 그림이 아니다').toBe(true);
+  });
+});
 
 describe('그리기: 토성', () => {
   it('맨눈: 점 하나. 쌍안경: 긴 축이 고리 방향인 길쭉한 점', () => {

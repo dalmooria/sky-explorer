@@ -218,6 +218,16 @@ export function cacheSteps(Rd: number): { k: number; limbDeg: number; libDeg: nu
 
 // 그려 둔 원판: 한 개만 둔다(쌓이지 않는다).
 let layerCache: { key: string; factory: NonNullable<DrawInput['createLayer']>; source: CanvasImageSource } | null = null;
+/**
+ * 다시 그릴 때 쓰는 그림판과 픽셀 버퍼. 크기 N(과 만든 공장)이 같으면 새로 만들지 않고 다시 쓴다(해마다 넘기기에서는 매 장면 다시 그린다).
+ * 다시 쓸 때는 버퍼를 0 으로 지우고 다 채운 뒤 putImageData 로 그림판 전체를 덮어쓴다(putImageData 는 섞지 않고 바꾼다).
+ */
+let layerStore: {
+  factory: NonNullable<DrawInput['createLayer']>;
+  n: number;
+  layer: ReturnType<NonNullable<DrawInput['createLayer']>>;
+  img: ImageData;
+} | null = null;
 
 /** 정해진 달의 값으로 그린다(시험은 위상을 골라 쓴다). */
 export function drawMoonView(ctx: CanvasRenderingContext2D, frame: ObserveFrame, v: MoonViewInput, opts: MoonDrawOptions = {}): DrawResult {
@@ -343,8 +353,13 @@ function drawViaLayer(
       albedoCache = { key: aKey, data: albedoBuffer(N, visible, Rd, albedo, cellPx) };
     }
     const surface = albedoCache.data;
-    const layer = factory(N, N);
-    const img = layer.ctx.createImageData(N, N);
+    if (!layerStore || layerStore.factory !== factory || layerStore.n !== N) {
+      const made = factory(N, N);
+      layerStore = { factory, n: N, layer: made, img: made.ctx.createImageData(N, N) };
+    } else {
+      layerStore.img.data.fill(0);
+    }
+    const { layer, img } = layerStore;
     const data = img.data;
     for (let j = 0; j < N; j++) {
       const n = -(j + 0.5 - visible) / Rd;
