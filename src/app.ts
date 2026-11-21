@@ -577,11 +577,12 @@ export function createApp(deps: AppDeps): App {
     cancelFrame: deps.cancelFrame,
     ...(deps.observe ? { createContext: deps.observe.createContext, canvasSize: deps.observe.canvasSize, drawers: deps.observe.drawers } : {}),
     ...deps.compare,
+    journal, // 저장한 비교가 도감에서 지워지면 "기록했어"를 푼다
     onSave: (pair, zoom) => {
       // 비교 기록은 지금 확대로(두 쪽 같은 값). 공장이 만들지 못하면(규칙에 맞지 않는 쌍) 저장하지 않는다.
       const rec = records.comparison('eyepiece', { type: 'target', id: pair.target.id }, null, { ...pair.a, zoom }, { ...pair.b, zoom });
       if (!rec) return { ok: false, reason: 'invalid' };
-      return journal.add(rec);
+      return { ...journal.add(rec), id: rec.id };
     },
     onClosed: (reason, zoom) => {
       const mode = compareMode;

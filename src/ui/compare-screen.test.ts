@@ -544,8 +544,11 @@ describe('createCompareScreen: saving', () => {
     click(saveBtn()!);
     click(zoomBtn());
     expect(saveBtn()!.textContent).toBe('도감에 기록');
-    expect(saveBtn()!.getAttribute('aria-disabled')).toBeNull();
+    // 새 확대로 다시 그리기 전에는 꺼져 있다(고칠 차례 B: 저장하는 것은 보인 것)
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBe('true');
     expect(statusText()).toBe('');
+    flush();
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBeNull();
     click(saveBtn()!);
     expect(onSave).toHaveBeenCalledTimes(2);
     expect(onSave.mock.calls[1][1]).toBe(4);
@@ -862,5 +865,129 @@ describe('createCompareScreen: the text rows fit beside the panes (task 17 fix r
     expect(root().classList.contains('cs-side')).toBe(true);
     expect(side()).toBeGreaterThanOrEqual(200);
     expect(contentHeight()).toBeLessThanOrEqual(AVAIL_H);
+  });
+});
+
+/** 다른 의존성으로 화면을 새로 만든다(조율자도 새로). */
+function rebuild(over: Partial<Parameters<typeof createCompareScreen>[0]>): void {
+  screen.destroy();
+  overlays.destroy();
+  container.remove();
+  container = document.createElement('div');
+  document.body.append(container);
+  overlays = createOverlays({ container, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+  screen = createCompareScreen({
+    container, overlays, sky, skyStars: STARS,
+    onSave: (p, z) => onSave(p, z), onClosed: (r, z) => onClosed(r, z),
+    canvasSize: () => ({ width: 300, height: 300 }),
+    createContext: () => createFakeContext().ctx,
+    requestFrame: (cb) => rafQueue.push(cb), cancelFrame: (id) => void (rafQueue[id - 1] = null),
+    drawers: fakeDrawers(), measure: () => measure,
+    ...over,
+  });
+}
+
+describe('createCompareScreen: saving only what was drawn (고칠 차례 B)', () => {
+  test('zoom then an immediate save click: no onSave; after the frame the button is on and saves the drawn zoom', () => {
+    screen.open(equipmentPair('saturn', T_DARK));
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBeNull();
+    click(zoomBtn());
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBe('true');
+    click(saveBtn()!);
+    expect(onSave).not.toHaveBeenCalled();
+    flush();
+    const drawn = render.mock.calls.at(-1)![2].zoom;
+    expect(drawn).toBe(4);
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBeNull();
+    click(saveBtn()!);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][1]).toBe(drawn);
+  });
+
+  test('a redraw pending for another reason (resize) also turns saving off until it is drawn', () => {
+    screen.open(equipmentPair('saturn', T_DARK));
+    window.dispatchEvent(new Event('resize'));
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBe('true');
+    click(saveBtn()!);
+    expect(onSave).not.toHaveBeenCalled();
+    flush();
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  test('a pane with no 2D context: saving stays off', () => {
+    let n = 0;
+    rebuild({ createContext: () => (n++ === 0 ? createFakeContext().ctx : null) }); // 둘째 칸은 그릴 수 없다
+    screen.open(equipmentPair('saturn', T_DARK));
+    flush();
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBe('true');
+    click(saveBtn()!);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  test('a drawer that throws: saving stays off for that render', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      rebuild({ drawers: { ...fakeDrawers(), planet: () => { throw new Error('boom'); } } });
+      screen.open(equipmentPair('saturn', T_DARK));
+      expect(saveBtn()!.getAttribute('aria-disabled')).toBe('true');
+      click(saveBtn()!);
+      expect(onSave).not.toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+    }
+  });
+});
+
+describe('createCompareScreen: a deleted record can be saved again (고칠 차례 B)', () => {
+  function withJournal() {
+    const ids = new Set<string>();
+    const listeners = new Set<() => void>();
+    const journal = {
+      all: () => [...ids].map((id) => ({ id }) as unknown as import('../journal/record').JournalRecord),
+      subscribe(l: () => void) {
+        listeners.add(l);
+        return () => void listeners.delete(l);
+      },
+      remove(id: string) {
+        ids.delete(id);
+        for (const l of [...listeners]) l();
+      },
+    };
+    let seq = 0;
+    const save = vi.fn((): CompareSaveResult & { id?: string } => {
+      const id = `rec${++seq}`;
+      ids.add(id);
+      return { ok: true, id };
+    });
+    rebuild({ journal, onSave: () => save() });
+    return { journal, ids, listeners, save };
+  }
+
+  test('save → delete that record while the screen is open → the button is on again and saves a new record', () => {
+    const j = withJournal();
+    screen.open(equipmentPair('saturn', T_DARK));
+    click(saveBtn()!);
+    expect(j.save).toHaveBeenCalledTimes(1);
+    expect(saveBtn()!.textContent).toBe('기록했어');
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBe('true');
+    j.journal.remove('rec1');
+    expect(saveBtn()!.textContent).toBe('도감에 기록');
+    expect(saveBtn()!.getAttribute('aria-disabled')).toBeNull();
+    expect(statusText()).toBe('');
+    click(saveBtn()!);
+    expect(j.save).toHaveBeenCalledTimes(2);
+    expect(j.ids.size).toBe(1);
+  });
+
+  test('another record removed: still "기록했어"; closing unsubscribes', () => {
+    const j = withJournal();
+    screen.open(equipmentPair('saturn', T_DARK));
+    click(saveBtn()!);
+    j.ids.add('other');
+    j.journal.remove('other');
+    expect(saveBtn()!.textContent).toBe('기록했어');
+    expect(j.listeners.size).toBe(1);
+    screen.close();
+    expect(j.listeners.size).toBe(0);
   });
 });

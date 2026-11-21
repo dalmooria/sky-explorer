@@ -1860,6 +1860,7 @@ describe('createApp: 장비 비교 화면 (task 15B)', () => {
   test('saving puts one valid equipment comparison in the journal with the current zoom', () => {
     openComparison();
     click(q('.cs-zoom-btn'));
+    for (const cb of rafQueue.splice(0)) cb(0); // 새 확대로 그린 뒤에 저장한다(고칠 차례 B)
     click(byText('도감에 기록', cs()));
     const all = app.journal.all();
     expect(all).toHaveLength(1);
@@ -1876,6 +1877,18 @@ describe('createApp: 장비 비교 화면 (task 15B)', () => {
     expect(r.a.instantIso).toBe(app.store.get().instant.toISOString());
     expect(cs().querySelector('[role="status"]')!.textContent).toBe('비교를 도감에 기록했어!');
     expect(app.store.get().equipment).toEqual(S70);
+  });
+
+  test('save → delete that comparison from the journal → 도감에 기록 saves again (고칠 차례 B)', () => {
+    openComparison();
+    click(byText('도감에 기록', cs()));
+    expect(app.journal.all()).toHaveLength(1);
+    expect(q('.cs-save-btn').textContent).toBe('기록했어');
+    app.journal.remove(app.journal.all()[0].id);
+    expect(q('.cs-save-btn').textContent).toBe('도감에 기록');
+    click(byText('도감에 기록', cs()));
+    expect(app.journal.all()).toHaveLength(1);
+    expect(cs().querySelector('[role="status"]')!.textContent).toBe('비교를 도감에 기록했어!');
   });
 
   test('a user close reopens the eyepiece screen at the comparison zoom with focus on the target name', () => {

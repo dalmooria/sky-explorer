@@ -1,6 +1,6 @@
 import { describeDifference, directionalParticle, type DifferenceLine } from '../compare/difference';
 import type { SkyData, Star } from '../data/load';
-import type { SaveResult } from '../journal/journal-store';
+import type { JournalStore, SaveResult } from '../journal/journal-store';
 import type { SavedState } from '../journal/record';
 import { placeOf } from '../journal/replay';
 import { DOT_FOR_DISK_NOTE } from '../observe/draw-planet';
@@ -52,8 +52,13 @@ export interface CompareScreenDeps {
   /** 다른 점 문장의 계산에 쓴다. 없으면 다른 점 문장을 만들지 않는다. */
   sky?: SkyData;
   skyStars: readonly Star[];
-  /** "도감에 기록"을 누를 때 한 번. 지금의 확대를 함께 준다. */
-  onSave(pair: EyepiecePair, zoom: Zoom): CompareSaveResult;
+  /**
+   * "도감에 기록"을 누를 때 한 번. 지금 그려 보인 확대를 함께 준다. 저장한 기록의 id 를 돌려주면(journal 과 함께)
+   * 그 기록이 도감에서 지워졌을 때 다시 기록할 수 있다.
+   */
+  onSave(pair: EyepiecePair, zoom: Zoom): CompareSaveResult & { id?: string };
+  /** 저장한 기록이 아직 있는지 보고(all), 지워지면 알아챈다(subscribe). 없으면 화면이 열려 있는 동안 "기록했어"가 그대로다. */
+  journal?: Pick<JournalStore, 'all' | 'subscribe'>;
   /** 닫힌 뒤(조율자에도 알린 뒤) 한 번. 닫을 때의 확대를 준다. */
   onClosed(reason: CloseReason, zoom: Zoom): void;
   /** 관측창의 CSS 크기. 기본은 배치가 정한 한 변. jsdom 에서는 배치가 없으므로 시험이 바꿔 끼운다. */
@@ -245,6 +250,9 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
   let selected = 0;
   let pending: number | null = null;
   let saved = false;
+  /** 저장한 기록의 id(onSave 가 주었을 때). 그 기록이 도감에서 지워지면 saved 를 푼다. */
+  let savedId: string | null = null;
+  let offJournal: (() => void) | null = null;
   /** 쪽마다 막힘(지평선 아래, 해 가까이). 확대와 크기에 따라 바뀌지 않아 열 때 한 번 구한다. */
   let blocked: Array<'below' | 'sun' | null> = [null, null];
   /** 쪽마다 지금 확대로 마지막에 그린 결과(넘기기에서 아직 보지 않은 쪽은 null). */
@@ -470,8 +478,25 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     syncSave();
   }
 
+  /**
+   * 저장하는 것은 보인 것이다: 두 칸 모두 지금의 쌍과 지금의 확대로 다 그려졌을 때만(다시 그리기가 걸려 있지 않고,
+   * 그릴 수 없는 칸(2D 그리기 없음)이나 그리는 함수가 던진 칸이 없을 때). 해 가까이·두 쪽 모두 땅 아래는 전과 같이 막는다.
+   */
+  function drawnNow(): boolean {
+    return pending === null && results.every((r) => r !== null && !r.failed && r.frame.zoom === zoom);
+  }
   function canSave(): boolean {
-    return !!pair && pair.saveable && !sunAny() && !(blocked[0] === 'below' && blocked[1] === 'below');
+    return !!pair && pair.saveable && !sunAny() && !(blocked[0] === 'below' && blocked[1] === 'below') && drawnNow();
+  }
+  /** 저장한 기록이 도감에서 지워졌으면 다시 기록할 수 있게 한다. */
+  function checkSaved(): void {
+    if (!saved || savedId === null || !deps.journal) return;
+    const id = savedId;
+    if (deps.journal.all().some((r) => r.id === id)) return;
+    saved = false;
+    savedId = null;
+    setStatus('');
+    syncSave();
   }
   function syncSave(): void {
     // 저장할 수 없는 쌍에는 단추가 없다(숨기지 않고 뺀다)
@@ -493,6 +518,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
       pending = null;
       if (isOpen) renderAll();
     });
+    syncSave(); // 다시 그리기 전에는 저장하지 않는다
   }
 
   // ---- 단추
@@ -501,15 +527,18 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     zoom = ZOOM_STEPS[(ZOOM_STEPS.indexOf(zoom) + 1) % ZOOM_STEPS.length];
     results = [null, null];
     saved = false;
+    savedId = null;
     setStatus('');
     syncText();
     markDirty();
   });
   saveBtn.addEventListener('click', () => {
+    checkSaved();
     if (!isOpen || !pair || saved || !canSave()) return; // 꺼져 있다
     const r = deps.onSave(pair, zoom);
     if (r.ok) {
       saved = true;
+      savedId = r.id ?? null;
       setStatus(SAVE_OK);
     } else {
       setStatus(COMPARE_SAVE_FAIL[r.reason]);
@@ -561,6 +590,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     zoom = (ZOOM_STEPS as readonly number[]).includes(next.a.zoom) ? next.a.zoom : 1;
     selected = 0;
     saved = false;
+    savedId = null;
     results = [null, null];
     drawerFailureLogged = false;
     layoutDirty = true;
@@ -584,6 +614,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     if (!wasOpen) {
       overlay.opened(); // 아래 판이 접혀 크기가 바뀌면 크기 감시가 다시 그린다
       startObservers();
+      offJournal = deps.journal?.subscribe(checkSaved) ?? null;
     }
   }
   function baseInput(s: SavedState): EyepieceInput {
@@ -598,6 +629,8 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
       pending = null;
     }
     stopObservers();
+    offJournal?.();
+    offJournal = null;
     swipeStart = null;
     root.hidden = true;
     const z = zoom;
@@ -635,6 +668,8 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
       if (pending !== null) cancelFrame(pending);
       pending = null;
       stopObservers();
+      offJournal?.();
+      offJournal = null;
       isOpen = false;
       pair = null;
       overlay.closed();
