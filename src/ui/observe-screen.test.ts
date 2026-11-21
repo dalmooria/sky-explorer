@@ -1440,3 +1440,66 @@ describe('이중성: 잰 해 (R14, 전체 검토 고침 5)', () => {
     expect(six).toBeGreaterThan(0); // 다섯 줄이 꽉 찬 경우를 실제로 지났다
   });
 });
+
+describe('배치를 다시 재는 때 (전체 검토 고침 8)', () => {
+  const MEASURE = { availW: 344, availH: 408, fixedRowsH: 106, warnH: 0, guidanceH: 0, wide: false };
+  function buildCounting() {
+    let n = 0;
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { measure: () => (n++, MEASURE) } });
+    return () => n;
+  }
+  test('안내가 그대로인 순간 100번: 다시 재지 않는다', () => {
+    const count = buildCounting();
+    mocks.obs = () => info('good');
+    screen.open();
+    const n0 = count();
+    expect(n0).toBeGreaterThanOrEqual(1);
+    for (let i = 1; i <= 100; i++) {
+      store.setInstant(new Date(T0.getTime() + i * 10_000));
+      runFrame();
+    }
+    expect(drawn.length).toBeGreaterThanOrEqual(100);
+    expect(count()).toBe(n0);
+  });
+  test('안내가 보이거나 글이 바뀌면, 수치를 열면, 창 크기가 바뀌면, 장비 이름이 바뀌면 다시 잰다', () => {
+    const count = buildCounting();
+    mocks.obs = () => info('good');
+    screen.open();
+    let n = count();
+    mocks.obs = () => info('below', { altDeg: -10 });
+    mocks.suggest = () => ({ kind: 'none' });
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    expect(count()).toBe(++n); // 안내 칸이 나타났다
+    store.setInstant(new Date(T0.getTime() + 120_000));
+    runFrame();
+    expect(count()).toBe(n); // 그대로
+    click(btn('수치 보기'));
+    expect(count()).toBe(++n);
+    window.dispatchEvent(new Event('resize'));
+    runFrame();
+    expect(count()).toBe(++n);
+    store.setEquipment(SCOPE_70);
+    runFrame();
+    expect(count()).toBe(++n);
+    mocks.obs = () => info('ok', { sunAltDeg: 20, sunSeparationDeg: 3 });
+    mocks.clear = () => null;
+    store.setInstant(new Date(T0.getTime() + 180_000));
+    runFrame();
+    expect(count()).toBe(++n); // 해 경고
+  });
+  test('재지 못했으면(null) 다음 그리기에서 다시 재 본다', () => {
+    let ok = false;
+    let n = 0;
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { measure: () => (n++, ok ? MEASURE : null) } });
+    mocks.obs = () => info('good');
+    screen.open();
+    ok = true;
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    expect(n).toBe(2);
+    expect(root().style.getPropertyValue('--os-side')).not.toBe('');
+  });
+});

@@ -350,9 +350,10 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       wide: isWideViewport(root.clientWidth, root.clientHeight),
     };
   }
-  function layout(): void {
+  /** 재서 배치를 정한다. 재지 못했으면 false. */
+  function layout(): boolean {
     const m = (deps.measure ?? measureBox)();
-    if (!m) return;
+    if (!m) return false;
     const { side, tight, sideBySide } = (deps.layout ?? observeLayout)({ ...m, numbersOpen: !numbersEl.hidden });
     root.classList.toggle('os-landscape', sideBySide);
     root.classList.toggle('os-tight', tight);
@@ -364,6 +365,24 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     root.style.setProperty('--os-warn-h', `${warnEl.hidden ? 0 : warnEl.offsetHeight}px`);
     layoutSide = side;
     root.style.setProperty('--os-side', `${side}px`);
+    return true;
+  }
+  // 재는 일(offsetHeight 등)은 글을 쓴 뒤 배치를 한 번 강제로 계산시킨다: 재생 중 매 프레임 하지 않는다.
+  // 잰 높이를 바꿀 수 있는 것(이름 줄, 단추 줄, 해 경고, 안내 칸의 글과 보임)이나 크기가 바뀐 때만 다시 잰다.
+  let layoutSignature: string | null = null;
+  let layoutDirty = true;
+  function layoutKey(): string {
+    const parts: string[] = [nameEl.textContent ?? '', equipEl.textContent ?? '', zoomBtn.textContent ?? '', numbersBtn.textContent ?? '', String(numbersEl.hidden)];
+    for (const el of [warnEl, guidanceEl, stateEl, suggestEl, goBtn, cityBtn]) parts.push(el.hidden ? '-' : `+${el.textContent ?? ''}`);
+    return parts.join('\u0001');
+  }
+  function layoutIfChanged(): void {
+    const key = layoutKey();
+    if (!layoutDirty && key === layoutSignature) return;
+    if (layout()) {
+      layoutSignature = key;
+      layoutDirty = false;
+    }
   }
 
   // ---- 제안(대상 시트와 같은 규칙)
@@ -550,7 +569,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setText(orientTextEl, orientNote);
     setHidden(orientEl, orientNote === '');
     setHidden(guidanceEl, [warnEl, stateEl, suggestEl, goBtn, cityBtn].every((el) => el.hidden));
-    layout();
+    layoutIfChanged();
 
     // 관측창
     const px = canvasSize();
@@ -628,7 +647,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setText(numbersBtn, show ? '수치 접기' : '수치 보기');
     // 수치가 열리면 글 칸이 더 필요하다: 배치를 다시 풀고, 관측창 크기가 바뀌었으면 그림을 한 번 예약한다.
     const before = layoutSide;
-    layout();
+    if (layout()) layoutSignature = layoutKey();
     if (layoutSide !== before) markDirty();
     if (show) scrollToNumbers();
   });
@@ -657,6 +676,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     }
     isOpen = true;
     zoom = 1;
+    layoutDirty = true;
     suggestions.clear();
     noteSignature = '';
     notesEl.replaceChildren(); // 지난 대상의 안내가 남지 않게
@@ -684,10 +704,14 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
 
   // 크기가 바뀌면(창, 아래 판 접힘, 위 판 높이) 다시 배치하고 그린다.
   let resizeObserver: ResizeObserver | null = null;
-  const onResize = () => markDirty();
+  const onResize = () => {
+    layoutDirty = true;
+    markDirty();
+  };
   /** 크기 감시는 그림이 보이기 전에 불린다: 기다리지 않고 바로 다시 잰다(아래 판이 접힌 뒤 한 프레임 틀린 크기가 보이지 않게). */
   const onBoxResize = () => {
     if (!isOpen) return;
+    layoutDirty = true;
     if (pending !== null) {
       cancelFrame(pending);
       pending = null;
