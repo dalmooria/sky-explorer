@@ -19,6 +19,14 @@ export interface SkyTable {
   moon(when: Date): { altDeg: number; wash: number };
 }
 
+/** 표 하나(해 또는 달)가 기억하는 격자 값의 최대 개수. 1년 훑기 한 번은 2만 개쯤이라 넉넉하다. 넘으면 비우고 다시 채운다. */
+export const SKY_TABLE_MAX_ENTRIES = 60_000;
+
+/** `createSkyTable` 이 돌려주는 표. 기억한 개수를 알 수 있다(시험과 점검용). */
+export interface CountedSkyTable extends SkyTable {
+  entries(): { sun: number; moon: number };
+}
+
 const MIN = 60_000;
 const DAY = 86_400_000;
 const GRID_MS = 10 * MIN;
@@ -30,14 +38,20 @@ const DEG = Math.PI / 180;
  * 10분 격자의 값을 기억하고, 격자 사이는 직선으로 보간한다(해·달의 고도는 10분 사이에 거의 직선이다).
  * 격자 위의 순간이면 보간 없이 그 값이다. 훑기는 격자 위의 순간만 보므로 큰 훑기는 계산을 서로 나눠 쓴다.
  */
-export function createSkyTable(place: Place): SkyTable {
+export function createSkyTable(place: Place, opts: { maxEntries?: number } = {}): CountedSkyTable {
+  const maxEntries = opts.maxEntries ?? SKY_TABLE_MAX_ENTRIES;
   const sunGrid = new Map<number, number>();
   const moonGrid = new Map<number, { altDeg: number; illum: number }>();
+  // 재생으로 여러 해를 넘기면 표가 끝없이 자란다: 한도에 닿으면 비운다. 값은 다시 계산해도 같으므로 결과는 바뀌지 않는다.
+  const remember = <V>(grid: Map<number, V>, k: number, v: V): void => {
+    if (grid.size >= maxEntries) grid.clear();
+    grid.set(k, v);
+  };
   const sunAt = (k: number): number => {
     let v = sunGrid.get(k);
     if (v === undefined) {
       v = bodyState('sun', place, new Date(k * GRID_MS)).horizontal.altDeg;
-      sunGrid.set(k, v);
+      remember(sunGrid, k, v);
     }
     return v;
   };
@@ -46,11 +60,12 @@ export function createSkyTable(place: Place): SkyTable {
     if (!v) {
       const m = bodyState('moon', place, new Date(k * GRID_MS));
       v = { altDeg: m.horizontal.altDeg, illum: m.illuminatedFraction };
-      moonGrid.set(k, v);
+      remember(moonGrid, k, v);
     }
     return v;
   };
   return {
+    entries: () => ({ sun: sunGrid.size, moon: moonGrid.size }),
     sunAlt(when) {
       const ms = when.getTime();
       const k = Math.floor(ms / GRID_MS);
