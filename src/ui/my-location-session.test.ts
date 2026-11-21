@@ -7,7 +7,9 @@ import { createMyLocationSession } from './my-location-session';
 type Result = Awaited<ReturnType<typeof requestMyLocation>>;
 
 function setup() {
-  document.body.innerHTML = '<div id="host"><button id="mine">내 위치</button></div>';
+  document.body.innerHTML =
+    '<div class="ctl-top-left"><button>도시</button></div><div class="ctl-top-right" inert><button>켜기</button></div><div class="ctl-dock"><button>지금</button></div>' +
+    '<div id="host"><button id="mine">내 위치</button></div>';
   const host = document.getElementById('host')!;
   let resolve!: (r: Result) => void;
   const request = vi.fn(() => new Promise<Result>((res) => (resolve = res)));
@@ -18,6 +20,7 @@ function setup() {
     request,
     onPlace,
     onChooseCity: () => {},
+    inertTargets: () => document.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock'),
   });
   sessions.push(session);
   return { host, request, onPlace, session, resolve: (r: Result) => resolve(r) };
@@ -68,5 +71,53 @@ describe('my location session', () => {
     expect(s.session.isOpen()).toBe(false);
     s.session.open();
     expect(s.host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  });
+
+  describe('the dialog is a true modal', () => {
+    const blocked = () => [...document.querySelectorAll('.ctl-top-left, .ctl-dock')].map((e) => e.hasAttribute('inert'));
+    const topRightInert = () => document.querySelector('.ctl-top-right')!.hasAttribute('inert');
+    const press = (s: ReturnType<typeof setup>, text: string) => [...s.host.querySelectorAll('button')].find((b) => b.textContent === text)!.click();
+
+    test('opening makes the top-left panel and the dock inert; foreign inert is left alone', () => {
+      const s = setup();
+      expect(blocked()).toEqual([false, false]);
+      s.session.open();
+      expect(blocked()).toEqual([true, true]);
+      expect(topRightInert()).toBe(true);
+      s.session.close();
+      expect(blocked()).toEqual([false, false]);
+      expect(topRightInert()).toBe(true);
+    });
+
+    test('the choose-city button, Escape, session.close() and success each lift it', async () => {
+      const s = setup();
+      s.session.open();
+      expect(blocked()).toEqual([true, true]);
+      press(s, '도시에서 고를래');
+      expect(blocked()).toEqual([false, false]);
+      s.session.open();
+      expect(blocked()).toEqual([true, true]);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      expect(blocked()).toEqual([false, false]);
+      s.session.open();
+      expect(blocked()).toEqual([true, true]);
+      s.session.close();
+      expect(blocked()).toEqual([false, false]);
+      s.session.open();
+      expect(blocked()).toEqual([true, true]);
+      press(s, '위치 알려 주기');
+      s.resolve({ ok: true, place: myPlace(37.6, 127, 'Asia/Seoul'), timeZoneFallback: false });
+      await flush();
+      expect(s.onPlace).toHaveBeenCalled();
+      expect(blocked()).toEqual([false, false]);
+    });
+
+    test('an element that was already inert for another reason stays inert after closing', () => {
+      const s = setup();
+      document.querySelector('.ctl-dock')!.setAttribute('inert', '');
+      s.session.open();
+      s.session.close();
+      expect(blocked()).toEqual([false, true]);
+    });
   });
 });

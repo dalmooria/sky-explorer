@@ -134,6 +134,7 @@ async function start(): Promise<void> {
     host: () => document.querySelector<HTMLElement>('.map-screen'),
     returnFocus: () => document.querySelector<HTMLElement>('.map-mine-btn'),
     request: () => requestMyLocation(),
+    inertTargets: () => document.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock'),
     onPlace: (place) => {
       mapScreen?.setMyPlace(place);
       travelTo(place, { controls, store }); // P18
