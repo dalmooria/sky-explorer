@@ -68,7 +68,8 @@ export interface ObserveSnapshot {
 export interface ObserveScreen {
   /** zoom 이 없으면 1 에서 연다. */
   open(opts?: { zoom?: Zoom }): void;
-  close(): void;
+  /** 기본 까닭은 'user'. 앱이 다른 일(다시 보기)을 위해 닫을 때는 'parent'(초점을 옮기지 않고 돌아가기도 하지 않는다). */
+  close(reason?: CloseReason): void;
   isOpen(): boolean;
   /** 마지막으로 그린 장면. 닫혀 있거나, 아직 그리지 않았거나, 조건이나 확대가 바뀐 뒤 아직 다시 그리지 않았으면 null. */
   snapshot(): ObserveSnapshot | null;
@@ -920,7 +921,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
 
   return {
     open,
-    close: () => close('user'),
+    close: (reason) => close(reason ?? 'user'),
     isOpen: () => isOpen,
     snapshot: currentSnapshot,
     setHint(text) {

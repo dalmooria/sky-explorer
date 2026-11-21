@@ -2557,7 +2557,7 @@ describe('createApp: 다시 보기와 두 기록 나란히 (task 17)', () => {
   test('an equipment comparison record opens the comparison screen at a\'s conditions, without save, with the replay note; closing returns to the sky', () => {
     const r = eqRec();
     app.replay(r);
-    expect(app.compareScreen.isOpen()).toBe(true); // 조건을 넣는 동안 닫히지 않았다
+    expect(app.compareScreen.isOpen()).toBe(true);
     expect(app.store.get()).toMatchObject({ place: SEOUL, equipment: S70, targetId: 'saturn' });
     expect(app.store.get().instant.toISOString()).toBe(r.a.instantIso);
     expect(cs().querySelector('.cs-save-btn')).toBeNull();
@@ -2586,6 +2586,110 @@ describe('createApp: 다시 보기와 두 기록 나란히 (task 17)', () => {
     expect(app.explorer.state().view).toMatchObject({ azDeg: 200, altDeg: 35, fovDeg: 60 });
     expect(document.querySelector('.sky-compare-bar .sc-save')).toBeNull();
     expect(q('.sky-compare-bar .sc-state').textContent).toBe('기록한 비교를 다시 보고 있어.');
+  });
+
+  describe('fix round 1', () => {
+    const CLOSED = '조건이 바뀌어서 비교를 닫았어.';
+    test('with the eyepiece screen open, replay closes it first and opens at the recorded zoom', () => {
+      app.store.setTarget('saturn');
+      app.observeScreen.open();
+      pumpRaf();
+      expect(app.observeScreen.snapshot()?.zoom).toBe(1);
+      app.replay(obsRec({ zoom: 16 }));
+      pumpRaf();
+      expect(app.observeScreen.isOpen()).toBe(true);
+      expect(app.observeScreen.snapshot()?.zoom).toBe(16);
+    });
+
+    test('with an equipment comparison open, replay closes it quietly (no "conditions changed" toast) and opens the new record', () => {
+      app.replay(eqRec());
+      expect(app.compareScreen.isOpen()).toBe(true);
+      app.replay({ ...eqRec(), a: st({ instantIso: '2026-11-20T12:00:00.000Z' }), b: st({ instantIso: '2026-11-20T12:00:00.000Z', equipment: { ...S203X } }) });
+      expect(app.compareScreen.isOpen()).toBe(true);
+      expect(app.store.get().instant.toISOString()).toBe('2026-11-20T12:00:00.000Z');
+      expect(toastText()).not.toBe(CLOSED);
+      app.replay(obsRec());
+      expect(app.compareScreen.isOpen()).toBe(false);
+      expect(app.observeScreen.isOpen()).toBe(true);
+      expect(toastText()).not.toBe(CLOSED);
+    });
+
+    test('with the map open, replaying a found record closes the map: nothing stays over the sky', () => {
+      click(q('.ctl-place'));
+      expect(app.mapScreen.isOpen()).toBe(true);
+      app.replay(foundRec());
+      expect(app.mapScreen.isOpen()).toBe(false);
+      expect(app.overlays.anyScreenOpen()).toBe(false);
+      expect(app.explorer.state().mode).toBe('sky');
+    });
+
+    test('a toast still showing is hidden when a replay starts', () => {
+      app.toast.show('아까의 알림');
+      app.replay(obsRec());
+      expect(q('.toast-box').hidden || toastText() === '').toBe(true);
+    });
+
+    test('compareRecords: a stale record says the D24 sentence', () => {
+      app.compareRecords(obsRec(), obsRec({ equipment: { ...S203X }, data: { ...DATA, stars: 0 } }));
+      expect(app.compareScreen.isOpen()).toBe(true);
+      expect(toastText()).toBe('이 기록은 예전 자료로 남긴 거야. 지금 모습과 조금 다를 수 있어.');
+    });
+
+    test('compareRecords: different targets are refused with their own sentence; a missing reference with its reason', () => {
+      app.journalScreen.open('targets');
+      app.compareRecords(obsRec(), obsRec({ targetId: 'moon' }));
+      expect(toastText()).toBe('같은 대상의 기록끼리만 나란히 볼 수 있어.');
+      expect(app.compareScreen.isOpen()).toBe(false);
+      expect(app.journalScreen.isOpen()).toBe(true);
+      app.compareRecords(obsRec(), obsRec({ equipment: { kind: 'binocular', binocularId: 'gone' } }));
+      expect(toastText()).toBe('이 기록의 장비는 지금 자료에 없어서 다시 볼 수 없어.');
+      expect(app.compareScreen.isOpen()).toBe(false);
+      expect(app.journalScreen.isOpen()).toBe(true);
+    });
+
+    describe('replay is kept out of the saved settings', () => {
+      const writes = (key: string) => storage.setItem.mock.calls.filter((c) => c[0] === key).length;
+      test('no place or equipment write during replay; a later equipment change saves only the equipment', () => {
+        const placeBefore = storage.data.get(LAST_PLACE_KEY);
+        const eqBefore = storage.data.get(EQUIPMENT_KEY);
+        expect(placeBefore).toContain('sydney');
+        storage.setItem.mockClear();
+        app.replay(obsRec());
+        expect(app.store.get().place).toBe(SEOUL);
+        expect(writes(LAST_PLACE_KEY)).toBe(0);
+        expect(writes(EQUIPMENT_KEY)).toBe(0);
+        expect(storage.data.get(EQUIPMENT_KEY)).toBe(eqBefore);
+        // 사용자가 장비만 바꾼다: 장비는 저장, 장소는 다시 보기 전의 것 그대로
+        app.store.setEquipment({ ...S203X });
+        expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toMatchObject(S203X);
+        expect(storage.data.get(LAST_PLACE_KEY)).toBe(placeBefore);
+        // 시간만 바꿔도 장소는 저장하지 않는다
+        app.store.setInstant(new Date('2026-11-21T11:00:00Z'));
+        expect(storage.data.get(LAST_PLACE_KEY)).toBe(placeBefore);
+        // 사용자가 장소를 바꾸면 저장한다
+        app.store.setPlace(placeById('tokyo')!);
+        expect(storage.data.get(LAST_PLACE_KEY)).toContain('tokyo');
+      });
+
+      test('a replayed "내 위치" never becomes the saved place, even after the user changes the equipment', () => {
+        const placeBefore = storage.data.get(LAST_PLACE_KEY);
+        storage.setItem.mockClear();
+        app.replay(obsRec({ place: { id: 'my-location', nameKo: '내 위치', latDeg: -33.9, lonDeg: 18.4, elevationM: 0, timeZone: 'Africa/Johannesburg' } }));
+        expect(app.store.get().place.id).toBe('my-location');
+        expect(writes(LAST_PLACE_KEY)).toBe(0);
+        app.store.setEquipment({ kind: 'eye' });
+        expect(storage.data.get(LAST_PLACE_KEY)).toBe(placeBefore);
+        expect(storage.data.get(LAST_PLACE_KEY)).not.toContain('my-location');
+      });
+
+      test('a replayed sky comparison and equipment comparison write nothing either', () => {
+        storage.setItem.mockClear();
+        app.replay(skyRec());
+        app.replay(eqRec());
+        expect(writes(LAST_PLACE_KEY)).toBe(0);
+        expect(writes(EQUIPMENT_KEY)).toBe(0);
+      });
+    });
   });
 
   describe('이전 기록과 나란히', () => {

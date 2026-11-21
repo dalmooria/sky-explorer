@@ -25,7 +25,8 @@ const KIND_LABEL: Record<TargetKind, string> = {
 
 export interface TargetList {
   open(): void;
-  close(): void;
+  /** 기본 까닭은 'user'. 앱이 다른 일(다시 보기)을 위해 닫을 때는 'parent'(초점을 옮기지 않고 돌아가기도 하지 않는다). */
+  close(reason?: CloseReason): void;
   isOpen(): boolean;
   destroy(): void;
 }
@@ -279,7 +280,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
 
   return {
     open,
-    close: () => close('user'),
+    close: (reason) => close(reason ?? 'user'),
     isOpen: () => isOpen,
     destroy() {
       unsubscribe();

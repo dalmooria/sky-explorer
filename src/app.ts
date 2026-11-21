@@ -11,7 +11,7 @@ import { normalizePair } from './compare/compare';
 import { captureState, createRecordFactory, type RecordFactory } from './journal/capture';
 import { createJournalStore, type JournalStore, type SaveResult } from './journal/journal-store';
 import { checkReferences, type JournalRecord, type ObservationRecord, type SavedState } from './journal/record';
-import { differingConditions, placeOf, planReplay, recordsNote, REPLAY_FAIL_TEXT, STALE_TEXT } from './journal/replay';
+import { differingConditions, isStale, placeOf, planReplay, recordsNote, REPLAY_FAIL_TEXT, STALE_TEXT } from './journal/replay';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
 import { allConstellationSkies, constellationOfHip } from './sky/constellation-geometry';
@@ -138,6 +138,8 @@ export const SAME_EQUIPMENT_TEXT = '다른 장비를 골라야 비교할 수 있
 export const NOT_READY_TEXT = '아직 준비 중이야.';
 export const COMPARE_CLOSED_TEXT = '조건이 바뀌어서 비교를 닫았어.';
 export const SKY_COMPARE_BUSY_TEXT = '이미 비교하고 있어.';
+/** "이전 기록과 나란히"는 같은 대상의 두 관측 기록만(도감은 그 짝만 내민다). */
+export const NOT_SAME_TARGET_TEXT = '같은 대상의 기록끼리만 나란히 볼 수 있어.';
 
 /** 저장 실패의 까닭별 문장(관측 화면과 같은 문장). */
 const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
@@ -182,15 +184,20 @@ export function createApp(deps: AppDeps): App {
   });
   let lastPlaceKey = placeKey(store.get().place);
   let explorer: Explorer | null = null;
+  /**
+   * 다시 보기가 조건을 넣는 동안 true: 그 장소와 장비는 저장하지 않는다(사용자가 스스로 고른 설정만 남긴다).
+   * 저장은 바뀐 필드만 하므로, 다시 보기 뒤에 사용자가 장비만 바꾸면 장비만 저장되고 장소는 다시 보기 전의 것이 남는다.
+   */
+  let replaying = false;
   disposers.push(
     store.subscribe((c, changed) => {
-      if (changed.equipment) saveEquipment(c.equipment, deps.storage);
+      if (changed.equipment && !replaying) saveEquipment(c.equipment, deps.storage);
       // 장비나 대상만 바뀔 때는 하늘을 다시 계산하지 않는다.
       if (!changed.place && !changed.instant) return;
       scene.update(c.place, c.instant);
       if (placeKey(c.place) !== lastPlaceKey) {
         lastPlaceKey = placeKey(c.place);
-        saveLastPlace(c.place, deps.storage);
+        if (!replaying) saveLastPlace(c.place, deps.storage);
         explorer?.resetWalker();
       }
     }),
@@ -691,18 +698,31 @@ export function createApp(deps: AppDeps): App {
   }
   // ---- 다시 보기와 두 기록 나란히(작업 17)
   const knownConstellations = { constellations: new Set((deps.sky?.constellations ?? []).map((c) => c.iau)) as ReadonlySet<string> };
-  /** 다시 보기와 나란히 보기 앞에: 도감과 열린 시트를 닫고, 돌고 있던 하늘 비교를 멈춘다. */
+  /**
+   * 다시 보기와 나란히 보기 앞에: 남은 알림을 감추고, 도감과 열린 시트를 닫고, 다른 화면(접안경, 비교, 지도, 대상 목록)을 'parent' 로 닫고
+   * (돌아가기·초점 옮기기·"조건이 바뀌어 닫았어" 없이), 돌고 있던 하늘 비교를 멈춘다.
+   */
   function leaveForReplay(): void {
+    toast.show('');
     journalScreen.close();
     menu?.close();
     sheet?.hide();
     info?.hide();
+    observeScreen.close('parent');
+    compareScreen.close('parent');
+    map.close('parent');
+    targetList.close('parent');
     if (skyCompare?.active()) skyCompare.stop();
   }
   /** 기록의 네 조건을 한 번에(구독자는 한 번만 불린다), 표시 설정과 시선을 맞춘다. 위치는 묻지 않는다(기록의 좌표로 장소를 만든다). */
   function applyState(s: SavedState): void {
     controls.stopPlayback();
-    store.setAll({ place: placeOf(s.place), instant: new Date(s.instantIso), equipment: s.equipment, targetId: s.targetId });
+    replaying = true;
+    try {
+      store.setAll({ place: placeOf(s.place), instant: new Date(s.instantIso), equipment: s.equipment, targetId: s.targetId });
+    } finally {
+      replaying = false;
+    }
     controls.setOptions({ ...s.options });
     exp.setView({ azDeg: s.view.azDeg, altDeg: s.view.altDeg, fovDeg: s.view.fovDeg }, s.view.mode);
   }
@@ -742,9 +762,14 @@ export function createApp(deps: AppDeps): App {
   }
   function compareRecords(older: ObservationRecord, newer: ObservationRecord): void {
     const problem = checkReferences(older, knownConstellations) ?? checkReferences(newer, knownConstellations);
+    if (problem !== null) {
+      toast.show(REPLAY_FAIL_TEXT[problem]);
+      return;
+    }
+    // 도감은 같은 대상의 짝만 내민다: 이것은 막이다
     const target = targetById(newer.targetId);
-    if (problem !== null || !target || older.targetId !== newer.targetId) {
-      toast.show(REPLAY_FAIL_TEXT[problem ?? 'unknownTarget']);
+    if (!target || older.targetId !== newer.targetId) {
+      toast.show(NOT_SAME_TARGET_TEXT);
       return;
     }
     leaveForReplay();
@@ -755,6 +780,7 @@ export function createApp(deps: AppDeps): App {
       mode: 'records', target, a: structuredClone(older.state), b: structuredClone(newer.state), saveable: false,
       note: recordsNote(differingConditions(older.state, newer.state)),
     });
+    if (isStale(older.state) || isStale(newer.state)) toast.show(STALE_TEXT);
   }
 
   const namedStars = skyData ? skyData.stars.filter((st) => skyData.names.has(st.id)) : [];

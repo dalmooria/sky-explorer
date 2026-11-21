@@ -9,6 +9,7 @@ import { loadSkyData, type SkyData, type Star } from '../data/load';
 import { PLACES } from '../data/places';
 import { DATA_VERSION, type SavedPlace, type SavedState } from '../journal/record';
 import { createFakeContext } from '../observe/fake-context';
+import { DOT_FOR_DISK_NOTE } from '../observe/draw-planet';
 import { DRAWERS, type DrawResult, type ObserveFrame } from '../observe/frame';
 import { renderEyepiece } from '../observe/render-eyepiece';
 import { equipmentLabel, type Equipment } from '../optics/equipment';
@@ -180,9 +181,9 @@ describe('createCompareScreen: side by side', () => {
     const [a, b] = inputs();
     expect(a.target.id).toBe('saturn');
     expect(b.target.id).toBe('saturn');
-    // 기록의 여섯 필드로 만든 장소
-    expect(a.place).toEqual(saved(SEOUL));
-    expect(b.place).toEqual(saved(SEOUL));
+    // 기록의 장소(placeOf): 여섯 필드가 목록과 같으면 목록의 Place
+    expect(a.place).toBe(SEOUL);
+    expect(b.place).toBe(SEOUL);
     expect(a.when.toISOString()).toBe(T_DARK);
     expect(b.when.toISOString()).toBe(T_DARK);
     expect(a.zoom).toBe(1);
@@ -596,10 +597,10 @@ describe('createCompareScreen: records mode', () => {
     flush();
     expect(render).toHaveBeenCalledTimes(2);
     const [a, b] = inputs();
-    expect(a.place).toEqual(saved(SEOUL));
+    expect(a.place).toBe(SEOUL);
     expect(a.when.toISOString()).toBe(T_DARK);
     expect(a.equipment).toEqual(S70);
-    expect(b.place).toEqual(saved(SYDNEY));
+    expect(b.place).toBe(SYDNEY);
     expect(b.when.toISOString()).toBe(T_SYDNEY);
     expect(b.equipment).toEqual(S203X);
     expect(differenceModule.describeDifference).not.toHaveBeenCalled();
@@ -771,5 +772,95 @@ describe('createCompareScreen: canvas label particle', () => {
     ['서울', '로'], ['달', '로'], ['맨눈', '으로'], ['20mm', '로'], ['7x50', '으로'], ['7x51', '로'], ['13', '으로'], ['16', '으로'], ['100', '으로'], ['LX', '로'], ['NGC', '로'], ['M', '으로'], ['L', '로'],
   ])('directionalParticle(%s) = %s', (w, p) => {
     expect(directionalParticle(w)).toBe(p);
+  });
+});
+
+describe('createCompareScreen: the text rows fit beside the panes (task 17 fix round 1)', () => {
+  // DOM 배치가 없는 jsdom 에서 높이를 꾸며 넣는다: 줄마다 정해진 높이, 관측창은 --cs-side.
+  const AVAIL_H = 572;
+  const AVAIL_W = 1264;
+  const hiddenChain = (el: Element | null): boolean => {
+    for (let e = el; e; e = e.parentElement) if ((e as HTMLElement).hidden) return true;
+    return false;
+  };
+  const sideOf = (el: Element) => parseInt((el.closest('.compare-screen') as HTMLElement).style.getPropertyValue('--cs-side') || '240', 10);
+  function fakeHeight(el: HTMLElement): number {
+    if (hiddenChain(el)) return 0;
+    const c = el.classList;
+    if (c.contains('cs-head')) return 44;
+    if (c.contains('cs-warn')) return 40;
+    if (c.contains('cs-buttons')) return 44;
+    if (c.contains('cs-lines')) {
+      const n = el.querySelectorAll('li').length;
+      return n === 0 ? 0 : n * 22 + (n - 1) * 4;
+    }
+    if (c.contains('cs-canvas-wrap')) return sideOf(el);
+    if (c.contains('cs-pane')) {
+      const note = el.querySelector<HTMLElement>('.cs-pane-note')!;
+      return 18 + 4 + sideOf(el) + (note.hidden ? 0 : 4 + 20) + 4 + 18;
+    }
+    if (c.contains('cs-panes')) return Math.max(0, ...[...el.querySelectorAll<HTMLElement>('.cs-pane')].map(fakeHeight));
+    return 0;
+  }
+  const saved: Record<string, PropertyDescriptor | undefined> = {};
+  beforeEach(() => {
+    for (const k of ['offsetHeight', 'clientHeight', 'clientWidth']) saved[k] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, k);
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return fakeHeight(this); } });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('cs-body') ? AVAIL_H : 0; } });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('cs-body') ? AVAIL_W : 0; } });
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+    // 배치를 DOM 에서 재는 화면(measure·canvasSize 를 넘기지 않는다)
+    screen.destroy();
+    overlays.destroy();
+    container.remove();
+    container = document.createElement('div');
+    document.body.append(container);
+    overlays = createOverlays({ container, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+    screen = createCompareScreen({
+      container, overlays, sky, skyStars: STARS, onSave, onClosed,
+      createContext: (canvas) => {
+        let c = contexts.get(canvas);
+        if (!c) contexts.set(canvas, (c = createFakeContext()));
+        return c.ctx;
+      },
+      requestFrame: (cb) => rafQueue.push(cb), cancelFrame: () => {}, render: (...a) => render(...a), drawers: fakeDrawers(),
+    });
+  });
+  afterEach(() => {
+    for (const [k, d] of Object.entries(saved)) {
+      if (d) Object.defineProperty(HTMLElement.prototype, k, d);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[k];
+    }
+  });
+  const contentHeight = () => {
+    const body = root().querySelector<HTMLElement>('.cs-body')!;
+    const rows = [...body.children].filter((el) => !hiddenChain(el)) as HTMLElement[];
+    return rows.reduce((s, el) => s + fakeHeight(el), 0) + 6 * (rows.length - 1);
+  };
+  const lineCount = () => root().querySelectorAll('.cs-lines > li').length;
+  const side = () => sideOf(root());
+
+  test('records with a note (3 lines): everything fits in side mode', () => {
+    resultByAperture.set(70, { notes: [{ text: '단계 70', basis: 'derived', role: 'tier' }], drew: true });
+    resultByAperture.set(203, { notes: [{ text: '단계 203', basis: 'derived', role: 'tier' }], drew: true });
+    screen.open({ ...equipmentPair('saturn', T_DARK), mode: 'records', saveable: false, note: '두 기록은 장비만 달라.' });
+    flush();
+    expect(root().classList.contains('cs-side')).toBe(true);
+    expect(lineCount()).toBe(3);
+    expect(side()).toBeGreaterThanOrEqual(200);
+    expect(contentHeight()).toBeLessThanOrEqual(AVAIL_H);
+  });
+
+  test('an equipment comparison with six lines including the note: everything fits in side mode', () => {
+    for (const ap of [70, 203]) {
+      resultByAperture.set(ap, { notes: [{ text: `단계 ${ap}`, basis: 'derived', role: 'tier' }, { text: DOT_FOR_DISK_NOTE, basis: 'assumed', role: 'enlarged' }], drew: true });
+    }
+    screen.open({ ...equipmentPair('saturn', T_DARK), saveable: false, note: '기록한 비교를 다시 보고 있어.' });
+    flush();
+    expect(lineCount()).toBe(6);
+    expect(root().classList.contains('cs-side')).toBe(true);
+    expect(side()).toBeGreaterThanOrEqual(200);
+    expect(contentHeight()).toBeLessThanOrEqual(AVAIL_H);
   });
 });

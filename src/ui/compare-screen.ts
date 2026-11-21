@@ -1,10 +1,11 @@
-import { describeDifference, directionalParticle, toPlace, type DifferenceLine } from '../compare/difference';
+import { describeDifference, directionalParticle, type DifferenceLine } from '../compare/difference';
 import type { SkyData, Star } from '../data/load';
 import type { SaveResult } from '../journal/journal-store';
 import type { SavedState } from '../journal/record';
+import { placeOf } from '../journal/replay';
 import { DOT_FOR_DISK_NOTE } from '../observe/draw-planet';
 import { DOT_ENLARGED_NOTE, ENLARGED_SHAPE_NOTE } from '../observe/draw-saturn';
-import { DRAWERS, ZOOM_STEPS, type DrawInput, type Note, type Zoom } from '../observe/frame';
+import { DRAWERS, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawInput, type Note, type Zoom } from '../observe/frame';
 import { planEyepiece, renderEyepiece, type EyepieceInput, type EyepieceResult } from '../observe/render-eyepiece';
 import { equipmentLabel } from '../optics/equipment';
 import type { Basis } from '../optics/optics';
@@ -259,15 +260,28 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
   function viewport(): { w: number; h: number } {
     return { w: root.clientWidth || window.innerWidth || 0, h: root.clientHeight || window.innerHeight || 0 };
   }
+  /**
+   * 관측창이 아닌 높이: 본문의 보이는 줄 모두(이름 줄·경고·단추·글 줄 전체, 탭 줄은 이름 줄 안), 칸 안의 글(칸 제목·칸 안내·근사 표시와 그 틈),
+   * 줄 사이의 틈. 글을 채운 뒤에 잰다(renderAll). 글 줄을 다 세면 관측창이 200 보다 작아질 때만 글의 몫을 LINES_RESERVE_PX 로 묶는다(본문이 스크롤한다).
+   */
   function measureBox(): CompareLayoutInput | null {
     const W = body.clientWidth;
     const H = body.clientHeight;
     if (!W || !H) return null;
     const v = viewport();
-    const paneExtra = Math.max(...panes.map((p) => p.el.offsetHeight - (p.canvas.parentElement as HTMLElement).offsetHeight));
-    const shown = [head, warnEl, buttons].filter((el) => !el.hidden); // 탭 줄은 이름 줄 안에 있다
-    const fixed = shown.reduce((s, el) => s + el.offsetHeight, 0) + Math.max(0, paneExtra) + Math.min(linesEl.offsetHeight, LINES_RESERVE_PX);
-    return { viewportW: v.w, viewportH: v.h, availW: W, availH: H, fixedRowsH: fixed + (shown.length + 1) * GAP_PX };
+    // 글 줄 높이는 소수(줄 높이 1.35)라 offsetHeight 의 내림이 쌓이면 1px 넘친다: 실제 높이를 쓰고 끝에 올린다
+    const hOf = (el: HTMLElement): number => {
+      const r = el.getBoundingClientRect().height;
+      return r > 0 ? r : el.offsetHeight;
+    };
+    const paneExtra = Math.max(0, ...panes.filter((p) => !p.el.hidden).map((p) => hOf(p.el) - hOf(p.canvas.parentElement as HTMLElement)));
+    const rows = [head, warnEl, buttons, linesEl].filter((el) => !el.hidden);
+    const linesH = linesEl.hidden ? 0 : hOf(linesEl);
+    // 보이는 줄 + 관측창 줄 사이의 틈은 보이는 줄의 수만큼
+    const base = rows.reduce((s, el) => s + (el === linesEl ? 0 : hOf(el)), 0) + paneExtra + rows.length * GAP_PX;
+    const full = base + linesH;
+    const fixed = H - full >= MIN_CIRCLE_PX ? full : base + Math.min(linesH, LINES_RESERVE_PX);
+    return { viewportW: v.w, viewportH: v.h, availW: W, availH: H, fixedRowsH: Math.ceil(fixed) };
   }
   function layout(): void {
     const m = (deps.measure ?? measureBox)();
@@ -339,7 +353,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
   }
   function inputFor(s: SavedState): EyepieceInput {
     return {
-      target: pair!.target, place: toPlace(s.place), when: new Date(s.instantIso), equipment: s.equipment, zoom, skyStars: deps.skyStars,
+      target: pair!.target, place: placeOf(s.place), when: new Date(s.instantIso), equipment: s.equipment, zoom, skyStars: deps.skyStars,
       // 어느 한쪽이라도 해 가까이면 두 쪽 모두 그리는 함수를 부르지 않는다(빈 원만)
       drawers: sunAny() ? {} : drawers,
       onDrawerError: (err) => {
@@ -350,15 +364,30 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     };
   }
 
+  function relayout(): void {
+    const before = layoutState.mode;
+    layout();
+    // 탭 줄이 보이거나 숨으면 고정 줄 높이가 바뀐다: 한 번 더 잰다
+    if (layoutState.mode !== before) layout();
+  }
+
   function renderAll(): void {
     if (!pair) return;
     if (layoutDirty) {
-      const before = layoutState.mode;
-      layout();
-      // 탭 줄이 보이거나 숨으면 고정 줄 높이가 바뀐다: 한 번 더 잰다
-      if (layoutState.mode !== before) layout();
+      // 글 줄·칸 안내·메모를 먼저 채우고 잰다(아직 그리지 않은 쪽의 단계 문장은 그린 뒤에 다시 잰다)
+      syncText();
+      relayout();
       layoutDirty = false;
     }
+    drawPanes();
+    // 그린 뒤의 글(단계 문장, 보이지 않는 까닭)로 다시 잰다: 한 변이 바뀌었으면 한 번만 다시 그린다(더 잇지 않는다)
+    const before = layoutState;
+    relayout();
+    if (layoutState.side !== before.side || layoutState.mode !== before.mode) drawPanes();
+  }
+
+  function drawPanes(): void {
+    if (!pair) return;
     const states = sideStates();
     const px = canvasSize();
     // 두 칸을 늘 함께 그린다(넘기기에서 숨은 칸도 같은 크기로): 보이는 문장이 넘기기 전에 다 갖춰지고, 저장한 비교는 두 쪽 모두 그려진 것이다.
@@ -558,7 +587,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     }
   }
   function baseInput(s: SavedState): EyepieceInput {
-    return { target: pair!.target, place: toPlace(s.place), when: new Date(s.instantIso), equipment: s.equipment, zoom, skyStars: deps.skyStars };
+    return { target: pair!.target, place: placeOf(s.place), when: new Date(s.instantIso), equipment: s.equipment, zoom, skyStars: deps.skyStars };
   }
 
   function close(reason: CloseReason = 'user'): void {

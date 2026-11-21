@@ -1,6 +1,6 @@
 import type { Place } from '../astro/types';
 import { diffStates, normalizePair, variesOf } from '../compare/compare';
-import { describeDifference, toPlace, type DifferenceLine } from '../compare/difference';
+import { describeDifference, type DifferenceLine } from '../compare/difference';
 import { aimAtSubject } from '../compare/subject';
 import type { SkyData } from '../data/load';
 import type { Explorer } from '../explore/explorer';
@@ -570,7 +570,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     const labels = placeLabels(pair.a.place, pair.b.place, diffStates(pair.a, pair.b).place);
     const side = (st: SavedState, label: string): string[] => {
       const out = [`${label} · ${localText(st)}`];
-      if (s.subject.type !== 'sky' && aimAtSubject(s.subject, toPlace(st.place), new Date(st.instantIso), sky, st.view.fovDeg).below) {
+      if (s.subject.type !== 'sky' && aimAtSubject(s.subject, placeOf(st.place), new Date(st.instantIso), sky, st.view.fovDeg).below) {
         out.push(SKY_COMPARE_TEXT.below);
       }
       return out;

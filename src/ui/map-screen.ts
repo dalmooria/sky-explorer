@@ -15,7 +15,8 @@ const DRAG_PX = 8;
 
 export interface MapScreen {
   open(): void;
-  close(): void;
+  /** 기본 까닭은 'user'. 앱이 다른 일(다시 보기)을 위해 닫을 때는 'parent'(초점을 옮기지 않고 돌아가기도 하지 않는다). */
+  close(reason?: CloseReason): void;
   isOpen(): boolean;
   /** 내 위치를 받았을 때(작업 11) 지도에 점과 목록 항목을 더한다. null 이면 지운다. */
   setMyPlace(place: Place | null): void;
@@ -315,7 +316,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   return {
     open,
-    close: () => close('user'),
+    close: (reason) => close(reason ?? 'user'),
     isOpen: () => isOpen,
     setMyPlace(p) {
       const old = mine;

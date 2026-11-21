@@ -6,7 +6,8 @@ import { starVisibility } from '../astro/sky-light';
 import { separationDeg } from '../astro/target-position';
 import type { Place } from '../astro/types';
 import type { SkyData } from '../data/load';
-import { checkReferences, type ComparisonRecord, type SavedPlace, type SavedState } from '../journal/record';
+import { checkReferences, type ComparisonRecord, type SavedState } from '../journal/record';
+import { placeOf } from '../journal/replay';
 import { fieldGeometryBasis } from '../observe/detail';
 import { equipmentShortLabel, NAKED_EYE, type Equipment } from '../optics/equipment';
 import { opticsOf, type Basis, type OpticsResult } from '../optics/optics';
@@ -47,11 +48,6 @@ const UNKNOWN_TEXT = {
   unknownConstellation: '이 기록의 별자리는 지금 자료에 없어.',
   unknownEquipment: '이 기록의 장비는 지금 자료에 없어.',
 } as const;
-
-/** 기록의 장소를 계산용 Place 로(같은 여섯 필드). 비교 화면도 쓴다. */
-export function toPlace(p: SavedPlace): Place {
-  return { id: p.id, nameKo: p.nameKo, latDeg: p.latDeg, lonDeg: p.lonDeg, elevationM: p.elevationM, timeZone: p.timeZone };
-}
 
 /** 읽으면 받침으로 끝나는 숫자(영 일 삼 육 칠 팔)와 로마자(엘 엠 엔 알). */
 const CONSONANT_ENDINGS = new Set(['0', '1', '3', '6', '7', '8', 'L', 'M', 'N', 'R']);
@@ -117,7 +113,7 @@ function skyDifference(pair: PairInput, data: SkyData): Difference {
   const who = [byInstant ? '처음에는' : topic(nameA), byInstant ? '바꾼 뒤에는' : topic(nameB)];
   const both = byInstant ? '두 때 모두' : '두 곳 모두';
   const states: [SavedState, SavedState] = [pair.a, pair.b];
-  const places = states.map((s) => toPlace(s.place));
+  const places = states.map((s) => placeOf(s.place));
   const whens = states.map((s) => new Date(s.instantIso));
 
   const lines: DifferenceLine[] = [];
@@ -245,7 +241,7 @@ function equipmentDifference(pair: PairInput): Difference {
   const t = id === null ? undefined : targetById(id);
   if (!t || t.body === 'sun') return one(UNKNOWN_TEXT.unknownTarget);
   // 장비 비교는 장소·순간·확대가 같다(비교 규칙). 모두 a 의 것을 쓴다.
-  const place = toPlace(pair.a.place);
+  const place = placeOf(pair.a.place);
   const when = new Date(pair.a.instantIso);
   const ea = pair.a.equipment;
   const eb = pair.b.equipment;

@@ -101,6 +101,20 @@ describe('placeOf', () => {
     expect(p).toEqual(moved);
     expect(p.climate).toBeUndefined(); // 기후대는 위도로 정해진다(climateOf)
   });
+  it('목록의 id 와 좌표라도 이름이나 고도가 다르면 기록의 여섯 필드 그대로(여섯 필드가 모두 같을 때만 목록의 곳)', () => {
+    for (const changed of [{ nameKo: '다른 서울' }, { elevationM: SEOUL.elevationM + 1 }]) {
+      const rec = { ...seoulSaved, ...changed };
+      const p = placeOf(rec);
+      expect(p).not.toBe(SEOUL);
+      expect(p).toEqual(rec);
+    }
+  });
+  it('돌려준 Place 의 여섯 필드는 늘 기록의 것과 같다', () => {
+    for (const rec of [seoulSaved, { ...seoulSaved, latDeg: 1 }, { ...seoulSaved, nameKo: 'x' }]) {
+      const p = placeOf(rec);
+      expect({ id: p.id, nameKo: p.nameKo, latDeg: p.latDeg, lonDeg: p.lonDeg, elevationM: p.elevationM, timeZone: p.timeZone }).toEqual(rec);
+    }
+  });
   it('내 위치는 기록의 좌표 그대로', () => {
     const mine = { id: 'my-location', nameKo: '내 위치', latDeg: 35.1, lonDeg: 129, elevationM: 0, timeZone: 'Asia/Seoul' };
     expect(placeOf(mine)).toEqual(mine);
