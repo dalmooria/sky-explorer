@@ -31,7 +31,14 @@ export interface MapScreenDeps {
   /** 지도 캔버스가 쓸 수 있는 CSS 크기. 기본은 캔버스 부모의 clientWidth/clientHeight. */
   mapArea?: () => { width: number; height: number };
   createContext?: (canvas: HTMLCanvasElement) => CanvasRenderingContext2D | null;
+  /** 기기 픽셀 비율. 기본은 window.devicePixelRatio. 어느 쪽이든 MAX_MAP_PIXEL_RATIO 를 넘지 않는다. */
+  pixelRatio?: () => number;
 }
+
+/** 지도 캔버스의 픽셀 비율 상한(3배 화면에서 9배 픽셀을 그리지 않게). */
+export const MAX_MAP_PIXEL_RATIO = 2;
+/** 지도가 열려 있는 동안 지도 밑에 가려지는 조작 도구: 탭으로 닿지 않게 inert 로 둔다. */
+const COVERED_SELECTOR = '.ctl-top-right, .explore-hint';
 
 const LIGHT_LABEL = { day: '낮', twilight: '해 질 녘이나 새벽', night: '밤' } as const;
 
@@ -43,6 +50,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
   const { container, store, places } = deps;
   const area = deps.mapArea ?? (() => ({ width: wrap.clientWidth, height: wrap.clientHeight }));
   const createContext = deps.createContext ?? ((c: HTMLCanvasElement) => c.getContext('2d'));
+  const pixelRatio = () => Math.min(MAX_MAP_PIXEL_RATIO, Math.max(1, deps.pixelRatio?.() ?? (window.devicePixelRatio || 1)));
 
   // ---- 뼈대
   const root = div('map-screen');
@@ -82,6 +90,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   // ---- 상태
   let isOpen = false;
+  const inerted: HTMLElement[] = [];
   let mine: Place | null = null;
   let selected: Place | null = null;
   let rect: MapRect = fitMap(1, 1);
@@ -91,9 +100,13 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   const allPlaces = (): Place[] => (mine ? [mine, ...places] : [...places]);
 
-  function layout(): void {
+  let laidOut = { width: -1, height: -1, dpr: -1 };
+  /** 지도 크기를 다시 읽어 캔버스에 맞춘다. 크기가 그대로면(force 가 아니면) 아무것도 하지 않는다. */
+  function relayout(force: boolean): boolean {
     const a = area();
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const dpr = pixelRatio();
+    if (!force && a.width === laidOut.width && a.height === laidOut.height && dpr === laidOut.dpr) return false;
+    laidOut = { width: a.width, height: a.height, dpr };
     canvas.style.width = `${a.width}px`;
     canvas.style.height = `${a.height}px`;
     canvas.width = Math.max(1, Math.round(a.width * dpr));
@@ -101,6 +114,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     ctx?.setTransform?.(dpr, 0, 0, dpr, 0, 0);
     if (ctx) ctx.imageSmoothingEnabled = false;
     rect = fitMap(a.width, a.height);
+    return true;
   }
 
   function draw(): void {
@@ -118,7 +132,13 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
   }
 
   // ---- 카드와 목록
+  let timeEl: HTMLElement | null = null;
+  let lightEl: HTMLElement | null = null;
+  let cardKey = '';
+  /** 카드를 새로 짓는 것은 고른 도시나 지금 있는 도시가 바뀔 때만. 순간만 바뀌면 글자만 고친다. */
   function renderCard(): void {
+    cardKey = `${selected?.id ?? ''}|${store.get().place.id}`;
+    timeEl = lightEl = null;
     cardEl.replaceChildren();
     if (!selected) {
       const hint = document.createElement('p');
@@ -142,6 +162,8 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     const lat = document.createElement('p');
     lat.className = 'map-card-lat';
     lat.textContent = latText(selected.latDeg);
+    timeEl = time;
+    lightEl = light;
     cardEl.append(name, time, light, lat);
     if (selected.id === c.place.id) {
       const here = document.createElement('p');
@@ -159,8 +181,23 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     }
   }
 
+  const listKeyOf = () => `${store.get().place.id}|${mine ? `${mine.id}|${mine.latDeg}|${mine.lonDeg}` : ''}`;
+  let listKey = '';
+  /** 순간이 바뀔 때: 같은 노드의 글자만 바꾼다(누르는 중인 단추와 초점, 읽어 주는 장치를 건드리지 않는다). */
+  function updateCardTexts(): void {
+    if (!selected || !timeEl || !lightEl) return;
+    const c = store.get();
+    const l = instantToLocal(selected.timeZone, c.instant);
+    const alt = sunAltitudeFrom(subsolarPoint(c.instant), selected.latDeg, selected.lonDeg);
+    const t = `현지 시각 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
+    const lt = LIGHT_LABEL[cellShade(alt)];
+    if (timeEl.textContent !== t) timeEl.textContent = t;
+    if (lightEl.textContent !== lt) lightEl.textContent = lt;
+  }
+
   function renderList(): void {
     const currentId = store.get().place.id;
+    listKey = listKeyOf();
     listEl.replaceChildren();
     for (const p of allPlaces()) {
       const b = button('ctl-btn ctl-item map-city', p.nameKo);
@@ -214,7 +251,13 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     if (isOpen) return;
     isOpen = true;
     root.hidden = false;
-    layout();
+    for (const el of container.querySelectorAll<HTMLElement>(COVERED_SELECTOR)) {
+      if (!el.hasAttribute('inert')) {
+        el.setAttribute('inert', '');
+        inerted.push(el);
+      }
+    }
+    relayout(true);
     renderList();
     renderCard();
     draw();
@@ -225,11 +268,14 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     if (!isOpen) return;
     isOpen = false;
     root.hidden = true;
+    for (const el of inerted) el.removeAttribute('inert');
+    inerted.length = 0;
     deps.onOpenChange?.(false);
   }
 
   const onKey = (e: KeyboardEvent) => {
     // 날짜 고르기가 먼저 Escape 를 받았으면(preventDefault) 지도는 닫지 않는다.
+    // 주의: controls 의 Escape 처리기가 이것보다 먼저 등록돼 있어야 한다(main.ts 에서 createControls 가 먼저).
     if (e.key === 'Escape' && isOpen && !e.defaultPrevented) {
       e.preventDefault();
       close();
@@ -239,8 +285,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   const onResize = () => {
     if (!isOpen) return;
-    layout();
-    draw();
+    if (relayout(false)) draw(); // 크기가 그대로면(열 때 관찰자가 한 번 더 부르는 경우 등) 다시 그리지 않는다.
   };
   window.addEventListener('resize', onResize);
   let observer: ResizeObserver | null = null;
@@ -254,8 +299,9 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
 
   const unsubscribe = store.subscribe((c) => {
     if (!isOpen) return;
-    renderCard(); // 현지 시각과 낮·밤은 순간이 바뀔 때마다 새로 쓴다.
-    renderList();
+    if (cardKey !== `${selected?.id ?? ''}|${c.place.id}`) renderCard();
+    else updateCardTexts();
+    if (listKey !== listKeyOf()) renderList();
     if (c.place.id !== lastDrawPlaceId || Math.abs(c.instant.getTime() - lastDrawMs) > MAP_REDRAW_MS) draw();
   });
 
@@ -277,6 +323,7 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
       observer?.disconnect();
+      for (const el of inerted) el.removeAttribute('inert');
       root.remove();
     },
   };

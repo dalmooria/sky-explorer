@@ -13,6 +13,8 @@ vi.mock('../map/map-render', async (importOriginal) => {
 });
 
 const place = (id: string) => PLACES.find((p) => p.id === id)!;
+/** 캔버스의 화면 위치. 0 이 아니어서 클릭 좌표에서 이 값을 빼는지 시험한다. */
+const ORIGIN = { x: 40, y: 30 };
 const NOON = new Date('2026-11-20T12:00:00Z');
 
 let store: ConditionStore;
@@ -39,7 +41,7 @@ function setup(current: Place = place('seoul'), instant: Date = NOON): void {
     mapArea: () => area,
     createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D,
   });
-  canvas().getBoundingClientRect = () => ({ left: 0, top: 0, right: area.width, bottom: area.height, width: area.width, height: area.height, x: 0, y: 0, toJSON: () => ({}) });
+  canvas().getBoundingClientRect = () => ({ left: ORIGIN.x, top: ORIGIN.y, right: ORIGIN.x + area.width, bottom: ORIGIN.y + area.height, width: area.width, height: area.height, x: ORIGIN.x, y: ORIGIN.y, toJSON: () => ({}) });
 }
 afterEach(() => {
   screen.destroy();
@@ -54,7 +56,7 @@ const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubble
 const card = () => document.querySelector<HTMLElement>('.map-card')!;
 const light = () => card().querySelector('.map-card-light')?.textContent;
 const listButtons = () => [...document.querySelectorAll<HTMLButtonElement>('.map-list button')];
-const pointer = (type: string, x: number, y: number) => canvas().dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+const pointer = (type: string, x: number, y: number) => canvas().dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x + ORIGIN.x, clientY: y + ORIGIN.y }));
 const tap = (x: number, y: number) => {
   pointer('pointerdown', x, y);
   pointer('pointerup', x, y);
@@ -146,6 +148,8 @@ describe('map screen', () => {
     expect(card().textContent).toContain('도쿄');
     expect(document.querySelectorAll('.map-candidates button').length).toBe(0);
 
+    tap(seoul.x + 5, seoul.y); // 후보 목록이 다시 뜬 채로
+    expect(document.querySelectorAll('.map-candidates button').length).toBe(2);
     tap(2, 2); // 북극 근처 바다
     expect(light()).toBeUndefined();
     expect(document.querySelectorAll('.map-candidates button').length).toBe(0);
@@ -178,6 +182,44 @@ describe('map screen', () => {
     expect(drawMapMock).not.toHaveBeenCalled();
     store.setInstant(new Date(base + 80_000));
     expect(drawMapMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('a minute boundary under 60 s updates the card text but does not redraw', () => {
+    screen.destroy();
+    setup(place('seoul'), new Date('2026-11-20T12:00:30Z'));
+    screen.open();
+    click(inList('서울'));
+    const before = card().querySelector('.map-card-time')!.textContent;
+    drawMapMock.mockClear();
+    store.setInstant(new Date('2026-11-20T12:01:15Z'));
+    expect(card().querySelector('.map-card-time')!.textContent).not.toBe(before);
+    expect(drawMapMock).not.toHaveBeenCalled();
+  });
+
+  test('a place change while open redraws', () => {
+    screen.open();
+    drawMapMock.mockClear();
+    store.setPlace(place('sydney'));
+    expect(drawMapMock).toHaveBeenCalledTimes(1);
+    expect(lastMarkers().find((m) => m.current)!.place.id).toBe('sydney');
+  });
+
+  test('instant ticks keep the same buttons, focus and card nodes; only the time text changes', () => {
+    screen.open();
+    click(inList('시드니'));
+    const go = byText('여기로 이동');
+    const items = listButtons();
+    const cardNode = card();
+    items[3].focus();
+    const timeBefore = card().querySelector('.map-card-time')!.textContent;
+    for (let i = 1; i <= 5; i++) store.setInstant(new Date(NOON.getTime() + i * 20_000));
+    store.setInstant(new Date(NOON.getTime() + 5 * 60_000));
+    expect(byText('여기로 이동')).toBe(go);
+    expect(go.isConnected).toBe(true);
+    listButtons().forEach((b, i) => expect(b).toBe(items[i]));
+    expect(card()).toBe(cardNode);
+    expect(document.activeElement).toBe(items[3]);
+    expect(card().querySelector('.map-card-time')!.textContent).not.toBe(timeBefore);
   });
 
   test('card light label changes with the instant', () => {
@@ -234,6 +276,42 @@ describe('map screen', () => {
     window.dispatchEvent(new Event('resize'));
     expect(drawMapMock).toHaveBeenCalledTimes(1);
     expect(drawMapMock.mock.calls[0][1]).toEqual(fitMap(200, 300));
+  });
+
+  test('canvas pixel size follows the injected ratio, capped at 2', () => {
+    screen.destroy();
+    document.body.replaceChildren();
+    for (const [ratio, expected] of [[1.5, 540], [3, 720]] as const) {
+      const s = createMapScreen({ container: document.body, store, places: PLACES, onMyLocation: () => {}, onTravel: () => {}, mapArea: () => area, pixelRatio: () => ratio, createContext: () => null });
+      s.open();
+      expect(document.querySelector<HTMLCanvasElement>('.map-screen canvas')!.width).toBe(expected);
+      expect(document.querySelector<HTMLCanvasElement>('.map-screen canvas')!.height).toBe(expected / 2);
+      s.destroy();
+    }
+    screen = createMapScreen({ container: document.body, store, places: PLACES, onMyLocation: () => {}, onTravel: () => {}, createContext: () => null });
+  });
+
+  test('opening draws once even if the area is re-measured; the covered panels are inert while open', () => {
+    screen.destroy();
+    document.body.replaceChildren();
+    const tr = document.createElement('div');
+    tr.className = 'ctl-top-right';
+    const hint = document.createElement('div');
+    hint.className = 'explore-hint';
+    const tl = document.createElement('div');
+    tl.className = 'ctl-top-left';
+    document.body.append(tr, hint, tl);
+    screen = createMapScreen({ container: document.body, store, places: PLACES, onMyLocation: () => {}, onTravel: () => {}, mapArea: () => area, createContext: () => ({ setTransform() {}, fillRect() {} }) as unknown as CanvasRenderingContext2D });
+    drawMapMock.mockClear();
+    screen.open();
+    window.dispatchEvent(new Event('resize')); // 같은 크기: 다시 그리지 않는다
+    expect(drawMapMock).toHaveBeenCalledTimes(1);
+    expect(tr.hasAttribute('inert')).toBe(true);
+    expect(hint.hasAttribute('inert')).toBe(true);
+    expect(tl.hasAttribute('inert')).toBe(false);
+    screen.close();
+    expect(tr.hasAttribute('inert')).toBe(false);
+    expect(hint.hasAttribute('inert')).toBe(false);
   });
 
   test('draw receives the fitted rect for the default 360x180 area', () => {

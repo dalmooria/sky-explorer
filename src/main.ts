@@ -14,6 +14,7 @@ import { createControls } from './ui/controls';
 import './ui/controls.css';
 import { watchLayoutVars } from './ui/layout-vars';
 import { createMapScreen } from './ui/map-screen';
+import { travelTo } from './ui/travel';
 import './ui/map-screen.css';
 import type { Place } from './astro/types';
 import { PLACES } from './data/places';
@@ -74,6 +75,8 @@ async function start(): Promise<void> {
   // 시작: 걷기 시점, 관측 터 가운데에서 남쪽을 본다(P6).
   const initialView: View = { azDeg: 180, altDeg: 0, fovDeg: 70 };
   let mapScreen: ReturnType<typeof createMapScreen> | null = null;
+  // 주의: Escape 는 controls 의 처리기(날짜 고르기를 먼저 닫음)가 지도의 처리기보다 먼저 받아야 하므로
+  // createControls 가 createMapScreen 보다 먼저 와야 한다.
   const controls = createControls({
     container: document.body,
     store,
@@ -143,18 +146,14 @@ async function start(): Promise<void> {
         returnFocus: host.querySelector<HTMLElement>('.map-mine-btn'),
         request: () => requestMyLocation(),
         onPlace: (place) => {
-          controls.stopPlayback(); // P18
           mapScreen?.setMyPlace(place);
-          store.setPlace(place);
+          travelTo(place, { controls, store }); // P18
           mapScreen?.close();
         },
         onChooseCity: () => {}, // 대화 상자만 닫히고 지도는 열린 채다.
       });
     },
-    onTravel: (place) => {
-      controls.stopPlayback(); // P18
-      store.setPlace(place);
-    },
+    onTravel: (place) => travelTo(place, { controls, store }),
     onOpenChange: (open) => {
       scene.setRendering(!open);
       keyboard.setEnabled(!open);
