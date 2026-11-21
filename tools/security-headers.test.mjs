@@ -31,7 +31,12 @@ describe('the CSP meta', () => {
     const m = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/);
     // Vite writes ' as &#39; inside the attribute; the browser reads it back as '.
     expect(m?.[1].replace(/&#39;/g, "'")).toBe(POLICY);
-    expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('<script'));
+    const at = html.indexOf('Content-Security-Policy');
+    for (const tag of ['<script', '<style', '<link']) {
+      const positions = [...html.matchAll(new RegExp(tag, 'g'))].map((m) => m.index);
+      expect(positions.length, tag).toBeGreaterThan(0);
+      for (const i of positions) expect(at, tag).toBeLessThan(i);
+    }
     expect(html).not.toContain('frame-ancestors');
     expect(fs.existsSync(path.join(out, '_headers'))).toBe(true);
   }, 60000);

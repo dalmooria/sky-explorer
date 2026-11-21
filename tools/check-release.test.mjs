@@ -145,6 +145,17 @@ describe('checkRequestUrls', () => {
     expect(bad({ 'index.html': '<link rel="stylesheet" href="//fonts.example/a.css">' })).toMatch(/fonts\.example/);
     expect(bad({ 'index.html': "<img src='http://img.example/a.png'>" })).toMatch(/img\.example/);
   });
+  it('names the kind of reference in the message', () => {
+    expect(bad({ 'index.html': '<script src="https://a.example/x.js"></script>' })).toContain('script src');
+    expect(bad({ 'index.html': '<link rel="stylesheet" href="//b.example/a.css">' })).toContain('link href');
+    expect(bad({ 'index.html': "<img src='http://c.example/a.png'>" })).toContain('img src');
+  });
+  it('flags unquoted attribute values in html', () => {
+    expect(bad({ 'index.html': '<link rel=stylesheet href=//u1.example/a.css>' })).toContain('u1.example');
+    expect(bad({ 'index.html': '<script src=https://u2.example/x.js></script>' })).toContain('u2.example');
+    expect(bad({ 'index.html': '<img src=http://u3.example/a.png>' })).toContain('u3.example');
+    expect(bad({ 'index.html': '<link rel=stylesheet href=./assets/a.css>' })).toBe('');
+  });
   it('flags url() and @import in css', () => {
     expect(bad({ 'assets/a.css': 'a{background:url(https://x.example/a.png)}' })).toMatch(/x\.example/);
     expect(bad({ 'assets/a.css': 'a{background:url("//y.example/a.png")}' })).toMatch(/y\.example/);
@@ -248,6 +259,9 @@ describe('checkLocalPatterns', () => {
   });
   it('does not mistake a dotted run of two-digit hex bytes (three.js lookup table) for an address', () => {
     expect(bad('var t="0e.0f.10.11.12.13.14.15";')).toBe('');
+  });
+  it('does not flag an address glued to a preceding word character (documented limit)', () => {
+    expect(bad(`var v="x${TEN([0, 0, 7])}";`)).toBe('');
   });
   it('does not flag longer numbers that merely contain 10.', () => {
     expect(bad('var v="110.1.2.3";var w="2.10.1.2.3";')).toBe('');

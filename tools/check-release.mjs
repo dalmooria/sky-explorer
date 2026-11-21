@@ -4,7 +4,7 @@
 // fetch/import/new Worker/XMLHttpRequest.open/sendBeacon/WebSocket/EventSource in js), (4) every address that is only text is on the
 // allow list built from the source documents and the generated data, (5) no personal path or local address in any text file,
 // (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script.
-// Limit: (3) sees string literals only. A request whose address is built at run time (a variable) is not seen here; the real
+// Limit: (3) sees string literals directly inside the listed calls only (see docs/deploy.md). The real
 // requests are counted in a browser (docs/verification). Usage: npm run build && npm run check:release
 import fs from 'node:fs';
 import path from 'node:path';
@@ -81,10 +81,12 @@ const JS_CALLS = [
 ];
 const CSS_URL = /url\(\s*(["']?)([^"')\s]*)\1\s*\)/gi;
 const CSS_IMPORT = /@import\s+(["'])([^"']*)\1/gi;
+// Attribute value: quoted with " or ', or unquoted (up to whitespace or >). The value is group 2 (group 1 is the quote, if any).
+const ATTR = (name) => `\\b${name}\\s*=\\s*(["']?)([^"'\\s>]*)\\1`;
 const HTML_REFS = [
-  /<script\b[^>]*?\bsrc\s*=\s*(["'])([^"']*)\1/gi,
-  /<link\b[^>]*?\bhref\s*=\s*(["'])([^"']*)\1/gi,
-  /<img\b[^>]*?\bsrc\s*=\s*(["'])([^"']*)\1/gi,
+  ['script src', new RegExp(`<script\\b[^>]*?${ATTR('src')}`, 'gi')],
+  ['link href', new RegExp(`<link\\b[^>]*?${ATTR('href')}`, 'gi')],
+  ['img src', new RegExp(`<img\\b[^>]*?${ATTR('src')}`, 'gi')],
 ];
 
 function* matches(re, text) {
@@ -99,7 +101,7 @@ export function findRequestUrls(dist) {
     const add = (url, how) => {
       if (isExternal(url)) found.push({ file, url: url.trim(), how });
     };
-    if (ext === '.html') for (const re of HTML_REFS) for (const m of matches(re, text)) add(m[2], re.source.slice(1, 5));
+    if (ext === '.html') for (const [name, re] of HTML_REFS) for (const m of matches(re, text)) add(m[2], name);
     if (ext === '.css' || ext === '.html') {
       for (const m of matches(CSS_URL, text)) add(m[2], 'url()');
       for (const m of matches(CSS_IMPORT, text)) add(m[2], '@import');
@@ -189,7 +191,8 @@ export function checkTextUrls(dist, allowed) {
 }
 
 // ---------- 5. personal paths and local addresses ----------
-// The "10." pattern is an IP pattern; it must not be part of a longer dotted token. Without that rule it matches the byte-to-hex
+// The "10." pattern is an IP pattern; it must not be part of a longer dotted token, and an address glued to a preceding word character
+// (x10.0.0.7) is not flagged either (a limit, accepted). Without that rule it matches the byte-to-hex
 // lookup table "...0e.0f.10.11.12.13.14..." that three.js ships (found in the real build, 2026-11-22; not an address).
 // The words are assembled from pieces so that a plain-text search for local addresses over the tracked files finds nothing in this file.
 const dot = '\\.';
