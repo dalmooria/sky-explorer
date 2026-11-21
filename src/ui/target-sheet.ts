@@ -1,13 +1,14 @@
 import { bodyState } from '../astro/bodies';
-import { detectability, observability, tooCloseToSun, type Observability } from '../astro/observability';
+import { detectability, observability, type Observability } from '../astro/observability';
 import { suggest, suggestClearOfSun, type Suggestion } from '../astro/suggest';
 import type { Place } from '../astro/types';
-import { EYE_LIMIT_MAG, opticsOf } from '../optics/optics';
+import { EYE_LIMIT_MAG } from '../optics/optics';
 import type { ConditionStore } from '../state/conditions';
 import { DESCRIPTIONS, SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
 import type { Overlays } from './overlays';
+import { sunFieldDeg, tooCloseToSunFor } from './sun-rule';
 import { createSuggestionCache, defaultNow, defaultSchedule, liveClearOfSun, liveSuggestion, type SuggestionCacheDeps } from './suggestion-memo';
 
 /**
@@ -187,8 +188,8 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     if (!t) return;
     const c = store.get();
     const info = observability(t, c.place, c.instant);
-    const fieldDeg = opticsOf(c.equipment).trueFovDeg;
-    const close = tooCloseToSun(info, fieldDeg); // R22
+    const fieldDeg = sunFieldDeg(c.equipment);
+    const close = tooCloseToSunFor(info, c.equipment); // R22: 관측 화면과 같은 규칙과 같은 시야
 
     let suggestion = '';
     let goLabel: string | null = null;
@@ -220,15 +221,16 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       }
     }
 
-    const notice = nakedEyeNotice(t, c.place, c.instant);
+    // 해 가까이에는 해 경고만: 상태 문장("지금 보기 좋아!")도, "망원경으로 찾아볼까?" 하는 권유도 보이지 않는다.
+    const notice = close ? '' : nakedEyeNotice(t, c.place, c.instant);
     setText(nameEl, t.nameKo);
     root.setAttribute('aria-label', t.nameKo);
     setText(noticeEl, notice);
     setHidden(noticeEl, notice === '');
     setText(descEl, DESCRIPTIONS[t.id] ?? '');
     setHidden(descEl, !DESCRIPTIONS[t.id]);
-    setText(stateEl, STATE_TEXT[info.state]);
-    setHidden(stateEl, false);
+    setText(stateEl, close ? '' : STATE_TEXT[info.state]);
+    setHidden(stateEl, close);
     setText(warnEl, SUN_WARNING);
     setHidden(warnEl, !close);
     setText(suggestEl, suggestion);
@@ -263,7 +265,8 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
 
   return {
     show(ids) {
-      const known = ids.filter((id) => id === 'sun' || targetById(id) !== undefined);
+      // 해를 누른 자리에서는 해의 경고가 먼저다: 이름 목록에 묻혀 경고가 가려지지 않게 해 하나만 보인다.
+      const known = ids.includes('sun') ? ['sun'] : ids.filter((id) => targetById(id) !== undefined);
       if (known.length === 0) {
         hide();
         return;

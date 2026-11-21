@@ -8,6 +8,7 @@ import { localToInstant } from '../time/zoned';
 import { TARGETS } from '../targets/targets';
 import { createOverlays, type Overlays } from './overlays';
 import { createTargetList, type TargetList } from './target-list';
+import { SUN_CLOSE_ROW_TEXT } from './sun-rule';
 import { STATE_TEXT } from './target-sheet';
 
 /** 판정과 제안을 시험이 정할 수 있게 감싼다. 정하지 않으면 진짜 계산으로 넘긴다. */
@@ -260,6 +261,58 @@ describe('target list: no good target', () => {
     list.close();
     list.open();
     expect(mocks.suggestCalls).toHaveLength(4);
+  });
+});
+
+describe('target list: sun safety (whole-phase review fix 2)', () => {
+  const near = (state: Observability, altDeg: number, sep: number): ObservabilityInfo => ({ ...info(state, altDeg), sunAltDeg: -0.5, sunSeparationDeg: sep });
+
+  test('a row too close to the Sun says so and sorts below every tooBright row and above the rows below the horizon', () => {
+    plan = { [ids[1]]: info('good', 50), [ids[2]]: info('tooBright', 10), [ids[3]]: near('good', 70, 5), [ids[4]]: info('ok', 30) };
+    list.open();
+    const row = document.querySelector<HTMLElement>(`.tl-row[data-id="${ids[3]}"]`)!;
+    expect(row.querySelector('.tl-state')!.textContent).toBe(SUN_CLOSE_ROW_TEXT);
+    expect(row.textContent).not.toContain(STATE_TEXT.good);
+    expect(rowIds().slice(0, 4)).toEqual([ids[1], ids[4], ids[2], ids[3]]);
+  });
+
+  test('a sun-close "good" target does not count as good: the no-good sentence shows', () => {
+    plan = { [ids[3]]: near('good', 70, 5) };
+    mocks.suggest = () => ({ kind: 'none' });
+    list.open();
+    expect(document.querySelector<HTMLElement>('.tl-none')!.hidden).toBe(false);
+  });
+
+  test('the row follows the equipment (eye 35°, 7x50 15°)', () => {
+    plan = { [ids[3]]: near('good', 70, 25) };
+    list.open();
+    const state = () => document.querySelector(`.tl-row[data-id="${ids[3]}"] .tl-state`)!.textContent;
+    expect(state()).toBe(SUN_CLOSE_ROW_TEXT);
+    store.setEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' });
+    expect(state()).toBe(STATE_TEXT.good);
+    expect(rowIds()[0]).toBe(ids[3]);
+  });
+
+  test('picking a sun-close row is still allowed (the eyepiece screen then shows only the warning)', () => {
+    plan = { [ids[3]]: near('ok', 40, 5) };
+    list.open();
+    click(document.querySelector<HTMLElement>(`.tl-row[data-id="${ids[3]}"]`)!);
+    expect(picked).toEqual([ids[3]]);
+  });
+
+  test('Seoul 2026-12-20 12:00 KST (real astronomy): Mercury, 7.09° from the Sun, says so and sits after the tooBright rows', () => {
+    mocks.obs = null;
+    store.setPlace(PLACES.find((p) => p.id === 'seoul')!);
+    store.setInstant(new Date('2026-12-20T03:00:00Z'));
+    list.open();
+    const row = document.querySelector<HTMLElement>('.tl-row[data-id="mercury"]')!;
+    expect(row.querySelector('.tl-state')!.textContent).toBe(SUN_CLOSE_ROW_TEXT);
+    const order = rowIds();
+    const states = order.map((id) => document.querySelector(`.tl-row[data-id="${id}"] .tl-state`)!.textContent);
+    const i = order.indexOf('mercury');
+    expect(states.slice(0, i).every((t) => t !== STATE_TEXT.below)).toBe(true);
+    expect(states.slice(i + 1).every((t) => t === SUN_CLOSE_ROW_TEXT || t === STATE_TEXT.below)).toBe(true);
+    expect(states.slice(0, i)).toContain(STATE_TEXT.tooBright);
   });
 });
 

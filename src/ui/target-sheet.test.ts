@@ -330,14 +330,73 @@ describe('the sun (design 6)', () => {
 describe('candidates', () => {
   test('two or more show a list of name buttons and choosing one shows that target', () => {
     mocks.obs = () => info({ state: 'ok' });
-    sheet.show(['mizar', 'sun', 'saturn']);
+    sheet.show(['mizar', 'saturn']);
     const names = [...root().querySelectorAll('.ts-pick')].filter(shown).map((b) => b.textContent);
-    expect(names).toEqual(['미자르와 알코르', '해', '토성']);
+    expect(names).toEqual(['미자르와 알코르', '토성']);
     expect(visibleBtn('관측')).toBeUndefined();
     click(visibleBtn('토성'));
     expect(visibleText()).toContain(DESCRIPTIONS.saturn);
     expect(visibleBtn('관측')).toBeDefined();
     expect([...root().querySelectorAll('.ts-pick')].some(shown)).toBe(false);
+  });
+});
+
+describe('sun safety before any choice (whole-phase review fix 2)', () => {
+  test.each([[['sun', 'moon']], [['moon', 'sun']], [['mizar', 'sun', 'saturn']]])('when the Sun is among the candidates %j only its warning is shown, never a list that hides it', (ids) => {
+    mocks.obs = () => {
+      throw new Error('the sun must not be observed');
+    };
+    sheet.show(ids);
+    expect(visibleText()).toContain(SUN_WARNING);
+    expect([...root().querySelectorAll('.ts-pick')].some(shown)).toBe(false);
+    expect(visibleBtn('관측')).toBeUndefined();
+    expect(root().getAttribute('aria-label')).toBe('해');
+    expect(document.activeElement).toBe(root().querySelector('.ts-name'));
+  });
+
+  test('too close to the Sun: the state sentence, the naked-eye notice and the ordinary suggestion are hidden; the warning and the clear-of-sun button are shown; no 관측', () => {
+    const at = new Date('2026-11-21T10:00:00Z');
+    mocks.obs = () => info({ state: 'good', sunAltDeg: -0.5, sunSeparationDeg: 8 }); // 해가 막 진 때의 밝은 대상
+    mocks.clear = () => at;
+    sheet.show(['neptune']);
+    const text = visibleText();
+    expect(text).toContain(SUN_WARNING);
+    for (const s of Object.values(STATE_TEXT)) expect(text).not.toContain(s);
+    expect(text).not.toContain(NOT_NAKED_EYE);
+    expect(visibleBtn('관측')).toBeUndefined();
+    expect(mocks.suggestCalls).toEqual([]);
+    click(visibleBtn('해에서 멀어진 때로 이동'));
+    expect(goTos).toEqual([at]);
+  });
+
+  test('the decision follows the equipment while the sheet is open (eye 35°, 7x50 15°)', () => {
+    mocks.obs = () => info({ state: 'good', sunAltDeg: -0.5, sunSeparationDeg: 25 });
+    mocks.clear = () => null;
+    sheet.show(['venus']);
+    expect(visibleText()).toContain(SUN_WARNING);
+    expect(visibleText()).not.toContain(STATE_TEXT.good);
+    store.setEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' });
+    expect(visibleText()).not.toContain(SUN_WARNING);
+    expect(visibleText()).toContain(STATE_TEXT.good);
+    expect(visibleBtn('관측')).toBeDefined();
+  });
+
+  test('Seoul 2026-12-20 12:00 KST, Mercury 7.09° from the Sun (real astronomy): warning only, no state sentence, no 관측', () => {
+    mocks.obs = null;
+    mocks.suggest = null;
+    mocks.clear = null;
+    store.setPlace(PLACES.find((p) => p.id === 'seoul')!);
+    store.setInstant(new Date('2026-12-20T03:00:00Z'));
+    sheet.show(['mercury']);
+    const text = visibleText();
+    expect(text).toContain(SUN_WARNING);
+    expect(text).not.toContain(STATE_TEXT.tooBright);
+    expect(visibleBtn('관측')).toBeUndefined();
+    const go = visibleBtn('해에서 멀어진 때로 이동');
+    if (go) {
+      click(go);
+      expect(goTos[0].getTime()).toBeGreaterThan(store.get().instant.getTime());
+    }
   });
 });
 

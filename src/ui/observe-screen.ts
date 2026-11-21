@@ -1,5 +1,5 @@
 import { bodyState } from '../astro/bodies';
-import { observability, tooCloseToSun, type Observability } from '../astro/observability';
+import { observability, type Observability } from '../astro/observability';
 import { moonWash } from '../astro/sky-light';
 import { j2000ToHorizontal, targetJ2000 } from '../astro/target-position';
 import { createSkyTable, suggest, suggestClearOfSun, type SkyTable } from '../astro/suggest';
@@ -15,6 +15,7 @@ import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
 import { isWideViewport, observeLayout, type LayoutInput } from './observe-layout';
 import type { CloseReason, Overlays } from './overlays';
+import { sunFieldDeg, tooCloseToSunFor } from './sun-rule';
 import { createSuggestionCache, defaultNow, defaultSchedule, liveClearOfSun, liveSuggestion, type SuggestionCacheDeps } from './suggestion-memo';
 import { STATE_TEXT, suggestionText } from './target-sheet';
 
@@ -408,7 +409,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     const o = opticsOf(equipment);
     const isEye = equipment.kind === 'eye';
     const info = observability(t, place, instant);
-    const sunClose = tooCloseToSun(info, o.trueFovDeg); // R22: 판정은 늘 실제 시야(확대 1)로
+    const sunClose = tooCloseToSunFor(info, equipment); // R22: 판정은 늘 실제 시야(확대 1)로, 시트·목록과 같은 함수
     const moon = bodyState('moon', place, instant);
     const sky = { sunAltDeg: info.sunAltDeg, moonAltDeg: moon.horizontal.altDeg, moonWash: moonWash(moon.horizontal.altDeg, moon.illuminatedFraction) };
 
@@ -419,9 +420,10 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     goInstant = null;
     const base = `${t.id}|${placeKey(place)}`;
     if (sunClose) {
-      const m = suggestions.get(`${base}|sun|${o.trueFovDeg}`, 'sun', instant, () => ({
+      const fieldDeg = sunFieldDeg(equipment);
+      const m = suggestions.get(`${base}|sun|${fieldDeg}`, 'sun', instant, () => ({
         suggestion: null,
-        clearOfSun: suggestClearOfSun(t, place, instant, o.trueFovDeg, tableFor(place)),
+        clearOfSun: suggestClearOfSun(t, place, instant, fieldDeg, tableFor(place)),
       }));
       const clear = m ? liveClearOfSun(m.clearOfSun, instant) : null;
       if (clear) {

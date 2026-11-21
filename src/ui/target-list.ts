@@ -1,4 +1,4 @@
-import { observability, sortByObservability, type Observability, type ObservabilityInfo } from '../astro/observability';
+import { observability, type Observability, type ObservabilityInfo } from '../astro/observability';
 import { createSkyTable, suggest, type SkyTable } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import type { ConditionStore } from '../state/conditions';
@@ -6,6 +6,7 @@ import { TARGETS, type Target, type TargetKind } from '../targets/targets';
 import { button, div } from './dom';
 import type { CloseReason, Overlays } from './overlays';
 import { createSuggestionCache, liveSuggestion } from './suggestion-memo';
+import { SUN_CLOSE_ROW_TEXT, tooCloseToSunFor } from './sun-rule';
 import { STATE_TEXT, suggestionText } from './target-sheet';
 
 /** 순서를 다시 놓는 가장 짧은 간격. 재생 중 줄이 뛰어다니지 않게 한다. */
@@ -72,6 +73,19 @@ function longestIncreasing(seq: number[]): number[] {
 }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
+
+/** 줄의 순서: good, ok, tooBright, 해 가까이(볼 수 없음), below. 같은 칸 안에서는 고도가 높은 순. */
+const RANK: Record<Observability, number> = { good: 0, ok: 1, tooBright: 2, below: 4 };
+const SUN_CLOSE_RANK = 3;
+interface Item {
+  id: string;
+  info: ObservabilityInfo;
+  sunClose: boolean;
+}
+const rankOf = (x: Item) => (x.sunClose ? SUN_CLOSE_RANK : RANK[x.info.state]);
+function sortItems(items: Item[]): Item[] {
+  return [...items].sort((a, b) => rankOf(a) - rankOf(b) || b.info.altDeg - a.info.altDeg);
+}
 
 /** 관측 대상 목록 화면: 지금 보기 좋은 순서로 모든 대상을 보여 준다. 지도 화면처럼 위 왼쪽 판과 아래 판 사이를 채운다. */
 export function createTargetList(deps: TargetListDeps): TargetList {
@@ -194,13 +208,15 @@ export function createTargetList(deps: TargetListDeps): TargetList {
   /** forceOrder: 열 때는 간격과 상관없이 새로 놓는다. */
   function refresh(forceOrder: boolean): void {
     const c = store.get();
-    const items: Array<{ id: string; info: ObservabilityInfo }> = [];
+    const items: Item[] = [];
     for (const t of TARGETS) {
       const info = observability(t, c.place, c.instant);
-      items.push({ id: t.id, info });
-      setText(rows.get(t.id)!.stateEl, STATE_TEXT[info.state as Observability]);
+      // R22: 해 가까이의 대상은 관측 화면과 같은 규칙(장비의 실제 시야)으로 "볼 수 없음"이다. 지평선 아래면 그 말이 먼저다.
+      const sunClose = info.state !== 'below' && tooCloseToSunFor(info, c.equipment);
+      items.push({ id: t.id, info, sunClose });
+      setText(rows.get(t.id)!.stateEl, sunClose ? SUN_CLOSE_ROW_TEXT : STATE_TEXT[info.state as Observability]);
     }
-    const sorted = sortByObservability(items).map((x) => x.id);
+    const sorted = sortItems(items).map((x) => x.id);
 
     const t = now();
     const changed = sorted.some((id, i) => id !== shownOrder[i]) || sorted.length !== shownOrder.length;
@@ -219,7 +235,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
       }, REORDER_MIN_MS - (t - lastReorderMs));
     }
 
-    const noGood = !items.some((x) => x.info.state === 'good');
+    const noGood = !items.some((x) => x.info.state === 'good' && !x.sunClose);
     setHidden(noneEl, !noGood);
     if (!noGood) {
       setHidden(goBtn, true);
@@ -257,7 +273,8 @@ export function createTargetList(deps: TargetListDeps): TargetList {
   }
 
   const unsubscribe = store.subscribe((_c, changed) => {
-    if (isOpen && (changed.place || changed.instant)) refresh(false);
+    // 장비가 바뀌면 해 가까이의 판정(실제 시야)이 바뀐다.
+    if (isOpen && (changed.place || changed.instant || changed.equipment)) refresh(false);
   });
 
   return {

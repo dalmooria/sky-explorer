@@ -1262,3 +1262,23 @@ describe('기억한 제안이 낡지 않는다 (전체 검토 고침 1)', () => 
     expect(pressed).toBeGreaterThan(100);
   });
 });
+
+describe('해 가까이: 진짜 하늘 (전체 검토 고침 2)', () => {
+  test('서울 2026-12-20 12:00 KST 의 수성(해에서 7.09°): 그리지 않고 해 경고만, 상태 문장이 없다', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ targetId: 'mercury' });
+    store.setInstant(new Date('2026-12-20T03:00:00Z'));
+    screen.open();
+    expect(drawn).toHaveLength(0);
+    expect(q('.os-warn').hidden).toBe(false);
+    expect(q('.os-warn').textContent).toBe(SUN_WARNING);
+    expect(q('.os-state').hidden).toBe(true);
+    expect(q('.os-state-ok').hidden).toBe(true);
+    expect(root().textContent).not.toContain(STATE_TEXT.tooBright);
+    // 장비를 바꿔도(쌍안경 15°) 7° 는 가깝다
+    store.setEquipment(BINO);
+    runFrame();
+    expect(drawn).toHaveLength(0);
+    expect(q('.os-warn').hidden).toBe(false);
+  });
+});
