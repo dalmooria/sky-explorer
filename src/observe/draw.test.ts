@@ -13,7 +13,7 @@ import { targetById, type Target } from '../targets/targets';
 import { clusterDetail, saturnDetail } from './detail';
 import { drawCluster } from './draw-cluster';
 import { drawDouble } from './draw-double';
-import { diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
+import { cacheSteps, diskToSurface, drawMoonView, MOON_LARGER_NOTE, MOON_TELESCOPE_NOTE, selenographicAt, type MoonViewInput } from './draw-moon';
 import { CASSINI_THINNER_NOTE, drawPlanet, drawSaturnView, PLANET_PENDING_NOTE, RING_NOT_DRAWN_NOTE, SATURN_COLOR, type SaturnViewInput } from './draw-saturn';
 import { fieldOffsetDeg, screenAngleDeg, zenithAngleJ2000Deg } from './eyepiece-geometry';
 import { createFakeContext, type Call, type Shape } from './fake-context';
@@ -413,6 +413,73 @@ describe('그리기: 달 (작은 달의 위상, 칭동, 화면의 방향, 그려
   });
 });
 
+describe('그려 둔 원판의 반올림 폭: 화면에서 0.5px 이하 (기기 픽셀 반지름 Rd 에 맞춤)', () => {
+  it('Rd = 143, 286, 1144, 5110 에서 위상·밝은 쪽 방향·칭동의 반올림이 옮기는 거리가 0.5px 이하 (칭동은 실제 사영으로)', () => {
+    for (const Rd of [143, 286, 1144, 5110]) {
+      const st = cacheSteps(Rd);
+      // 위상: 가운데 줄의 경계는 원판에서 −(2k − 1) 에 있다. 반올림 오차는 폭의 절반까지
+      for (const k of [0.1, 0.5, 0.9]) expect(Rd * Math.abs(2 * (k + st.k / 2) - 2 * k), `k ${Rd}`).toBeLessThanOrEqual(0.5);
+      // 밝은 쪽 방향: 가장자리에서 Rd × 각도
+      expect(Rd * (st.limbDeg / 2) * DEG, `limb ${Rd}`).toBeLessThanOrEqual(0.5);
+      // 칭동: 같은 원판 자리에서 읽는 달 표면의 점이 움직인 각(호의 길이 ≥ 원판 위의 거리)
+      const lib0 = { lon: 3.1, lat: -2.2 };
+      const lib1 = { lon: lib0.lon + st.libDeg / 2, lat: lib0.lat + st.libDeg / 2 };
+      let maxPx = 0;
+      for (let e = -0.95; e <= 0.95; e += 0.05) {
+        for (let n = -0.95; n <= 0.95; n += 0.05) {
+          const a = diskToSurface(e, n, lib0);
+          const b = diskToSurface(e, n, lib1);
+          if (!a || !b) continue;
+          const v = (s: { lonDeg: number; latDeg: number }) => [Math.cos(s.latDeg * DEG) * Math.cos(s.lonDeg * DEG), Math.cos(s.latDeg * DEG) * Math.sin(s.lonDeg * DEG), Math.sin(s.latDeg * DEG)];
+          const [p, q] = [v(a), v(b)];
+          const cross = Math.hypot(p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]);
+          maxPx = Math.max(maxPx, Rd * Math.atan2(cross, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]));
+        }
+      }
+      expect(maxPx, `libration ${Rd}`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it('큰 달은 작은 위상 변화에도 다시 그리고, 작은 달은 다시 그리지 않는다', () => {
+    let builds = 0;
+    const createLayer = (w: number, h: number) => {
+      builds++;
+      return { ctx: createFakeContext().ctx, source: { width: w, height: h } as unknown as CanvasImageSource };
+    };
+    const v = { ...quarterV(), illuminatedFraction: 0.5 };
+    const v2 = { ...v, illuminatedFraction: 0.5 + 2e-4 };
+    const huge = frameOf(XCEL8, 16, 30, { width: 580, height: 580 });
+    drawMoonView(createFakeContext().ctx, huge, v, { createLayer });
+    drawMoonView(createFakeContext().ctx, huge, v2, { createLayer });
+    expect(builds).toBe(2);
+    const small = frameOf(S70, 1, 30);
+    drawMoonView(createFakeContext().ctx, small, v, { createLayer });
+    drawMoonView(createFakeContext().ctx, small, v2, { createLayer });
+    expect(builds).toBe(3);
+  });
+
+  it('가장 큰 경우(8"·X-Cel 확대 16, 관측창 572px, dpr 2) 그림판을 다시 만드는 시간', () => {
+    const f = frameOf(XCEL8, 16, 30, { width: 580, height: 580 });
+    const ctx2 = () => {
+      const c = createFakeContext().ctx;
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      return c;
+    };
+    const createLayer = (w: number, h: number) => ({ ctx: createFakeContext().ctx, source: { width: w, height: h } as unknown as CanvasImageSource });
+    const v = quarterV();
+    drawMoonView(ctx2(), f, v, { createLayer }); // 표면 밝기와 그림판
+    const t0 = performance.now();
+    const n = 10;
+    for (let i = 1; i <= n; i++) drawMoonView(ctx2(), f, { ...v, illuminatedFraction: v.illuminatedFraction + i * 1e-4 }, { createLayer }); // 위상만 바뀜
+    const phaseOnly = (performance.now() - t0) / n;
+    const t1 = performance.now();
+    for (let i = 1; i <= 3; i++) drawMoonView(ctx2(), f, { ...v, librationDeg: { lon: i * 0.01, lat: 0 } }, { createLayer }); // 표면 밝기도 다시
+    const withAlbedo = (performance.now() - t1) / 3;
+    console.info(`그림판 다시 만들기(1144² 까지): 위상만 ${phaseOnly.toFixed(1)} ms, 표면 밝기까지 ${withAlbedo.toFixed(1)} ms`);
+    expect(phaseOnly).toBeLessThan(1000);
+  });
+});
+
 // ---------------------------------------------------------------- 토성
 function saturnAt(iso: string): SaturnViewInput & { when: Date } {
   const when = new Date(iso);
@@ -568,6 +635,18 @@ describe('그리기: 토성', () => {
     }
   });
 
+  it('쌍안경, 고리가 거의 옆으로 선 2025-03-23: 귀가 아니라 둥근 점 하나와 옆으로 섰다는 문장', () => {
+    for (const zoom of [1, 16] as const) {
+      const f = frameOf(BINO, zoom);
+      const r = run((ctx) => drawSaturnView(ctx, f, EDGE), f);
+      expect(r.draws).toHaveLength(1);
+      expect(filledCircles(r.draws)).toHaveLength(1);
+      expect(r.draws[0].shapes[0].type).toBe('arc');
+      expect(r.texts).toContain('고리가 옆으로 서 있어서 거의 안 보여.');
+      expect(r.texts.some((t) => t.includes('귀'))).toBe(false);
+    }
+  });
+
   it('RING 이 없으면 원판만 그리고 "고리는 이 화면에 그리지 않았어."', () => {
     const f = frameOf(S70, 16);
     const r = run((ctx) => drawSaturnView(ctx, f, { ...OPEN, ringMajorArcsec: null, ringMinorArcsec: null }), f);
@@ -685,6 +764,23 @@ describe('그리기: 알비레오', () => {
     // 리뷰의 예(200px): Acrux 70AZ, 5SE 확대 16 은 줄여야 하고, 알비레오 8" 확대 1 은 1px 에 못 미치면 ZOOM_HINT
     expect(shrunk).toBeGreaterThanOrEqual(2);
     expect(hinted + shrunk).toBeGreaterThanOrEqual(2);
+  });
+
+  it('확대 16 에서 갈라진 쌍이 2px 보다 가까우면(0.5px 점으로도 1px 틈을 못 낸다) 한 점으로 그리고 "이 화면에서는 두 별을 갈라 그릴 수 없어."', () => {
+    // 가짜 장비: 시야가 넓어 확대 16 에서도 1px ≈ 11″. 간격 15″ 는 d(2.67″) 보다 커서 split 이지만 화면에서 1.3px
+    const o = { ...opticsOf(S70), trueFovDeg: 10 };
+    const f = makeFrame(SIZE, o, 16, 30, NIGHT);
+    const t: Target = { ...albireo, double: { ...albireo.double!, components: [{ ...albireo.double!.components[0], sepArcsec: 15 }] } };
+    expect(f.px(15 / 3600)).toBeLessThan(2);
+    const r = run((ctx) => drawDouble(ctx, f, input(t)), f);
+    const dots = dotsNearCentre(r.draws, f, 3);
+    expect(dots).toHaveLength(1);
+    expect(r.result.notes).toContainEqual({ text: '이 화면에서는 두 별을 갈라 그릴 수 없어.', basis: 'assumed' });
+    expect(r.texts).not.toContain('별의 점은 실제 보이는 것보다 작게 그렸어.');
+    // 합친 점: 밝기 중심, 합친 등급
+    const fa = 10 ** (-0.4 * albireo.double!.primaryMag);
+    const fb = 10 ** (-0.4 * albireo.double!.components[0].mag);
+    expect(dots[0].r).toBeCloseTo(starRadiusPx(-2.5 * Math.log10(fa + fb), f.limitingMag, f.radiusPx), 9);
   });
 
   it('줄이지 않아도 되면 점의 크기는 등급대로이고 안내가 없다(알비레오 쌍안경 확대 16)', () => {

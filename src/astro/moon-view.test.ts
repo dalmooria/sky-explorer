@@ -1,7 +1,7 @@
 import { Body, SearchMoonPhase } from 'astronomy-engine';
 import { describe, expect, it } from 'vitest';
 import { PLACES } from '../data/places';
-import { screenAngleDeg, zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
+import { offsetFromCentre, screenAngleDeg, zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
 import { bodyState } from './bodies';
 import { moonView } from './moon-view';
 import { j2000ToHorizontal } from './target-position';
@@ -61,13 +61,76 @@ describe('moonView', () => {
     }
   });
 
-  it('칭동은 astronomy-engine Libration 의 elon, elat (지구 중심)', async () => {
-    const { Libration } = await import('astronomy-engine');
+  it('칭동은 관측자 기준(topocentric): Meeus 53장의 관측자 보정(따로 계산)과 0.05° 안에서 맞는다', async () => {
+    const A = await import('astronomy-engine');
+    const sydney = PLACES.find((p) => p.id === 'sydney')!;
+    const D = Math.PI / 180;
+    let checked = 0;
+    for (const place of [seoul, sydney]) {
+      for (let h = 0; h < 48; h += 3) {
+        const when = new Date(Date.UTC(2026, 10, 18, h));
+        const lib = A.Libration(when);
+        const geo = A.EquatorFromVector(A.GeoMoon(when)); // 지구 중심, J2000
+        const axis = A.RotationAxis(A.Body.Moon, when);
+        const P = offsetFromCentre({ raHours: geo.ra, decDeg: geo.dec }, { raHours: axis.ra, decDeg: axis.dec }).paDeg * D;
+        const lst = A.SiderealTime(when) * 15 + place.lonDeg; // 그 날짜의 춘분점 기준(세차 차이는 결과에 0.01° 아래)
+        const H = (lst - geo.ra * 15) * D;
+        const phi = place.latDeg * D;
+        const dec = geo.dec * D;
+        const Q = Math.atan2(Math.cos(phi) * Math.sin(H), Math.cos(dec) * Math.sin(phi) - Math.sin(dec) * Math.cos(phi) * Math.cos(H));
+        const cosZ = Math.sin(dec) * Math.sin(phi) + Math.cos(dec) * Math.cos(phi) * Math.cos(H);
+        const z = Math.acos(cosZ);
+        if (z > 89 * D) continue; // 달이 지평선 아래면 관측자 보정의 뜻이 없다
+        const parallax = Math.asin(6378.14 / (lib.dist_km));
+        const pp = parallax * (Math.sin(z) + 0.0084 * Math.sin(2 * z));
+        const b = lib.elat * D;
+        const dl = (-pp * Math.sin(Q - P)) / Math.cos(b) / D;
+        const db = (pp * Math.cos(Q - P)) / D;
+        const got = moonView(place, when).librationDeg;
+        const label = `${place.id} ${when.toISOString()}`;
+        expect(Math.abs(((got.lon - (lib.elon + dl) + 540) % 360) - 180), label).toBeLessThan(0.05);
+        expect(Math.abs(got.lat - (lib.elat + db)), label).toBeLessThan(0.05);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  it('지구 중심에 선 관측자라면 Libration() 과 같다(같은 계산의 지구 중심 값)', async () => {
+    const A = await import('astronomy-engine');
+    const { topocentricLibration } = await import('./moon-view');
     for (const iso of ['2026-11-20T12:00:00Z', '2027-02-03T00:00:00Z']) {
       const when = new Date(iso);
-      const l = Libration(when);
-      expect(moonView(seoul, when).librationDeg).toEqual({ lon: l.elon, lat: l.elat });
+      const l = A.Libration(when);
+      const g = topocentricLibration(when, A.GeoMoon(when));
+      expect(Math.abs(((g.lon - l.elon + 540) % 360) - 180)).toBeLessThan(0.05);
+      expect(Math.abs(g.lat - l.elat)).toBeLessThan(0.05);
     }
+  });
+
+  it('서울과 시드니의 같은 순간: 북쪽의 관측자가 달의 북쪽을 더 본다(위도 칭동이 크다). 차이는 십분의 몇 도, 달이 낮을수록 크다', () => {
+    const sydney = PLACES.find((p) => p.id === 'sydney')!;
+    const when = new Date('2026-11-18T10:00:00Z');
+    const a = moonView(seoul, when);
+    const b = moonView(sydney, when);
+    const diff = a.librationDeg.lat - b.librationDeg.lat;
+    expect(diff).toBeGreaterThan(0.1);
+    expect(diff).toBeLessThan(2);
+    // 같은 곳에서 달이 낮을수록 지구 중심 값과의 차이가 크다
+    const geo = (w: Date) => moonView(seoul, w);
+    let low: { d: number; alt: number } | null = null;
+    let high: { d: number; alt: number } | null = null;
+    for (let h = 0; h < 24; h += 0.5) {
+      const w = new Date(Date.UTC(2026, 10, 18, 0, h * 60));
+      const v = geo(w);
+      if (v.horizontal.altDeg < 0) continue;
+      const g = v.librationGeocentricDeg;
+      const d = Math.hypot(v.librationDeg.lon - g.lon, v.librationDeg.lat - g.lat);
+      if (!low || v.horizontal.altDeg < low.alt) low = { d, alt: v.horizontal.altDeg };
+      if (!high || v.horizontal.altDeg > high.alt) high = { d, alt: v.horizontal.altDeg };
+    }
+    expect(low!.d).toBeGreaterThan(high!.d);
+    expect(low!.d).toBeGreaterThan(0.5);
   });
 
   it('적경·적위는 J2000 (bodyJ2000 과 같다)', async () => {

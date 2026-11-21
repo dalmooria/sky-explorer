@@ -3,6 +3,7 @@
 //   elongated — 겹친 두 점(화면에서 떨어져 보이면 밝기 중심을 지킨 채 겹치는 거리까지 당긴다).
 //   split     — 따로 그린다. 두 점의 가장자리 사이에 1px 이상의 틈이 있어야 한다. 모자라면 확대 16 이 아닐 때는 그대로(겹친 모습)
 //               두고 ZOOM_HINT, 확대 16 에서는 두 점을 같은 비율로 줄여(반지름 0.5px 아래로는 안 줄인다) 틈을 1px 로 만들고 안내한다.
+//               확대 16 에서 2px 보다 가까우면(그렇게 줄여도 틈을 못 낸다) 한 점으로 그리고 그렇다고 안내한다.
 // 기준이 다른 짝별이면 그 짝별의 묶음에 합친다(거문고자리 엡실론의 D 는 C 에 합쳐지고 A 에 합쳐지지 않는다).
 // 둘레의 별은 starsInView 의 별(데이터에 있는 별)만 그린다.
 import { starAtEpoch } from '../astro/stars';
@@ -20,6 +21,7 @@ const SPLIT_MIN_GAP_PX = 1;
 /** 갈라진 쌍을 떼려고 점을 줄일 때의 가장 작은 반지름(px). */
 const MIN_DOT_PX = 0.5;
 export const SMALLER_DOTS_NOTE = '별의 점은 실제 보이는 것보다 작게 그렸어.';
+export const CANNOT_SPLIT_NOTE = '이 화면에서는 두 별을 갈라 그릴 수 없어.';
 
 interface Member {
   label: string;
@@ -93,7 +95,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   }
 
   // 화면 자리(px)와 반지름
-  const placed = new Map<string, { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean }>();
+  const placed = new Map<string, { x: number; y: number; r: number; mag: number; ci: number | null; inField: boolean; mergedAway?: boolean }>();
   for (const g of groups.values()) {
     const sepDeg = Math.hypot(g.east, g.north) / 3600;
     const paDeg = (Math.atan2(g.east, g.north) * 180) / Math.PI;
@@ -141,6 +143,19 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
       addNote({ text: ZOOM_HINT });
       continue;
     }
+    if (d < 2 * MIN_DOT_PX + SPLIT_MIN_GAP_PX) {
+      // 0.5px 점으로도 1px 틈을 낼 수 없다: 이 화면에서는 한 점(밝기 중심, 빛을 더한 등급, 더 밝은 별의 색)으로 그린다
+      const fa = flux(a.mag);
+      const fb = flux(b.mag);
+      b.x = (a.x * fa + b.x * fb) / (fa + fb);
+      b.y = (a.y * fa + b.y * fb) / (fa + fb);
+      if (a.mag < b.mag) b.ci = a.ci;
+      b.mag = -2.5 * Math.log10(fa + fb);
+      b.r = starRadiusPx(b.mag, frame.limitingMag, frame.radiusPx);
+      a.mergedAway = true;
+      addNote({ text: CANNOT_SPLIT_NOTE, basis: 'assumed' });
+      continue;
+    }
     const f = Math.max(0, (d - SPLIT_MIN_GAP_PX) / (a.r + b.r));
     a.r = Math.max(MIN_DOT_PX, Math.min(a.r, a.r * f));
     b.r = Math.max(MIN_DOT_PX, Math.min(b.r, b.r * f));
@@ -156,7 +171,7 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   for (const s of starsInView(input, centre, frame)) {
     fillDot(ctx, frame.cx + frame.px(s.x), frame.cy + frame.px(s.y), starRadiusPx(s.mag, frame.limitingMag, frame.radiusPx), starColor(s.ci));
   }
-  const order = [...placed.values()].filter((g) => g.inField && g.mag <= frame.limitingMag).sort((a, b) => b.mag - a.mag);
+  const order = [...placed.values()].filter((g) => g.inField && !g.mergedAway && g.mag <= frame.limitingMag).sort((a, b) => b.mag - a.mag);
   for (const g of order) fillDot(ctx, g.x, g.y, g.r, starColor(g.ci));
   return { notes };
 }

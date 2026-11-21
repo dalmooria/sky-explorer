@@ -5,7 +5,7 @@ import { targetById, type DoubleComponent, type Target } from '../targets/target
 import { offsetFromCentre } from './eyepiece-geometry';
 import { makeFrame, ZOOM_STEPS } from './frame';
 import { CAPABILITIES, RING } from './reference-data';
-import { clusterDetail, doubleDetail, isDrawable, moonDetail, saturnDetail, type DetailStep, type RingTier } from './detail';
+import { clusterDetail, doubleDetail, EDGE_ON_HIDDEN_TILT_DEG, isDrawable, moonDetail, saturnDetail, type DetailStep, type RingTier } from './detail';
 import { mergedStarsFor } from './reference-table';
 
 const COMBOS: { label: string; eq: Equipment; o: OpticsResult }[] = allEquipment().map((eq) => ({
@@ -129,6 +129,24 @@ describe('saturnDetail', () => {
     expect(low.steps.find((s) => s.id === 'saturn-no-cassini')!.textKo).toBe('고리 사이의 가는 어두운 선은 이 장비로는 아직 안 보여.');
     const open = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, T5_X.o); // 139x but the division is narrower than its resolution
     expect(open.steps.find((s) => s.id === 'saturn-no-cassini')!.textKo).toBe('고리 사이의 가는 어두운 선은 이 장비로는 아직 안 보여.');
+  });
+
+  it.runIf(CAPABILITIES.ringDimensions)('nearly edge-on (|tilt| < 3 deg, assumed) turns would-be ears into a dot with the edge-on sentence; binocular keeps ears from 3 deg', () => {
+    for (const tilt of [0.02, 2.9, -2.9]) {
+      const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, BINO.o);
+      expect(s.ring, `tilt ${tilt}`).toBe('none');
+      expect(s.steps.map((x) => x.textKo)).toContain('고리가 옆으로 서 있어서 거의 안 보여.');
+      expect(s.steps.some((x) => x.textKo.includes('귀'))).toBe(false);
+      expect(s.steps.some((x) => x.id === 'saturn-ring-guide')).toBe(false);
+    }
+    for (const tilt of [3.0, -3.0, 20]) {
+      const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, BINO.o);
+      expect(s.ring, `tilt ${tilt}`).toBe('ears');
+      expect(s.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);
+    }
+    // 고리가 따로 보이는 장비는 3° 아래라도 ears 가 아니면 그대로(8"·X-Cel 기울기 2.9°)
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 2.9 }, T8_X.o).ring).toBe('ring');
+    expect(EDGE_ON_HIDDEN_TILT_DEG).toBe(3);
   });
 
   it('gap and Cassini width follow the ring geometry', () => {
@@ -381,10 +399,10 @@ describe('fix round 1', () => {
     expect(comp('mizar', EYE.o, 'Alcor').tier).toBe('split');
   });
 
-  it('edge-on ring: same tier, but no "rings are visible" citation; the edge-on sentence is cited instead', () => {
+  it('edge-on ring: no "rings are visible" citation; the edge-on sentence is cited instead (below 3 deg the tier is a dot: task 12 ruling)', () => {
     for (const tilt of [0, 2]) {
       const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, T8_25.o);
-      expect(s.ring).toBe('ears');
+      expect(s.ring).toBe('none');
       expect(s.steps.some((x) => x.id === 'saturn-ring-guide')).toBe(false);
       const edge = s.steps.find((x) => x.id === 'saturn-ring-edge-on');
       expect(edge?.basis).toBe('cited');
@@ -517,11 +535,15 @@ describe('fix round 2', () => {
       const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, T8_X.o);
       expect(s.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(true);
     }
-    // 틈이 d 보다 작으면 기울기가 0 이어도 옆으로 섰다고 말하지 않는다(70mm·20mm 의 d 를 틈보다 크게)
+    // 틈이 d 보다 작으면 기울기 3° 이상에서는 옆으로 섰다고 말하지 않는다(70mm·20mm 의 d 를 틈보다 크게).
+    // 3° 아래에서는 작업 12 의 판정대로 고리가 안 보이는 점이다.
     const coarse = { ...T70_20.o, smallestDetailArcsec: 6 };
-    const c = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 0 }, coarse);
+    const c = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 5 }, coarse);
     expect(c.ring).toBe('ears');
     expect(c.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);
+    const c0 = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 0 }, coarse);
+    expect(c0.ring).toBe('none');
+    expect(c0.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(true);
   });
 
   it('a zero count reads as zero, not as "0 or more"', () => {

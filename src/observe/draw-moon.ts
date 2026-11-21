@@ -205,6 +205,17 @@ export interface MoonDrawOptions {
   createLayer?: DrawInput['createLayer'];
 }
 
+/**
+ * 그려 둔 원판의 열쇠에 쓰는 반올림 폭. 반올림 오차(폭의 절반)가 화면의 어느 점도 0.5 기기 픽셀 넘게 옮기지 않게
+ * 원판의 기기 픽셀 반지름 Rd 에 맞춘다: 조명 비율 0.25 ÷ Rd(경계는 원판에서 −(2k − 1) 에 있다),
+ * 밝은 쪽 방향과 칭동은 0.5 ÷ Rd 라디안. 작은 달에서는 0.002 와 0.25° 를 넘지 않는다.
+ */
+export function cacheSteps(Rd: number): { k: number; limbDeg: number; libDeg: number } {
+  const r = Math.max(1, Rd);
+  const angleDeg = Math.min(0.25, Math.max(1e-4, 0.5 / r / DEG));
+  return { k: Math.min(0.002, Math.max(1e-6, 0.25 / r)), limbDeg: angleDeg, libDeg: angleDeg };
+}
+
 // 그려 둔 원판: 한 개만 둔다(쌓이지 않는다).
 let layerCache: { key: string; factory: NonNullable<DrawInput['createLayer']>; source: CanvasImageSource } | null = null;
 
@@ -247,10 +258,11 @@ export function drawMoonView(ctx: CanvasRenderingContext2D, frame: ObserveFrame,
 
   const s = deviceScale(ctx);
   const rc = frame.radiusPx - BORDER_WIDTH_PX;
-  // 그려 둔 원판의 열쇠와 같은 값으로 그린다(반올림한 값). 반올림 폭은 가정이며 화면에서 구별되지 않는다.
-  const kq = Math.round(k / 0.002) * 0.002;
-  const limbQ = Math.round((((v.brightLimbPaDeg - v.northPolePaDeg) % 360 + 360) % 360) / 0.25) * 0.25;
-  const libQ = { lon: Math.round(lib.lon / 0.25) * 0.25, lat: Math.round(lib.lat / 0.25) * 0.25 };
+  // 그려 둔 원판의 열쇠와 같은 값으로 그린다(반올림한 값). 반올림 폭은 기기 픽셀 반지름에 맞춰 화면에서 0.5px 이하만 옮긴다.
+  const st = cacheSteps(Math.round(R * s));
+  const kq = Math.round(k / st.k) * st.k;
+  const limbQ = Math.round((((v.brightLimbPaDeg - v.northPolePaDeg) % 360 + 360) % 360) / st.limbDeg) * st.limbDeg;
+  const libQ = { lon: Math.round(lib.lon / st.libDeg) * st.libDeg, lat: Math.round(lib.lat / st.libDeg) * st.libDeg };
   const lit = makeLit(kq, limbQ);
   const albedo = makeAlbedo(libQ, usedMap, grid);
 

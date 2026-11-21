@@ -23,6 +23,11 @@ export const SOURCE_CELESTRON_LYRA = 'https://www.celestron.com/blogs/knowledgeb
 /** 카시니 간극을 그리려면 필요한 배율과 고리 기울기(가정). 출처에서 수치를 찾지 못했다. */
 export const CASSINI_MIN_MAGNIFICATION = 100;
 export const CASSINI_MIN_TILT_DEG = 8;
+/**
+ * 고리가 이보다 덜 기울면(|기울기| < 3°) 귀처럼 보일 장비에서도 고리는 거의 사라진 것으로 본다(가정. 각도를 준 출처는 없다).
+ * 옆으로 선 고리가 거의 사라진다는 사실은 Celestron 안내(SOURCE_CELESTRON_SATURN)에서 인용한다.
+ */
+export const EDGE_ON_HIDDEN_TILT_DEG = 3;
 /** 제조사 안내: 구경 50mm, 배율 25배면 고리가 보인다. */
 export const RING_GUIDE_MIN_APERTURE_MM = 50;
 export const RING_GUIDE_MIN_MAGNIFICATION = 25;
@@ -121,8 +126,11 @@ export function saturnDetail(view: { ringMajorArcsec: number | null; ringTiltDeg
   ) ring = 'cassini';
   else ring = 'ring';
 
-  // 틈은 갈라 볼 수 있는데 짧은 지름만 d 보다 작을 때만 "옆으로 서 있다"고 말한다. 틈도 못 가르면 원인은 낮은 배율이다.
-  const edgeOn = ring === 'ears' && minorArcsec < d && gapArcsec >= d;
+  // 귀가 될 모양인데 고리가 거의 옆으로 섰으면(|기울기| < 3°, 가정) 고리는 보이지 않는 점이다.
+  const hidden = ring === 'ears' && Math.abs(view.ringTiltDeg) < EDGE_ON_HIDDEN_TILT_DEG;
+  // 그 밖에는 틈은 갈라 볼 수 있는데 짧은 지름만 d 보다 작을 때만 "옆으로 서 있다"고 말한다. 틈도 못 가르면 원인은 낮은 배율이다.
+  const edgeOn = hidden || (ring === 'ears' && minorArcsec < d && gapArcsec >= d);
+  if (hidden) ring = 'none';
   const steps: DetailStep[] = [];
   if (edgeOn) {
     steps.push({
