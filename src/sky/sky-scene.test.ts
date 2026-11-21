@@ -890,3 +890,115 @@ describe('paused rendering (map open)', () => {
     expect(lastWorld().climate).toBe('arid');
   });
 });
+
+// --- 대상 표식과 투영 (3단계 작업 7) ---
+describe('target markers layer', () => {
+  type MarkerInternals = {
+    scene: THREE.Scene;
+    skyGroup: THREE.Group;
+    layers: {
+      markers: { object: THREE.Points; ids: string[] };
+      stars: { object: THREE.Points };
+      lines: { object: THREE.LineSegments };
+    };
+  };
+  const internals = () => scene as unknown as MarkerInternals;
+  const markerPositions = () => Array.from((internals().layers.markers.object.geometry.getAttribute('position') as THREE.BufferAttribute).array);
+  const uniforms = (o: THREE.Object3D) => (o as THREE.Points).material as THREE.ShaderMaterial;
+  const night = new Date('2026-11-20T12:00:00Z'); // 서울 21:00
+  const noon = new Date('2026-11-20T03:00:00Z'); // 서울 12:00
+
+  test('markers sit in the scene next to the sun/moon/planet layer, not inside the rotated star group', () => {
+    const { markers, stars } = internals().layers;
+    expect(markers.object.parent).toBe(internals().scene);
+    expect(markers.object.parent).not.toBe(internals().skyGroup);
+    expect(markers.ids.length).toBeGreaterThan(0);
+    // 별의 층의 점 개수는 그대로다: 표식은 별이 아니다.
+    expect(stars.object.geometry.getAttribute('position').count).toBe(data.stars.length);
+    expect(markers.object.geometry.getAttribute('position').count).toBe(markers.ids.length);
+  });
+
+  test('daylight fades the markers with the same gain as the constellation lines', () => {
+    const ratio = () => {
+      const { markers, lines } = internals().layers;
+      return [uniforms(markers.object).uniforms.uOpacity.value as number, uniforms(lines.object).uniforms.uOpacity.value as number];
+    };
+    scene.update(PLACES[0], night);
+    const [m1, l1] = ratio();
+    expect(m1).toBeGreaterThan(0);
+    scene.update(PLACES[0], noon);
+    const [m0, l0] = ratio();
+    expect(m0).toBe(0);
+    expect(l0).toBe(0);
+    // 박명: 둘 다 같은 비율로 흐려진다.
+    scene.update(PLACES[0], new Date('2026-11-20T08:50:00Z')); // 서울 17:50, 해가 막 진 뒤
+    const [m, l] = ratio();
+    expect(m / m1).toBeCloseTo(l / l1, 6);
+  });
+
+  test('rebuilt after a context restore, with positions for the current conditions', () => {
+    const before = markerPositions();
+    const old = internals().layers.markers.object;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(internals().layers.markers.object).not.toBe(old);
+    expect(old.parent).toBeNull();
+    expect(markerPositions()).toEqual(before);
+  });
+
+  test('updates while rendering is paused apply once on resume', () => {
+    scene.update(PLACES[0], night);
+    scene.setRendering(false);
+    const before = markerPositions();
+    scene.update(PLACES[0], new Date(night.getTime() + 3 * 3_600_000));
+    expect(markerPositions()).toEqual(before);
+    scene.setRendering(true);
+    expect(markerPositions()).not.toEqual(before);
+  });
+});
+
+describe('projectHorizontal', () => {
+  beforeEach(() => scene.resize(800, 400, 1));
+
+  test('the direction of the view centre maps to the canvas centre', () => {
+    scene.setView({ azDeg: 130, altDeg: 25, fovDeg: 70 });
+    const p = scene.projectHorizontal({ azDeg: 130, altDeg: 25 })!;
+    expect(p.x).toBeCloseTo(400, 3);
+    expect(p.y).toBeCloseTo(200, 3);
+  });
+
+  test('facing south, larger azimuth (toward west) is to the right; higher altitude is smaller y', () => {
+    scene.setView({ azDeg: 180, altDeg: 20, fovDeg: 70 });
+    const right = scene.projectHorizontal({ azDeg: 190, altDeg: 20 })!;
+    expect(right.x).toBeGreaterThan(400);
+    const left = scene.projectHorizontal({ azDeg: 170, altDeg: 20 })!;
+    expect(left.x).toBeLessThan(400);
+    const up = scene.projectHorizontal({ azDeg: 180, altDeg: 30 })!;
+    expect(up.y).toBeLessThan(200);
+  });
+
+  test('behind the camera and outside the viewport give null', () => {
+    scene.setView({ azDeg: 180, altDeg: 20, fovDeg: 70 });
+    expect(scene.projectHorizontal({ azDeg: 0, altDeg: 20 })).toBeNull();
+    expect(scene.projectHorizontal({ azDeg: 180, altDeg: 85 })).toBeNull();
+    expect(scene.projectHorizontal({ azDeg: 180, altDeg: 20 })).not.toBeNull();
+  });
+
+  test('moving the camera position in walk view does not change the result for a direction', () => {
+    const view = { azDeg: 200, altDeg: 20, fovDeg: 60 };
+    scene.setCameraPose({ position: [0, 1.6, 0], view });
+    const a = scene.projectHorizontal({ azDeg: 205, altDeg: 22 });
+    scene.setCameraPose({ position: [30, 2.5, -12], view });
+    expect(scene.projectHorizontal({ azDeg: 205, altDeg: 22 })).toEqual(a);
+  });
+
+  test('uses the same projection as the labels (the south letter sits where the label is placed)', () => {
+    scene.setView({ azDeg: 180, altDeg: 10, fovDeg: 70 });
+    flushFrame();
+    const south = [...document.querySelectorAll<HTMLElement>('.sky-labels > div')].find((el) => el.textContent === '남')!;
+    const m = /translate\(([\d.-]+)px, ([\d.-]+)px\)/.exec(south.style.transform)!;
+    const p = scene.projectHorizontal({ azDeg: 180, altDeg: 2 })!; // CARDINAL_ALT_DEG
+    expect(p.x).toBeCloseTo(Number(m[1]), 0);
+    expect(p.y).toBeCloseTo(Number(m[2]), 0);
+  });
+});

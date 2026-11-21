@@ -1,0 +1,288 @@
+import { bodyState } from '../astro/bodies';
+import { detectability, observability, tooCloseToSun, type Observability } from '../astro/observability';
+import { suggest, suggestClearOfSun, type Suggestion } from '../astro/suggest';
+import type { Place } from '../astro/types';
+import { EYE_LIMIT_MAG, opticsOf } from '../optics/optics';
+import type { ConditionStore } from '../state/conditions';
+import { DESCRIPTIONS, SUN_WARNING } from '../targets/descriptions.ko';
+import { targetById, type Target } from '../targets/targets';
+import { button, div } from './dom';
+import type { Overlays } from './overlays';
+
+/**
+ * 대상 시트: 하늘에서 누른 것이 무엇인지, 지금 볼 수 있는지, 볼 수 있다면 "관측", 아니면 가 볼 시간을 알려 준다.
+ * 아래 판 바로 위에 뜨는 `.ctl-panel` 이다. 순간이 흘러도 단추 노드는 다시 만들지 않고 글자만 바꾼다.
+ * 제안(suggest)은 0.1초쯤 걸릴 수 있어서 시트를 열 때, 대상이나 장소가 바뀔 때, 상태가 바뀔 때,
+ * 기억해 둔 제안의 순간이 지금보다 과거가 됐을 때만 다시 계산한다. 순간이 바뀔 때마다 계산하지 않는다.
+ */
+
+export const STATE_TEXT: Record<Observability, string> = {
+  below: '지금은 땅 아래에 있어서 볼 수 없어.',
+  tooBright: '지금은 하늘이 밝아서 잘 안 보여.',
+  ok: '지금 볼 수 있어.',
+  good: '지금 보기 좋아!',
+};
+export const NOT_NAKED_EYE = '맨눈으로는 안 보여. 망원경으로 찾아볼까?';
+/** 천왕성은 한계 등급 안이지만 맨눈으로는 아주 어렵다(설계 8절). */
+export const URANUS_NOTICE = '맨눈으로는 아주 찾기 어려워. 망원경으로 찾아볼까?';
+const CLEAR_OF_SUN_BUTTON = '해에서 멀어진 때로 이동';
+const CITY_BUTTON = '다른 도시 살펴보기';
+const SUN_NAME = '해';
+
+export function suggestionText(s: Suggestion): { text: string; button: string | null } {
+  switch (s.kind) {
+    case 'goTo':
+      if (!s.withinDay) return { text: '오늘은 보기 어려워.', button: '볼 수 있는 날로 이동' };
+      return { text: '', button: s.quality === 'good' ? '보기 좋은 시간으로 이동' : '볼 수 있는 시간으로 이동' };
+    case 'neverRises':
+      return { text: '여기서는 볼 수 없어. 다른 도시로 가 볼까?', button: null };
+    case 'noNight':
+      return { text: '이 계절에는 밤이 오지 않아.', button: null };
+    case 'none':
+      return { text: '가까운 날에는 보기 어려워.', button: null };
+  }
+}
+
+export interface TargetSheet {
+  /** 후보가 하나면 그 대상의 시트, 둘 이상이면 이름 단추의 목록. 'sun' 은 해. 알 수 있는 것이 없으면 닫는다. */
+  show(ids: string[]): void;
+  hide(): void;
+  isOpen(): boolean;
+  destroy(): void;
+}
+
+export interface TargetSheetDeps {
+  container: HTMLElement;
+  store: ConditionStore;
+  overlays: Pick<Overlays, 'register'>;
+  onObserve: (targetId: string) => void;
+  /** 앱이 재생을 멈추고 순간을 옮긴다. */
+  onGoTo: (instant: Date) => void;
+  onOpenMap: () => void;
+}
+
+interface Memo {
+  key: string;
+  suggestion: Suggestion | null;
+  clearOfSun: Date | null;
+}
+
+const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
+
+function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+function setHidden(el: HTMLElement, hidden: boolean): void {
+  if (el.hidden !== hidden) el.hidden = hidden;
+}
+
+/** 맨눈으로 보이지 않는 대상이면 앞에 붙일 글. 행성은 그 순간의 등급, 그 밖은 목록의 등급. 등급이 없으면 붙이지 않는다. */
+function nakedEyeNotice(t: Target, place: Place, when: Date): string {
+  const mag = t.body ? bodyState(t.body, place, when).magnitude : t.mag;
+  if (detectability(t.kind, mag, EYE_LIMIT_MAG) === 'none') return NOT_NAKED_EYE;
+  return t.body === 'uranus' ? URANUS_NOTICE : '';
+}
+
+export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
+  const { container, store } = deps;
+
+  // ---- 뼈대
+  const root = div('ctl-panel target-sheet');
+  root.hidden = true;
+  root.setAttribute('role', 'region');
+  root.setAttribute('aria-label', '하늘에서 고른 것');
+  // 넘치면 이 안에서만 스크롤한다. "관측"과 닫기는 바깥(아래)이라 늘 보인다.
+  const scroll = div('ts-scroll');
+  const list = div('ts-list');
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-label', '가까이 있는 것들');
+  const detail = div('ts-detail');
+  const nameEl = document.createElement('h2');
+  nameEl.className = 'ts-name';
+  const noticeEl = document.createElement('p');
+  noticeEl.className = 'ts-notice';
+  const descEl = document.createElement('p');
+  descEl.className = 'ts-desc';
+  const stateEl = document.createElement('p');
+  stateEl.className = 'ts-state';
+  const warnEl = document.createElement('p');
+  warnEl.className = 'ts-warn';
+  const suggestEl = document.createElement('p');
+  suggestEl.className = 'ts-suggest';
+  const goBtn = button('ctl-btn ts-goto', '');
+  const cityBtn = button('ctl-btn ts-city', CITY_BUTTON);
+  detail.append(nameEl, noticeEl, descEl, stateEl, warnEl, suggestEl, goBtn, cityBtn);
+  scroll.append(list, detail);
+  const actions = div('ts-actions');
+  const observeBtn = button('ctl-btn ts-observe', '관측');
+  const closeBtn = button('ctl-btn ts-close', '닫기');
+  actions.append(observeBtn, closeBtn);
+  root.append(scroll, actions);
+  container.append(root);
+
+  // ---- 상태
+  let open = false;
+  let currentId: string | null = null;
+  let memo: Memo | null = null;
+  let goInstant: Date | null = null;
+
+  const handle = deps.overlays.register('target-sheet', 'sheet', () => reset());
+
+  function reset(): void {
+    open = false;
+    currentId = null;
+    memo = null;
+    goInstant = null;
+    root.hidden = true;
+  }
+
+  function hide(): void {
+    if (!open) return;
+    reset();
+    handle.closed();
+  }
+
+  /** 지금 조건의 제안. 키가 같고 기억한 순간이 아직 미래면 다시 계산하지 않는다. */
+  function memoFor(key: string, instant: Date, compute: () => Omit<Memo, 'key'>): Memo {
+    const remembered = memo?.suggestion?.kind === 'goTo' ? memo.suggestion.instant : memo?.clearOfSun;
+    if (!memo || memo.key !== key || (remembered && remembered.getTime() < instant.getTime())) {
+      memo = { key, ...compute() };
+    }
+    return memo;
+  }
+
+  function refresh(): void {
+    if (!open || currentId === null) return;
+    if (currentId === 'sun') {
+      // 해는 관측 대상이 아니다: 관측도 계산도 없이 경고만.
+      setText(nameEl, SUN_NAME);
+      setHidden(noticeEl, true);
+      setHidden(descEl, true);
+      setHidden(stateEl, true);
+      setText(warnEl, SUN_WARNING);
+      setHidden(warnEl, false);
+      setHidden(suggestEl, true);
+      setHidden(goBtn, true);
+      setHidden(cityBtn, true);
+      setHidden(observeBtn, true);
+      goInstant = null;
+      return;
+    }
+    const t = targetById(currentId);
+    if (!t) return;
+    const c = store.get();
+    const info = observability(t, c.place, c.instant);
+    const fieldDeg = opticsOf(c.equipment).trueFovDeg;
+    const close = tooCloseToSun(info, fieldDeg); // R22
+
+    let suggestion = '';
+    let goLabel: string | null = null;
+    let showCity = false;
+    goInstant = null;
+    if (close) {
+      const m = memoFor(`${t.id}|${placeKey(c.place)}|sun|${fieldDeg}`, c.instant, () => ({
+        suggestion: null,
+        clearOfSun: suggestClearOfSun(t, c.place, c.instant, fieldDeg),
+      }));
+      if (m.clearOfSun) {
+        goLabel = CLEAR_OF_SUN_BUTTON;
+        goInstant = m.clearOfSun;
+      }
+    } else if (info.state !== 'good') {
+      const m = memoFor(`${t.id}|${placeKey(c.place)}|${info.state}`, c.instant, () => ({
+        suggestion: suggest(t, c.place, c.instant),
+        clearOfSun: null,
+      }));
+      if (m.suggestion) {
+        const s = suggestionText(m.suggestion);
+        suggestion = s.text;
+        goLabel = s.button;
+        if (m.suggestion.kind === 'goTo') goInstant = m.suggestion.instant;
+        showCity = m.suggestion.kind === 'neverRises' || m.suggestion.kind === 'noNight';
+      }
+    }
+
+    const notice = nakedEyeNotice(t, c.place, c.instant);
+    setText(nameEl, t.nameKo);
+    setText(noticeEl, notice);
+    setHidden(noticeEl, notice === '');
+    setText(descEl, DESCRIPTIONS[t.id] ?? '');
+    setHidden(descEl, !DESCRIPTIONS[t.id]);
+    setText(stateEl, STATE_TEXT[info.state]);
+    setHidden(stateEl, false);
+    setText(warnEl, SUN_WARNING);
+    setHidden(warnEl, !close);
+    setText(suggestEl, suggestion);
+    setHidden(suggestEl, suggestion === '');
+    setText(goBtn, goLabel ?? '');
+    setHidden(goBtn, goLabel === null);
+    setHidden(cityBtn, !showCity);
+    setHidden(observeBtn, info.state === 'below' || close);
+  }
+
+  function select(id: string): void {
+    currentId = id;
+    memo = null;
+    setHidden(list, true);
+    setHidden(detail, false);
+    refresh();
+  }
+
+  goBtn.addEventListener('click', () => {
+    if (goInstant) deps.onGoTo(goInstant);
+  });
+  cityBtn.addEventListener('click', () => deps.onOpenMap());
+  observeBtn.addEventListener('click', () => {
+    if (currentId && currentId !== 'sun') deps.onObserve(currentId);
+  });
+  closeBtn.addEventListener('click', () => hide());
+
+  const unsubscribe = store.subscribe((_c, changed) => {
+    if (open && currentId && (changed.place || changed.instant || changed.equipment)) refresh();
+  });
+
+  return {
+    show(ids) {
+      const known = ids.filter((id) => id === 'sun' || targetById(id) !== undefined);
+      if (known.length === 0) {
+        hide();
+        return;
+      }
+      currentId = null;
+      memo = null;
+      if (known.length === 1) {
+        setHidden(observeBtn, true);
+        if (!open) {
+          open = true;
+          root.hidden = false;
+          handle.opened();
+        }
+        list.replaceChildren();
+        select(known[0]);
+        return;
+      }
+      list.replaceChildren(
+        ...known.map((id) => {
+          const b = button('ctl-btn ts-pick', id === 'sun' ? SUN_NAME : targetById(id)!.nameKo);
+          b.addEventListener('click', () => select(id));
+          return b;
+        }),
+      );
+      setHidden(list, false);
+      setHidden(detail, true);
+      setHidden(observeBtn, true);
+      if (!open) {
+        open = true;
+        root.hidden = false;
+        handle.opened();
+      }
+    },
+    hide,
+    isOpen: () => open,
+    destroy() {
+      unsubscribe();
+      if (open) hide();
+      root.remove();
+    },
+  };
+}

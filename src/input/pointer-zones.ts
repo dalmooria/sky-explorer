@@ -3,6 +3,9 @@ import type { MoveInput } from '../world/movement';
 export const STICK_RADIUS_PX = 56;
 export const STICK_DEAD_PX = 6;
 export const STICK_ZONE_FRACTION = 0.45;
+/** R8: 이 거리(CSS 픽셀)와 시간(ms) 안에 떼면 눌러 보기(탭), 아니면 끌기나 길게 누르기. */
+export const TAP_MOVE_PX = 8;
+export const TAP_MS = 400;
 
 /** 스틱의 바닥 중심(cx, cy)과 손잡이(kx, ky). 화면(client) 좌표. 손잡이는 반지름 안으로 잘린다. */
 export interface StickState {
@@ -27,6 +30,10 @@ interface Deps {
   canvas: HTMLElement;
   stickEnabled: () => boolean;
   onLook: (dxPx: number, dyPx: number) => void;
+  /** 눌러 보기(R8). 캔버스의 왼쪽 위에서 잰 CSS 픽셀. 스틱이 된 터치는 탭이 되지 않는다. */
+  onTap?: (xPx: number, yPx: number) => void;
+  /** 눌러 보기의 시간을 재는 시계(ms). 기본은 performance.now. */
+  now?: () => number;
   win?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
   doc?: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>;
 }
@@ -46,6 +53,13 @@ export function createPointerZones(deps: Deps): PointerZones {
   let lookId: number | null = null;
   let lastX = 0;
   let lastY = 0;
+  // 눌러 보기: 문턱(TAP_MOVE_PX)을 넘기 전까지는 시선을 돌리지 않고 움직임을 모아 두었다가 넘는 순간 한꺼번에 넘긴다.
+  let downX = 0;
+  let downY = 0;
+  let downAt = 0;
+  let tapOk = false;
+  let crossed = false;
+  const clock = deps.now ?? (() => performance.now());
   let value: MoveInput = { forward: 0, strafe: 0 };
 
   const notify = () => {
@@ -93,8 +107,12 @@ export function createPointerZones(deps: Deps): PointerZones {
       notify();
     } else if (lookId === null) {
       lookId = p.pointerId;
-      lastX = p.clientX;
-      lastY = p.clientY;
+      lastX = downX = p.clientX;
+      lastY = downY = p.clientY;
+      downAt = clock();
+      crossed = false;
+      // 스틱이 될 뻔한 터치(걷기 시점의 왼쪽 구역)는 탭이 아니다. 스틱이 이미 다른 손가락에 있어 끌기로 온 것은 탭이 될 수 있다.
+      tapOk = !(p.pointerType !== 'mouse' && inZone && deps.stickEnabled() && stickId === null);
       capture(p.pointerId);
     }
   };
@@ -115,6 +133,10 @@ export function createPointerZones(deps: Deps): PointerZones {
           : { forward: -dy / STICK_RADIUS_PX || 0, strafe: dx / STICK_RADIUS_PX || 0 };
       notify();
     } else if (p.pointerId === lookId) {
+      if (!crossed) {
+        if (Math.hypot(p.clientX - downX, p.clientY - downY) <= TAP_MOVE_PX) return;
+        crossed = true;
+      }
       const dx = p.clientX - lastX;
       const dy = p.clientY - lastY;
       lastX = p.clientX;
@@ -125,7 +147,15 @@ export function createPointerZones(deps: Deps): PointerZones {
   const onEnd = (e: Event) => {
     const id = (e as PointerEvent).pointerId;
     if (id === stickId) endStick();
-    else if (id === lookId) endLook();
+    else if (id === lookId) {
+      const p = e as PointerEvent;
+      const isTap = e.type === 'pointerup' && enabled && tapOk && !crossed && clock() - downAt <= TAP_MS;
+      endLook();
+      if (isTap) {
+        const box = canvas.getBoundingClientRect?.();
+        deps.onTap?.(p.clientX - (box?.left ?? 0), p.clientY - (box?.top ?? 0));
+      }
+    }
   };
   const release = () => {
     endStick();

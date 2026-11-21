@@ -1,0 +1,377 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { ObservabilityInfo } from '../astro/observability';
+import type { Suggestion } from '../astro/suggest';
+import { PLACES } from '../data/places';
+import { createConditionStore, type ConditionStore } from '../state/conditions';
+import { DESCRIPTIONS, SUN_WARNING } from '../targets/descriptions.ko';
+import { createOverlays, type Overlays } from './overlays';
+import { createTargetSheet, NOT_NAKED_EYE, STATE_TEXT, suggestionText, URANUS_NOTICE, type TargetSheet } from './target-sheet';
+
+/** 판정과 제안을 시험이 정할 수 있게 감싼다. 정하지 않으면 진짜 계산으로 넘긴다. */
+const mocks = vi.hoisted(() => ({
+  obs: null as null | ((id: string) => ObservabilityInfo),
+  suggest: null as null | ((id: string) => Suggestion | null),
+  clear: null as null | (() => Date | null),
+  suggestCalls: [] as string[],
+  clearCalls: 0,
+}));
+vi.mock('../astro/observability', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../astro/observability')>();
+  return { ...actual, observability: (t: { id: string }, ...rest: [never, never]) => (mocks.obs ? mocks.obs(t.id) : actual.observability(t as never, ...rest)) };
+});
+vi.mock('../astro/suggest', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../astro/suggest')>();
+  return {
+    ...actual,
+    suggest: (t: { id: string }, ...rest: unknown[]) => {
+      mocks.suggestCalls.push(t.id);
+      return mocks.suggest ? mocks.suggest(t.id) : (actual.suggest as (...a: unknown[]) => Suggestion | null)(t, ...rest);
+    },
+    suggestClearOfSun: (...args: unknown[]) => {
+      mocks.clearCalls++;
+      return mocks.clear ? mocks.clear() : (actual.suggestClearOfSun as (...a: unknown[]) => Date | null)(...args);
+    },
+  };
+});
+
+const info = (over: Partial<ObservabilityInfo> = {}): ObservabilityInfo => ({
+  state: 'good',
+  moonlit: false,
+  altDeg: 40,
+  azDeg: 180,
+  sunAltDeg: -40,
+  sunSeparationDeg: 120,
+  ...over,
+});
+
+const T0 = new Date('2026-11-20T12:00:00Z'); // 서울 21:00
+let store: ConditionStore;
+let overlays: Overlays;
+let sheet: TargetSheet;
+let observed: string[];
+let goTos: Date[];
+let maps: number;
+let sceneActive: boolean[];
+let inputActive: boolean[];
+
+beforeEach(() => {
+  mocks.obs = null;
+  mocks.suggest = () => null;
+  mocks.clear = null;
+  mocks.suggestCalls.length = 0;
+  mocks.clearCalls = 0;
+  store = createConditionStore({ place: PLACES[0], instant: T0 });
+  sceneActive = [];
+  inputActive = [];
+  overlays = createOverlays({
+    container: document.body,
+    setSceneActive: (a) => sceneActive.push(a),
+    setInputActive: (a) => inputActive.push(a),
+    coveredByScreen: () => [],
+    coveredByModal: () => [],
+  });
+  observed = [];
+  goTos = [];
+  maps = 0;
+  sheet = createTargetSheet({
+    container: document.body,
+    store,
+    overlays,
+    onObserve: (id) => observed.push(id),
+    onGoTo: (d) => goTos.push(d),
+    onOpenMap: () => void maps++,
+  });
+});
+afterEach(() => {
+  sheet.destroy();
+  overlays.destroy();
+  document.body.replaceChildren();
+});
+
+const root = () => document.querySelector<HTMLElement>('.target-sheet')!;
+const shown = (el: Element) => el.closest('[hidden]') === null;
+const btn = (text: string) => [...root().querySelectorAll('button')].find((b) => b.textContent === text);
+const visibleBtn = (text: string) => {
+  const b = btn(text);
+  return b && shown(b) ? b : undefined;
+};
+const visibleText = () =>
+  [...root().querySelectorAll('h2, p')]
+    .filter(shown)
+    .map((e) => e.textContent)
+    .join('\n');
+const click = (el: Element | undefined) => el!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+describe('suggestionText', () => {
+  test('wording per case', () => {
+    const at = new Date(0);
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: true })).toEqual({ text: '', button: '보기 좋은 시간으로 이동' });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'ok', withinDay: true })).toEqual({ text: '', button: '볼 수 있는 시간으로 이동' });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: false })).toEqual({ text: '오늘은 보기 어려워.', button: '볼 수 있는 날로 이동' });
+    expect(suggestionText({ kind: 'neverRises' })).toEqual({ text: '여기서는 볼 수 없어. 다른 도시로 가 볼까?', button: null });
+    expect(suggestionText({ kind: 'noNight' })).toEqual({ text: '이 계절에는 밤이 오지 않아.', button: null });
+    expect(suggestionText({ kind: 'none' })).toEqual({ text: '가까운 날에는 보기 어려워.', button: null });
+  });
+});
+
+describe('one target', () => {
+  test('Saturn shows name, description, state sentence and 관측', () => {
+    mocks.obs = () => info({ state: 'good' });
+    sheet.show(['saturn']);
+    expect(sheet.isOpen()).toBe(true);
+    expect(shown(root())).toBe(true);
+    const text = visibleText();
+    expect(text).toContain('토성');
+    expect(text).toContain(DESCRIPTIONS.saturn);
+    expect(text).toContain(STATE_TEXT.good);
+    click(visibleBtn('관측'));
+    expect(observed).toEqual(['saturn']);
+  });
+
+  test('below: no 관측, the suggestion text and button are shown and the button goes to that instant', () => {
+    const at = new Date('2026-11-21T14:00:00Z');
+    mocks.obs = () => info({ state: 'below', altDeg: -20 });
+    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: true });
+    sheet.show(['saturn']);
+    expect(visibleBtn('관측')).toBeUndefined();
+    expect(visibleText()).toContain(STATE_TEXT.below);
+    click(visibleBtn('보기 좋은 시간으로 이동'));
+    expect(goTos).toEqual([at]);
+
+    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: false });
+    sheet.show(['saturn']);
+    expect(visibleText()).toContain('오늘은 보기 어려워.');
+    expect(visibleBtn('볼 수 있는 날로 이동')).toBeDefined();
+  });
+
+  test.each([
+    ['neverRises', '여기서는 볼 수 없어. 다른 도시로 가 볼까?'],
+    ['noNight', '이 계절에는 밤이 오지 않아.'],
+  ] as const)('%s offers 다른 도시 살펴보기, which opens the map', (kind, text) => {
+    mocks.obs = () => info({ state: 'below' });
+    mocks.suggest = () => ({ kind });
+    sheet.show(['m13']);
+    expect(visibleText()).toContain(text);
+    click(visibleBtn('다른 도시 살펴보기'));
+    expect(maps).toBe(1);
+  });
+
+  test('none has no city button', () => {
+    mocks.obs = () => info({ state: 'below' });
+    mocks.suggest = () => ({ kind: 'none' });
+    sheet.show(['m13']);
+    expect(visibleText()).toContain('가까운 날에는 보기 어려워.');
+    expect(visibleBtn('다른 도시 살펴보기')).toBeUndefined();
+  });
+
+  test('tooBright shows 관측, the state sentence and the move button together', () => {
+    const at = new Date('2026-11-21T09:00:00Z');
+    mocks.obs = () => info({ state: 'tooBright', sunAltDeg: 30, sunSeparationDeg: 100 });
+    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'ok', withinDay: true });
+    sheet.show(['pleiades']);
+    expect(visibleBtn('관측')).toBeDefined();
+    expect(visibleText()).toContain(STATE_TEXT.tooBright);
+    click(visibleBtn('볼 수 있는 시간으로 이동'));
+    expect(goTos).toEqual([at]);
+  });
+
+  test('good has no move button and does not call suggest', () => {
+    mocks.obs = () => info({ state: 'good' });
+    sheet.show(['pleiades']);
+    expect(mocks.suggestCalls).toEqual([]);
+    expect(visibleBtn('보기 좋은 시간으로 이동')).toBeUndefined();
+  });
+});
+
+describe('near the sun (R22)', () => {
+  test('sun up and Mercury 10 degrees away: no 관측, the warning is shown, the clear-of-sun button goes to the instant', () => {
+    const at = new Date('2026-11-21T10:00:00Z');
+    mocks.obs = () => info({ state: 'tooBright', sunAltDeg: 10, sunSeparationDeg: 10 });
+    mocks.clear = () => at;
+    sheet.show(['mercury']);
+    expect(visibleBtn('관측')).toBeUndefined();
+    expect(visibleText()).toContain(SUN_WARNING);
+    expect(mocks.suggestCalls).toEqual([]);
+    click(visibleBtn('해에서 멀어진 때로 이동'));
+    expect(goTos).toEqual([at]);
+  });
+
+  test('when no instant is found there is no button', () => {
+    mocks.obs = () => info({ state: 'tooBright', sunAltDeg: 10, sunSeparationDeg: 10 });
+    mocks.clear = () => null;
+    sheet.show(['mercury']);
+    expect(visibleText()).toContain(SUN_WARNING);
+    expect(visibleBtn('해에서 멀어진 때로 이동')).toBeUndefined();
+  });
+
+  test('the shown field of the current equipment sets the limit (max(15, field/2 + 5))', () => {
+    // 맨눈 60° 시야: 한계 35°. 쌍안경 7x50(약 7°)은 15°.
+    mocks.obs = () => info({ state: 'ok', sunAltDeg: 10, sunSeparationDeg: 25 });
+    mocks.clear = () => null;
+    sheet.show(['venus']);
+    expect(shown(root().querySelector('.ts-warn')!)).toBe(true);
+    expect(visibleBtn('관측')).toBeUndefined();
+    store.setEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' });
+    expect(shown(root().querySelector('.ts-warn')!)).toBe(false);
+    expect(visibleBtn('관측')).toBeDefined();
+  });
+});
+
+describe('not for the naked eye (design 8)', () => {
+  beforeEach(() => {
+    mocks.obs = () => info({ state: 'good' });
+  });
+  test.each(['neptune', 'ring-nebula', 'm81', 'm13'])('%s gets the notice before the description', (id) => {
+    sheet.show([id]);
+    const text = visibleText();
+    expect(text).toContain(NOT_NAKED_EYE);
+    expect(text.indexOf(NOT_NAKED_EYE)).toBeLessThan(text.indexOf(DESCRIPTIONS[id]));
+  });
+  test('Uranus is within the limit but gets its own sentence', () => {
+    sheet.show(['uranus']);
+    expect(visibleText()).toContain(URANUS_NOTICE);
+    expect(visibleText()).not.toContain(NOT_NAKED_EYE);
+  });
+  test.each(['andromeda', 'orion-nebula', 'omega-centauri', 'pleiades', 'saturn'])('%s has no notice', (id) => {
+    sheet.show([id]);
+    expect(visibleText()).not.toContain('맨눈으로는');
+  });
+});
+
+describe('the sun (design 6)', () => {
+  test('only the warning is shown, there is no 관측 and no astro call', () => {
+    mocks.obs = () => {
+      throw new Error('the sun must not be observed');
+    };
+    sheet.show(['sun']);
+    expect(visibleText()).toContain(SUN_WARNING);
+    expect(visibleBtn('관측')).toBeUndefined();
+    expect(mocks.suggestCalls).toEqual([]);
+    store.setInstant(new Date(T0.getTime() + 60_000)); // 순간이 바뀌어도 해는 계산하지 않는다
+    expect(visibleText()).toContain(SUN_WARNING);
+  });
+});
+
+describe('candidates', () => {
+  test('two or more show a list of name buttons and choosing one shows that target', () => {
+    mocks.obs = () => info({ state: 'ok' });
+    sheet.show(['mizar', 'sun', 'saturn']);
+    const names = [...root().querySelectorAll('.ts-pick')].filter(shown).map((b) => b.textContent);
+    expect(names).toEqual(['미자르와 알코르', '해', '토성']);
+    expect(visibleBtn('관측')).toBeUndefined();
+    click(visibleBtn('토성'));
+    expect(visibleText()).toContain(DESCRIPTIONS.saturn);
+    expect(visibleBtn('관측')).toBeDefined();
+    expect([...root().querySelectorAll('.ts-pick')].some(shown)).toBe(false);
+  });
+});
+
+describe('following the instant (Review Focus 2)', () => {
+  test('state sentence changes and the 관측 button stays the same node; suggest is not called per tick', () => {
+    let state: ObservabilityInfo['state'] = 'ok';
+    mocks.obs = () => info({ state });
+    const future = new Date(T0.getTime() + 5 * 3_600_000);
+    mocks.suggest = () => ({ kind: 'goTo', instant: future, quality: 'good', withinDay: true });
+    sheet.show(['saturn']);
+    const observe = btn('관측');
+    expect(visibleText()).toContain(STATE_TEXT.ok);
+    expect(mocks.suggestCalls).toHaveLength(1);
+
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    store.setInstant(new Date(T0.getTime() + 120_000));
+    expect(mocks.suggestCalls).toHaveLength(1);
+    expect(btn('관측')).toBe(observe);
+
+    state = 'good';
+    store.setInstant(new Date(T0.getTime() + 180_000));
+    expect(visibleText()).toContain(STATE_TEXT.good);
+    expect(btn('관측')).toBe(observe);
+    expect(visibleBtn('보기 좋은 시간으로 이동')).toBeUndefined(); // good 이면 제안이 없다
+  });
+
+  test('suggest is computed again when the state changes, when the remembered instant is past, and when the place changes', () => {
+    let state: ObservabilityInfo['state'] = 'below';
+    mocks.obs = () => info({ state });
+    const at = new Date(T0.getTime() + 3_600_000);
+    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: true });
+    sheet.show(['saturn']);
+    expect(mocks.suggestCalls).toHaveLength(1);
+    state = 'ok';
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    expect(mocks.suggestCalls).toHaveLength(2); // 상태가 바뀜
+    store.setInstant(new Date(T0.getTime() + 120_000));
+    expect(mocks.suggestCalls).toHaveLength(2);
+    store.setInstant(new Date(at.getTime() + 60_000)); // 기억한 순간이 과거가 됨
+    expect(mocks.suggestCalls).toHaveLength(3);
+    store.setPlace(PLACES[1]);
+    expect(mocks.suggestCalls).toHaveLength(4);
+  });
+
+  test('switching between two below targets recomputes the suggestion even though the state is the same', () => {
+    mocks.obs = () => info({ state: 'below' });
+    const a = new Date(T0.getTime() + 3_600_000);
+    const b = new Date(T0.getTime() + 7_200_000);
+    mocks.suggest = (id) => ({ kind: 'goTo', instant: id === 'saturn' ? a : b, quality: 'good', withinDay: true });
+    sheet.show(['saturn']);
+    click(visibleBtn('보기 좋은 시간으로 이동'));
+    expect(goTos).toEqual([a]);
+    sheet.show(['m13']);
+    click(visibleBtn('보기 좋은 시간으로 이동'));
+    expect(goTos).toEqual([a, b]);
+    expect(mocks.suggestCalls).toEqual(['saturn', 'm13']);
+  });
+
+  test('showing the same target again recomputes (the sheet was opened again)', () => {
+    mocks.obs = () => info({ state: 'below' });
+    sheet.show(['saturn']);
+    sheet.hide();
+    sheet.show(['saturn']);
+    expect(mocks.suggestCalls).toHaveLength(2);
+  });
+});
+
+describe('overlay coordinator', () => {
+  beforeEach(() => {
+    mocks.obs = () => info();
+  });
+  test('registered as a sheet: opening pauses walking input, closing resumes it', () => {
+    expect(overlays.isOpen('target-sheet')).toBe(false);
+    sheet.show(['saturn']);
+    expect(overlays.isOpen('target-sheet')).toBe(true);
+    expect(overlays.inputPaused()).toBe(true);
+    expect(inputActive.at(-1)).toBe(false);
+    expect(sceneActive).toEqual([]); // 3D 그리기는 계속된다
+    click(btn('닫기'));
+    expect(sheet.isOpen()).toBe(false);
+    expect(overlays.isOpen('target-sheet')).toBe(false);
+    expect(inputActive.at(-1)).toBe(true);
+    expect(shown(root())).toBe(false);
+  });
+  test('Escape closes it', () => {
+    sheet.show(['saturn']);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(sheet.isOpen()).toBe(false);
+    expect(shown(root())).toBe(false);
+  });
+  test('closed by the coordinator when a screen opens over it (parent)', () => {
+    sheet.show(['saturn']);
+    overlays.register('map', 'screen', () => {}).opened();
+    expect(sheet.isOpen()).toBe(false);
+    expect(shown(root())).toBe(false);
+  });
+  test('a list of candidates also registers; showing nothing known closes', () => {
+    sheet.show(['saturn', 'm13']);
+    expect(overlays.isOpen('target-sheet')).toBe(true);
+    sheet.show(['nonexistent']);
+    expect(sheet.isOpen()).toBe(false);
+  });
+  test('layout: close and observe buttons are outside the scrolling region; every button is a ctl-btn', () => {
+    sheet.show(['saturn']);
+    const scroll = root().querySelector('.ts-scroll')!;
+    expect(scroll.contains(btn('관측')!)).toBe(false);
+    expect(scroll.contains(btn('닫기')!)).toBe(false);
+    for (const b of root().querySelectorAll('button')) expect(b.classList.contains('ctl-btn')).toBe(true);
+    expect(root().classList.contains('ctl-panel')).toBe(true);
+  });
+});

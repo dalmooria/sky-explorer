@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createPointerZones, STICK_RADIUS_PX, type PointerZones, type StickState } from './pointer-zones';
+import { createPointerZones, STICK_RADIUS_PX, TAP_MOVE_PX, TAP_MS, type PointerZones, type StickState } from './pointer-zones';
 
 let canvas: HTMLElement;
 let zones: PointerZones;
@@ -57,7 +57,9 @@ describe('pointer zones', () => {
     ptr(canvas, 'pointerdown', 1, 100, 300);
     ptr(canvas, 'pointermove', 1, 105, 300);
     expect(zones.stick()).toBeNull();
-    expect(looks).toEqual([[5, 0]]);
+    expect(looks).toEqual([]); // 8 px 안의 움직임은 눌러 보기로 남겨 두므로 아직 시선을 돌리지 않는다
+    ptr(canvas, 'pointermove', 1, 112, 300);
+    expect(looks).toEqual([[12, 0]]); // 문턱을 넘으면 모인 움직임이 한꺼번에 들어간다
   });
   test('마우스는 왼편도 끌기, 펜은 손가락처럼', () => {
     ptr(canvas, 'pointerdown', 1, 100, 300, 'mouse');
@@ -191,6 +193,117 @@ describe('pointer zones', () => {
     expect(looks).toEqual([]);
     expect(zones.stick()).toEqual({ cx: 100, cy: 300, kx: 100, ky: 300 });
     ptr(canvas, 'pointerup', 3, 190, 300);
+    expect(zones.stick()).not.toBeNull();
+  });
+});
+
+describe('tap detection (R8)', () => {
+  let taps: Array<[number, number]>;
+  let clock: number;
+  beforeEach(() => {
+    zones.destroy();
+    taps = [];
+    clock = 1000;
+    zones = createPointerZones({
+      canvas,
+      stickEnabled: () => stickOn,
+      onLook: (dx, dy) => looks.push([dx, dy]),
+      onTap: (x, y) => taps.push([x, y]),
+      now: () => clock,
+    });
+  });
+
+  test('constants', () => {
+    expect(TAP_MOVE_PX).toBe(8);
+    expect(TAP_MS).toBe(400);
+  });
+
+  test('a press released within 5 px after 300 ms is one tap and never turns the view', () => {
+    ptr(canvas, 'pointerdown', 1, 700, 300);
+    ptr(canvas, 'pointermove', 1, 703, 304);
+    clock += 300;
+    ptr(canvas, 'pointerup', 1, 703, 304);
+    expect(taps).toEqual([[703, 304]]);
+    expect(looks).toEqual([]);
+  });
+
+  test('tap coordinates are relative to the canvas top-left', () => {
+    canvas.getBoundingClientRect = () => ({ left: 50, top: 20, right: 1050, bottom: 520, width: 1000, height: 500, x: 50, y: 20, toJSON: () => ({}) });
+    ptr(canvas, 'pointerdown', 1, 700, 300);
+    ptr(canvas, 'pointerup', 1, 700, 300);
+    expect(taps).toEqual([[650, 280]]);
+  });
+
+  test('dragging 20 px turns the view from the moment 8 px is crossed, loses nothing, and does not tap', () => {
+    ptr(canvas, 'pointerdown', 1, 700, 300);
+    ptr(canvas, 'pointermove', 1, 705, 300);
+    ptr(canvas, 'pointermove', 1, 707, 300);
+    expect(looks).toEqual([]);
+    ptr(canvas, 'pointermove', 1, 712, 300); // 12 px: 문턱을 넘음
+    expect(looks).toEqual([[12, 0]]);
+    ptr(canvas, 'pointermove', 1, 720, 300);
+    const sum = looks.reduce((a, [dx]) => a + dx, 0);
+    expect(sum).toBe(20); // 끌기의 합이 전과 같다
+    clock += 100;
+    ptr(canvas, 'pointerup', 1, 720, 300);
+    expect(taps).toEqual([]);
+  });
+
+  test('coming back near the start after crossing 8 px is still not a tap', () => {
+    ptr(canvas, 'pointerdown', 1, 700, 300);
+    ptr(canvas, 'pointermove', 1, 720, 300);
+    ptr(canvas, 'pointermove', 1, 701, 300);
+    ptr(canvas, 'pointerup', 1, 701, 300);
+    expect(taps).toEqual([]);
+  });
+
+  test('holding for 500 ms is not a tap', () => {
+    ptr(canvas, 'pointerdown', 1, 700, 300);
+    clock += 500;
+    ptr(canvas, 'pointerup', 1, 700, 300);
+    expect(taps).toEqual([]);
+  });
+
+  test('a touch press in the left zone while walking is the stick and never a tap', () => {
+    ptr(canvas, 'pointerdown', 1, 100, 300);
+    clock += 100;
+    ptr(canvas, 'pointerup', 1, 100, 300);
+    expect(taps).toEqual([]);
+  });
+
+  test('a touch in the left zone taps when the stick is not offered (sky view)', () => {
+    stickOn = false;
+    ptr(canvas, 'pointerdown', 1, 100, 300);
+    ptr(canvas, 'pointerup', 1, 100, 300);
+    expect(taps).toEqual([[100, 300]]);
+  });
+
+  test('a short mouse press in the left zone taps', () => {
+    ptr(canvas, 'pointerdown', 1, 100, 300, 'mouse');
+    clock += 150;
+    ptr(canvas, 'pointerup', 1, 100, 300, 'mouse');
+    expect(taps).toEqual([[100, 300]]);
+  });
+
+  test('no tap after setEnabled(false), cancel, blur or hidden', () => {
+    zones.setEnabled(false);
+    ptr(canvas, 'pointerdown', 1, 700, 300);
+    ptr(canvas, 'pointerup', 1, 700, 300);
+    zones.setEnabled(true);
+    ptr(canvas, 'pointerdown', 2, 700, 300);
+    ptr(canvas, 'pointercancel', 2, 700, 300);
+    ptr(canvas, 'pointerup', 2, 700, 300);
+    ptr(canvas, 'pointerdown', 3, 700, 300);
+    window.dispatchEvent(new Event('blur'));
+    ptr(canvas, 'pointerup', 3, 700, 300);
+    expect(taps).toEqual([]);
+  });
+
+  test('a stick finger and a tapping finger together: the second finger taps, the stick lives on', () => {
+    ptr(canvas, 'pointerdown', 1, 100, 300);
+    ptr(canvas, 'pointerdown', 2, 700, 300);
+    ptr(canvas, 'pointerup', 2, 700, 300);
+    expect(taps).toEqual([[700, 300]]);
     expect(zones.stick()).not.toBeNull();
   });
 });

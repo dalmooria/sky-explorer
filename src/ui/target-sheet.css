@@ -1,0 +1,30 @@
+/*
+ * 대상 시트: 아래 판 바로 위에 뜨는 판. 휴대폰에서는 아래 시트다.
+ * 높이는 화면의 40%를 넘지 않고, 넘치면 .ts-scroll 안에서만 스크롤한다. 관측과 닫기는 스크롤 바깥이라 늘 보인다.
+ */
+.ctl-panel.target-sheet {
+  z-index: 7; /* 판(5)과 열린 목록(6) 위, 아래 받침(10) 아래 */
+  left: calc(8px + env(safe-area-inset-left));
+  right: calc(8px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
+  margin: 0 auto;
+  max-width: 520px;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.ctl-panel.target-sheet[hidden] { display: none; }
+
+.ts-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+.ts-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ts-list[hidden], .ts-detail[hidden], .ts-scroll [hidden], .ts-actions [hidden] { display: none; }
+.ts-detail { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ts-name { margin: 0; font-size: 18px; }
+.ts-detail p { margin: 0; }
+.ts-notice { color: #ffd479; }
+.ts-warn { color: #ffb4a8; font-weight: 600; }
+.ts-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.ts-observe { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; font-weight: 600; }

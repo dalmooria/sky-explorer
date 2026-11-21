@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { moonWash, starVisibility } from '../astro/sky-light';
 import { skyRotation, yearsSinceJ2000 } from '../astro/stars';
-import type { Climate, Place } from '../astro/types';
+import type { Climate, Horizontal, Place } from '../astro/types';
 import { climateOf } from '../data/climate';
 import type { SkyData } from '../data/load';
 import { createSkyDome, skyLook, type SkyDome, type SkyLook } from './atmosphere';
@@ -11,9 +11,10 @@ import { createSkyLabels, type OccluderRect, type SkyLabels } from './labels';
 import { createMeteors, type Meteors } from './meteors';
 import { createMilkyWay, type MilkyWay } from './milky-way';
 import { DEFAULT_SKY_OPTIONS, type SkyOptions } from './sky-options';
-import { orientCamera, rotationMatrix, type View } from './orientation';
+import { horizontalToScene, orientCamera, rotationMatrix, type View } from './orientation';
 import { QUALITY_SETTINGS, type Quality } from './quality';
 import { createStarField, starVectors, type StarField } from './star-field';
+import { createTargetMarkers, type TargetMarkers } from './target-markers';
 import type { CameraPose } from '../world/camera-rig';
 import { EYE_HEIGHT_M } from '../world/character-model';
 import { groundLight } from '../world/palette';
@@ -65,6 +66,7 @@ interface Layers {
   stars: StarField;
   lines: ConstellationLines;
   bodies: BodiesLayer;
+  markers: TargetMarkers;
   world: WorldLayer;
   meteors: Meteors;
 }
@@ -309,6 +311,7 @@ export class SkyScene {
     this.camera.updateProjectionMatrix();
     this.layers?.stars.setPixelRatio(pixelRatio);
     this.layers?.bodies.setPixelRatio(pixelRatio);
+    this.layers?.markers.setPixelRatio(pixelRatio);
     this.labelsDirty = true;
     if (this.rendering) this.renderNow();
   }
@@ -317,6 +320,21 @@ export class SkyScene {
     const n = this.frameTimes.length;
     const avg = n ? this.frameTimes.reduce((a, b) => a + b, 0) / n : 0;
     return { ...this.lastStats, fps: avg > 0 ? 1000 / avg : 0 };
+  }
+
+  /**
+   * 지평 좌표의 화면 자리(캔버스의 왼쪽 위에서 잰 CSS 픽셀). 이름표와 같은 카메라(원점, horizontalToScene)로 투영한다.
+   * 카메라 뒤거나 화면 밖이면 null.
+   */
+  projectHorizontal(h: Horizontal): { x: number; y: number } | null {
+    this.camera.updateMatrixWorld();
+    const v = new THREE.Vector3(...horizontalToScene(h));
+    if (v.clone().applyMatrix4(this.camera.matrixWorldInverse).z >= 0) return null; // 카메라 뒤
+    v.project(this.camera);
+    const x = ((v.x + 1) / 2) * this.width;
+    const y = ((1 - v.y) / 2) * this.height;
+    if (!(x >= 0 && x <= this.width && y >= 0 && y <= this.height)) return null;
+    return { x, y };
   }
 
   /** 기기가 허용하는 점 크기 상한(기기 픽셀, ALIASED_POINT_SIZE_RANGE). */
@@ -348,11 +366,12 @@ export class SkyScene {
     const stars = createStarField(this.data.stars, SKY_RADIUS, { glowScale: QUALITY_SETTINGS[this.quality].glowScale });
     const lines = createConstellationLines(this.data, SKY_RADIUS);
     const bodies = createBodiesLayer(SKY_RADIUS);
+    const markers = createTargetMarkers(SKY_RADIUS);
     const world = createWorldLayer({ climate: this.climate, quality: this.quality });
     world.setCharacter(this.character);
     world.setLight(this.groundLevel);
     const meteors = createMeteors(SKY_RADIUS * 0.9, this.random);
-    for (const layer of [stars, bodies]) {
+    for (const layer of [stars, bodies, markers]) {
       layer.setPixelRatio(this.pixelRatio);
       layer.setPointSizeLimit(this.pointSizeLimit);
     }
@@ -360,8 +379,8 @@ export class SkyScene {
     stars.setTwinkle(!this.reducedMotion);
     stars.setTime(this.clockSec);
     this.skyGroup.add(milkyWay.object, stars.object, lines.object);
-    this.scene.add(dome.object, bodies.object, world.object, meteors.object);
-    this.layers = { dome, milkyWay, stars, lines, bodies, world, meteors };
+    this.scene.add(dome.object, bodies.object, markers.object, world.object, meteors.object);
+    this.layers = { dome, milkyWay, stars, lines, bodies, markers, world, meteors };
     this.placeWorld();
     this.uploadMilkyWay();
     this.applyConditions();
@@ -423,10 +442,10 @@ export class SkyScene {
    */
   private dropLayers(disposeGpu: boolean): void {
     if (!this.layers) return;
-    const { dome, milkyWay, stars, lines, bodies, world, meteors } = this.layers;
+    const { dome, milkyWay, stars, lines, bodies, markers, world, meteors } = this.layers;
     this.skyGroup.remove(milkyWay.object, stars.object, lines.object);
-    this.scene.remove(dome.object, bodies.object, world.object, meteors.object);
-    if (disposeGpu) for (const layer of [dome, milkyWay, stars, lines, bodies, world, meteors]) layer.dispose();
+    this.scene.remove(dome.object, bodies.object, markers.object, world.object, meteors.object);
+    if (disposeGpu) for (const layer of [dome, milkyWay, stars, lines, bodies, markers, world, meteors]) layer.dispose();
     this.layers = null;
   }
 
@@ -467,6 +486,9 @@ export class SkyScene {
     this.layers.lines.setYears(years);
     this.layers.lines.setGain(gain);
     this.layers.bodies.setGain(gain);
+    // 표식은 별자리 선과 같은 세기로 흐려지고, 자리는 지평 좌표에서 다시 계산한다(천왕성·해왕성, 별의 고유운동).
+    this.layers.markers.setGain(gain);
+    this.layers.markers.update(place, when);
     this.labels.setNameGain(gain);
     this.applyLook();
 

@@ -1,15 +1,19 @@
+import { bodyState } from './astro/bodies';
+import { targetHorizontal } from './astro/target-position';
 import type { Place } from './astro/types';
 import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
+import { pickTargets, type Pickable } from './sky/pick-target';
 import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
 import type { SkyScene, View } from './sky/sky-scene';
 import { createConditionStore, initialConditions, type ConditionStore } from './state/conditions';
 import { loadEquipment, saveEquipment } from './state/equipment-store';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { loadSettings, saveSettings } from './state/settings';
+import { TARGETS } from './targets/targets';
 import { createControls, type Controls } from './ui/controls';
 import { createExploreHud } from './ui/explore-hud';
 import { startIdleFade } from './ui/idle-fade';
@@ -17,13 +21,14 @@ import { watchLayoutVars } from './ui/layout-vars';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
 import { createOverlays, type Overlays } from './ui/overlays';
+import { createTargetSheet } from './ui/target-sheet';
 import { watchPanelRects } from './ui/panel-rects';
 import { travelTo } from './ui/travel';
 
 /** 앱이 장면에 쓰는 것만. 시험에서는 가짜 장면을 넣는다. */
 export type AppScene = Pick<
   SkyScene,
-  'update' | 'setOptions' | 'setAdaptation' | 'setLabelOccluders' | 'resize' | 'setRendering' | 'setCameraPose' | 'setCharacter' | 'onBeforeRender'
+  'update' | 'setOptions' | 'setAdaptation' | 'setLabelOccluders' | 'resize' | 'setRendering' | 'setCameraPose' | 'setCharacter' | 'onBeforeRender' | 'projectHorizontal'
 >;
 
 export interface AppDeps {
@@ -97,6 +102,7 @@ export function createApp(deps: AppDeps): App {
   // 주의: Escape 는 controls 의 처리기(날짜 고르기를 먼저 닫음)가 조율자의 처리기보다 먼저 받아야 하므로
   // createControls 가 createOverlays 보다 먼저 와야 한다.
   let overlays: Overlays | null = null;
+  let onSkyTap: (xPx: number, yPx: number) => void = () => {};
   const controls = createControls({
     container,
     store,
@@ -146,8 +152,10 @@ export function createApp(deps: AppDeps): App {
   const keyboard = createKeyboardInput(win, win.document);
   const zones = createPointerZones({
     canvas,
-    stickEnabled: () => explorer?.state().mode === 'walk',
+    // 대상 시트 같은 sheet 가 열려 있는 동안에는 스틱을 내지 않는다(걷기는 멈춘다). 시선 끌기와 눌러 보기는 이어진다.
+    stickEnabled: () => explorer?.state().mode === 'walk' && !(overlays?.inputPaused() ?? false),
     onLook: (dx, dy) => explorer?.look(dx, dy),
+    onTap: (x, y) => onSkyTap(x, y),
   });
   disposers.push(() => keyboard.destroy(), () => zones.destroy());
   const reducedQuery = matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -178,10 +186,8 @@ export function createApp(deps: AppDeps): App {
   const ov = createOverlays({
     container,
     setSceneActive: (active) => scene.setRendering(active), // 그리기만. 입력은 모두 setInputActive 가 정한다.
-    setInputActive: (active) => {
-      keyboard.setEnabled(active);
-      zones.setEnabled(active);
-    },
+    // 키보드 걷기만 여기서 끈다. 포인터는 아래 구독이 맡는다: sheet 가 열려 있어도 하늘을 눌러 다른 대상을 고르거나 시트를 닫을 수 있어야 한다.
+    setInputActive: (active) => keyboard.setEnabled(active),
     coveredByScreen: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-right, .explore-hint')],
     coveredByModal: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock')],
   });
@@ -189,6 +195,9 @@ export function createApp(deps: AppDeps): App {
   disposers.push(() => ov.destroy());
   disposers.push(
     ov.subscribe(() => {
+      // 화면과 modal 은 포인터 입력도 모두 막는다. sheet 는 걷기(스틱)만 멈춘다.
+      zones.setEnabled(!(ov.anyScreenOpen() || ov.anyModalOpen()));
+      if (ov.inputPaused()) zones.releaseStick();
       controls.setCompact(ov.needsCompactBottom());
       controls.syncMap();
     }),
@@ -226,6 +235,40 @@ export function createApp(deps: AppDeps): App {
   disposers.push(() => map.destroy());
   // 마지막 장소가 내 위치였으면 위치를 다시 묻지 않고 저장된 반올림 좌표로 시작한다(P9).
   if (store.get().place.id === MY_LOCATION_ID) map.setMyPlace(store.get().place);
+  // 대상 시트(작업 7): 하늘에서 누른 것이 무엇인지 알려 준다.
+  const sheet = createTargetSheet({
+    container,
+    store,
+    overlays: ov,
+    onObserve: (targetId) => {
+      store.setTarget(targetId);
+      // 작업 10: 접안경 화면은 아직 없다. 접안경을 여는 일은 여기에 더한다.
+      sheet.hide();
+    },
+    onGoTo: (instant) => {
+      controls.stopPlayback();
+      store.setInstant(instant);
+    },
+    onOpenMap: () => map.open(),
+  });
+  disposers.push(() => sheet.destroy());
+  /** 하늘을 눌렀다: 누른 자리 가까이의 대상(없으면 시트를 닫는다). 지평선 위의 모든 대상과 해가 누를 수 있는 점이다. */
+  onSkyTap = (xPx, yPx) => {
+    if (ov.anyScreenOpen() || ov.anyModalOpen()) return;
+    const { place, instant } = store.get();
+    const points: Pickable[] = [];
+    const add = (id: string, h: { azDeg: number; altDeg: number }) => {
+      if (h.altDeg < 0) return;
+      const p = scene.projectHorizontal(h);
+      if (p) points.push({ id, x: p.x, y: p.y });
+    };
+    for (const t of TARGETS) add(t.id, targetHorizontal(t, place, instant));
+    add('sun', bodyState('sun', place, instant).horizontal);
+    const ids = pickTargets(points, xPx, yPx);
+    if (ids.length > 0) sheet.show(ids);
+    else sheet.hide();
+  };
+
   // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.
   disposers.push(watchLayoutVars(container));
 

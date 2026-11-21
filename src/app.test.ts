@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, type App, type AppScene } from './app';
+import { bodyState } from './astro/bodies';
+import { targetHorizontal } from './astro/target-position';
+import type { Horizontal } from './astro/types';
 import { PLACES } from './data/places';
+import { targetById } from './targets/targets';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
 import { LAST_PLACE_KEY } from './state/last-place';
@@ -24,6 +28,7 @@ function fakeScene() {
     setRendering: vi.fn(),
     setCameraPose: vi.fn<(p: CameraPose) => void>(),
     setCharacter: vi.fn(),
+    projectHorizontal: vi.fn<(h: Horizontal) => { x: number; y: number } | null>(() => null),
     onBeforeRender: vi.fn((l: (dtMs: number) => void) => {
       listeners.add(l);
       return () => void listeners.delete(l);
@@ -433,5 +438,117 @@ describe('createApp: equipment and target', () => {
     expect(storage.data.has(EQUIPMENT_KEY)).toBe(false);
     app.store.setEquipment(scope);
     expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toEqual(scope);
+  });
+});
+
+describe('createApp: tapping targets in the sky (task 7)', () => {
+  beforeEach(() => start());
+
+  /** 마우스로 눌렀다 뗀다(터치의 왼쪽 45%는 스틱이므로). */
+  function tap(x: number, y: number, moveTo?: [number, number]) {
+    const fire = (type: string, px: number, py: number) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX: px, clientY: py });
+      Object.defineProperty(e, 'pointerId', { value: 7 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    };
+    fire('pointerdown', x, y);
+    if (moveTo) fire('pointermove', moveTo[0], moveTo[1]);
+    fire('pointerup', ...(moveTo ?? [x, y]));
+  }
+  const sheetShown = () => {
+    const el = document.querySelector<HTMLElement>('.target-sheet');
+    return !!el && !el.hidden;
+  };
+  /** 가짜 장면이 토성의 지금 방향에 (300, 200) 을 주게 한다. */
+  function placeSaturnAt300x200() {
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById('saturn')!, place, instant);
+    expect(want.altDeg).toBeGreaterThan(0);
+    fake.scene.projectHorizontal.mockImplementation((h) =>
+      Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null,
+    );
+  }
+
+  test('tapping Saturn opens the sheet; 관측 sets the target and closes the sheet', () => {
+    placeSaturnAt300x200();
+    tap(305, 203);
+    expect(sheetShown()).toBe(true);
+    expect(q('.target-sheet').textContent).toContain('토성');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    click(byText('관측', q('.target-sheet')));
+    expect(app.store.get().targetId).toBe('saturn');
+    expect(sheetShown()).toBe(false);
+  });
+
+  test('tapping a spot with no target closes the sheet', () => {
+    placeSaturnAt300x200();
+    tap(300, 200);
+    expect(sheetShown()).toBe(true);
+    tap(700, 100);
+    expect(sheetShown()).toBe(false);
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+  });
+
+  test('a 30 px drag does not open the sheet and still turns the view', () => {
+    placeSaturnAt300x200();
+    const before = app.explorer.state().view.azDeg;
+    tap(300, 200, [330, 200]);
+    expect(sheetShown()).toBe(false);
+    expect(app.explorer.state().view.azDeg).not.toBe(before);
+  });
+
+  test('with a screen open the tap does not open the sheet', () => {
+    placeSaturnAt300x200();
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(true);
+    tap(300, 200);
+    expect(sheetShown()).toBe(false);
+  });
+
+  test('the sun is a tappable point and shows only the warning', () => {
+    app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 정오
+    const { place, instant } = app.store.get();
+    const sun = bodyState('sun', place, instant).horizontal;
+    expect(sun.altDeg).toBeGreaterThan(0);
+    // 해의 방향만 (500, 100) 에 놓고 나머지는 화면 밖에 둔다.
+    fake.scene.projectHorizontal.mockImplementation((h) =>
+      Math.abs(h.azDeg - sun.azDeg) < 1e-6 && Math.abs(h.altDeg - sun.altDeg) < 1e-6 ? { x: 500, y: 100 } : null,
+    );
+    tap(500, 100);
+    expect(sheetShown()).toBe(true);
+    expect(q('.target-sheet').textContent).toContain('절대 안 돼');
+    expect(document.querySelector('.target-sheet .ts-observe:not([hidden])')).toBeNull();
+    expect(app.store.get().targetId).toBeNull();
+  });
+
+  test('while the sheet is open walking is paused but looking around and tapping still work', () => {
+    placeSaturnAt300x200();
+    tap(300, 200);
+    key('keydown', 'KeyW');
+    fake.frame(250);
+    expect(walker().z).toBe(SITE.z);
+    key('keyup', 'KeyW');
+    const az = app.explorer.state().view.azDeg;
+    tap(600, 300, [640, 300]);
+    expect(app.explorer.state().view.azDeg).not.toBe(az);
+    expect(sheetShown()).toBe(true); // 끌기는 시트를 닫지 않는다
+  });
+
+  test('the go-to button stops playback first and then moves the instant', () => {
+    app.store.setInstant(new Date('2026-11-20T07:30:00Z')); // 서울 16:30: 해가 아직 떠 있어 하늘이 밝고, 토성은 이미 떠 있다
+    placeSaturnAt300x200();
+    tap(300, 200);
+    const go = document.querySelector<HTMLButtonElement>('.target-sheet .ts-goto')!;
+    expect(go.hidden).toBe(false);
+    const stop = vi.spyOn(app.controls, 'stopPlayback');
+    const instants: number[] = [];
+    app.store.subscribe((c, changed) => changed.instant && instants.push(c.instant.getTime()));
+    const before = app.store.get().instant.getTime();
+    click(go);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(instants).toHaveLength(1);
+    expect(instants[0]).toBeGreaterThan(before);
+    expect(sheetShown()).toBe(true);
   });
 });
