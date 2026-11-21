@@ -193,3 +193,137 @@ describe('isValidComparison', () => {
     expect(isValidComparison({ ...r, b: { ...r.b, place: { ...busan } } })).toBe(false);
   });
 });
+
+function deepFreeze<T>(x: T): T {
+  if (typeof x === 'object' && x !== null) {
+    Object.freeze(x);
+    for (const v of Object.values(x)) deepFreeze(v);
+  }
+  return x;
+}
+
+describe('fix round 1', () => {
+  const when = '2026-11-21T13:00:00.000Z';
+  const later = '2026-11-22T12:00:00.000Z';
+  const moon = { type: 'target', id: 'moon' } as const;
+
+  it('normalizePair 는 멱등이다', () => {
+    const a = state({ equipment: scope, zoom: 4, view: { azDeg: 1, altDeg: 2, fovDeg: 30, mode: 'walk' } });
+    const b = state({ place: { ...busan } });
+    for (const [kind, aim] of [['sky', 'sameDirection'], ['sky', 'sameSubject'], ['eyepiece', null]] as const) {
+      const once = normalizePair(kind, aim, a, b);
+      expect(normalizePair(kind, aim, once.a, once.b)).toEqual(once);
+    }
+  });
+  it('깊게 얼린 a, b 도 바꾸지 않는다', () => {
+    const a = deepFreeze(state({ equipment: scope, zoom: 4 }));
+    const b = deepFreeze(state({ place: { ...busan } }));
+    expect(() => normalizePair('sky', 'sameDirection', a, b)).not.toThrow();
+    expect(() => normalizePair('eyepiece', null, a, b)).not.toThrow();
+    expect(() => makeComparison('r', when, 'sky', { type: 'sky' }, 'sameDirection', a, b)).not.toThrow();
+  });
+  it('variesOf 는 맞추지 않은 입력도 같은 답을 준다', () => {
+    const a = state();
+    const b = state({ place: { ...busan }, equipment: scope, targetId: 'jupiter', zoom: 16, options: { lines: false, names: true } });
+    const n = normalizePair('sky', 'sameSubject', a, b);
+    expect(variesOf('sky', a, b)).toBe('place');
+    expect(variesOf('sky', n.a, n.b)).toBe('place');
+    const e = state({ place: { ...busan }, equipment: scope });
+    const ne = normalizePair('eyepiece', null, a, e);
+    expect(variesOf('eyepiece', a, e)).toBe(variesOf('eyepiece', ne.a, ne.b));
+  });
+  it('접안 비교: 달 맨눈과 한 시간 뒤 망원경 목성은 null', () => {
+    const b = state({ targetId: 'jupiter', equipment: scope, instantIso: '2026-11-21T13:00:00.000Z' });
+    expect(makeComparison('r', when, 'eyepiece', moon, null, state(), b)).toBeNull();
+    expect(makeComparison('r', when, 'eyepiece', moon, null, state(), state({ equipment: scope, instantIso: later }))).toBeNull();
+    expect(makeComparison('r', when, 'eyepiece', moon, null, state(), state({ equipment: scope, place: { ...busan } }))).toBeNull();
+  });
+  it('접안 비교: 시선·확대·표시 설정은 조용히 맞춘다', () => {
+    const b = state({ equipment: scope, zoom: 16, options: { lines: false, names: true }, view: { azDeg: 5, altDeg: 5, fovDeg: 40, mode: 'walk' } });
+    const r = makeComparison('r', when, 'eyepiece', moon, null, state(), b)!;
+    expect(r.b.view).toEqual(state().view);
+    expect(r.b.zoom).toBe(1);
+  });
+  it('하늘 비교: 장비·대상이 달라도 맞춰서 만든다', () => {
+    const r = makeComparison('r', when, 'sky', { type: 'sky' }, 'sameDirection', state(),
+      state({ instantIso: later, equipment: scope, targetId: 'jupiter' }));
+    expect(r!.b.equipment).toEqual({ kind: 'eye' });
+    expect(r!.b.targetId).toBe('moon');
+  });
+  it("instant 비교: b.place 가 id·이름만 달라도 만든 뒤 a.place 와 같다", () => {
+    const b = state({ instantIso: later, place: { ...seoul, id: 'other', nameKo: '다른', elevationM: 5 } });
+    const r = makeComparison('r', when, 'sky', { type: 'sky' }, 'sameDirection', state(), b)!;
+    expect(r.varies).toBe('instant');
+    expect(r.b.place).toEqual(r.a.place);
+    expect(isValidComparison(r)).toBe(true);
+  });
+  it("place 비교: b 는 자기 장소를 지킨다", () => {
+    const r = makeComparison('r', when, 'sky', { type: 'sky' }, 'sameDirection', state(), state({ place: { ...busan } }))!;
+    expect(r.b.place).toEqual(busan);
+  });
+
+  describe('isValidComparison 변조', () => {
+    const inst = () => makeComparison('r', when, 'sky', { type: 'sky' }, 'sameDirection', state(), state({ instantIso: later }))!;
+    const eq = () => makeComparison('r', when, 'eyepiece', moon, null, state(), state({ equipment: scope }))!;
+
+    it("'instant' 인데 순간이 같다", () => {
+      const r = inst();
+      expect(isValidComparison({ ...r, b: { ...r.b, instantIso: r.a.instantIso } })).toBe(false);
+    });
+    it('표시 설정이 다르다', () => {
+      const r = inst();
+      expect(isValidComparison({ ...r, b: { ...r.b, options: { lines: false, names: true } } })).toBe(false);
+    });
+    it("'instant' 인데 장소 id 만 다르다", () => {
+      const r = inst();
+      expect(isValidComparison({ ...r, b: { ...r.b, place: { ...r.b.place, id: 'x' } } })).toBe(false);
+    });
+    it('장비 비교인데 순간이 다르다', () => {
+      const r = eq();
+      expect(isValidComparison({ ...r, b: { ...r.b, instantIso: later } })).toBe(false);
+    });
+    it("'equipment' 인데 장비가 같다", () => {
+      const r = eq();
+      expect(isValidComparison({ ...r, b: { ...r.b, equipment: { kind: 'eye' } } })).toBe(false);
+    });
+    it('sameDirection 에 대상·별자리 대상', () => {
+      const r = inst();
+      expect(isValidComparison({ ...r, subject: moon })).toBe(false);
+      expect(isValidComparison({ ...r, subject: { type: 'constellation', iau: 'Ori' } })).toBe(false);
+    });
+    it('sameSubject 에 하늘 대상', () => {
+      const r = inst();
+      expect(isValidComparison({ ...r, aim: 'sameSubject' })).toBe(false);
+    });
+    it('장비 비교의 대상 id 가 상태의 targetId 와 다르다', () => {
+      const r = eq();
+      expect(isValidComparison({ ...r, subject: { type: 'target', id: 'jupiter' } })).toBe(false);
+    });
+    it('장비 비교에 aim 이 있다', () => {
+      expect(isValidComparison({ ...eq(), aim: 'sameSubject' })).toBe(false);
+    });
+    it('하늘 비교에서는 대상 id 와 targetId 가 독립이다', () => {
+      const r = makeComparison('r', when, 'sky', { type: 'target', id: 'jupiter' }, 'sameSubject', state(), state({ instantIso: later }))!;
+      expect(isValidComparison(r)).toBe(true);
+      const c = makeComparison('r', when, 'sky', { type: 'constellation', iau: 'Ori' }, 'sameSubject', state({ targetId: null }), state({ targetId: null, instantIso: later }))!;
+      expect(isValidComparison(c)).toBe(true);
+    });
+  });
+
+  it('대소문자만 다른 시간대는 parseRecord 뒤에 같은 장소로 본다', () => {
+    const r = inst0();
+    const raw = JSON.parse(JSON.stringify(r));
+    raw.b.place.timeZone = 'asia/seoul';
+    const parsed = parseRecord(raw);
+    expect(parsed).not.toBeNull();
+    if (parsed?.kind !== 'comparison') throw new Error('not a comparison');
+    expect(parsed.a.place.timeZone).toBe(parsed.b.place.timeZone);
+    expect(diffStates(parsed.a, parsed.b).place).toBe(false);
+    expect(isValidComparison(parsed)).toBe(true);
+  });
+});
+
+function inst0() {
+  return makeComparison('r', '2026-11-21T13:00:00.000Z', 'sky', { type: 'sky' }, 'sameDirection', state(),
+    state({ instantIso: '2026-11-22T12:00:00.000Z' }))!;
+}
