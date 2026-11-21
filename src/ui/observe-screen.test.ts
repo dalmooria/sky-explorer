@@ -407,6 +407,8 @@ describe('수치', () => {
     expect(r['사출동공']).toMatchObject({ value: '7.0mm', basis: '가정' });
     expect(r['집광력']).toMatchObject({ value: '눈의 1배', basis: '가정' });
     expect(r['가장 작은 세부']).toMatchObject({ value: '120″', basis: '가정' });
+    // 값이 아니라 "해당 없어"라는 말이라 근거를 달지 않는다(재검토 N5)
+    expect(r['최대 유효 배율']).toMatchObject({ value: '맨눈이라 해당 없어', basis: '' });
     expect(r['분해능']).toMatchObject({ basis: '가정' });
     expect(r['한계 등급']).toMatchObject({ value: '6.5등급', basis: '가정' });
     expect(r['실제 시야']).toMatchObject({ value: '60.00° (3600′)', basis: '가정' });

@@ -436,7 +436,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setRow('가장 작은 세부', arcsecText(o.smallestDetailArcsec), b.smallestDetail);
     setRow('한계 등급', `${o.limitingMag.toFixed(1)}등급`, b.limitingMag);
     setRow('지금 하늘에서의 한계 등급', `${minus(limitingMag.toFixed(1))}등급`, 'assumed');
-    setRow('최대 유효 배율', isEye ? '맨눈이라 해당 없어' : `${Math.round(o.maxUsefulMagnification)}배`, b.maxUsefulMagnification);
+    setRow('최대 유효 배율', isEye ? '맨눈이라 해당 없어' : `${Math.round(o.maxUsefulMagnification)}배`, isEye ? null : b.maxUsefulMagnification); // "해당 없어"는 값이 아니다
     setRow('상의 방향', ORIENTATION_TEXT[o.orientation], b.orientation);
     const mag = apparentMagnitude(t, place, when);
     setRow('대상의 밝기', mag.value, mag.basis);
