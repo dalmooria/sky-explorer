@@ -1,17 +1,37 @@
 import type { Explorer, ExplorerState } from '../explore/explorer';
 import type { SkyScene } from '../sky/sky-scene';
+import type { ConditionStore } from '../state/conditions';
 import { SYSTEM_FONT } from '../sky/labels';
 import './debug-overlay.css';
 
-/**
- * `?debug=1` 전용 화면 구석 표시: 프레임 수, 그리기 호출 수, 삼각형 수, 점 크기 상한,
- * 그리고 WEBGL_lose_context 로 컨텍스트를 잃게 했다가 되살리는 버튼.
- */
 /** 시점(walk/sky)과 캐릭터 좌표(미터, 소수 첫째 자리). */
 export function formatExplorerLine(s: ExplorerState): string {
   return `시점 ${s.mode} · x ${s.walker.x.toFixed(1)} z ${s.walker.z.toFixed(1)}`;
 }
 
+/** `?debug=1` 에서만 자동 브라우저 시험용 `window.__sky` 를 단다. 아니면 아무것도 하지 않는다. */
+export interface DebugHookParts {
+  scene: SkyScene;
+  store: ConditionStore;
+  explorer: Explorer;
+}
+
+export function installDebugHook(win: { __sky?: DebugHooks }, debug: boolean, parts: DebugHookParts): void {
+  if (!debug) return;
+  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer };
+}
+
+export interface DebugHooks {
+  scene: SkyScene;
+  stats: () => ReturnType<SkyScene['stats']>;
+  store: ConditionStore;
+  explorer: Explorer;
+}
+
+/**
+ * `?debug=1` 전용 화면 구석 표시: 프레임 수, 그리기 호출 수, 삼각형 수, 점 크기 상한,
+ * 그리고 WEBGL_lose_context 로 컨텍스트를 잃게 했다가 되살리는 버튼.
+ */
 export function createDebugOverlay(
   container: HTMLElement,
   canvas: HTMLCanvasElement,

@@ -20,7 +20,7 @@ import type { Place } from './astro/types';
 import { PLACES } from './data/places';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
 import { createMyLocationSession } from './ui/my-location-session';
-import { createDebugOverlay } from './ui/debug-overlay';
+import { createDebugOverlay, installDebugHook, type DebugHooks } from './ui/debug-overlay';
 import { startIdleFade } from './ui/idle-fade';
 import { watchPanelRects } from './ui/panel-rects';
 import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
@@ -28,12 +28,7 @@ import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 declare global {
   interface Window {
     /** `?debug=1` 에서만: 자동 브라우저 시험용. */
-    __sky?: {
-      scene: SkyScene;
-      stats: () => ReturnType<SkyScene['stats']>;
-      store: ConditionStore;
-      explorer: Explorer;
-    };
+    __sky?: DebugHooks;
   }
 }
 
@@ -168,10 +163,8 @@ async function start(): Promise<void> {
   // 한동안 입력이 없으면 조작 도구를 흐리게(작업 9의 도구가 `.idle-fade` 를 단다).
   startIdleFade(document.body);
 
-  if (debug) {
-    createDebugOverlay(document.body, canvas, scene, exp);
-    window.__sky = { scene, stats: () => scene.stats(), store, explorer: exp };
-  }
+  if (debug) createDebugOverlay(document.body, canvas, scene, exp);
+  installDebugHook(window, debug, { scene, store, explorer: exp });
 }
 
 void runStartup(document.body, start);

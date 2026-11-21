@@ -2,9 +2,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { SkyScene } from '../sky/sky-scene';
 import { createControls } from './controls';
-import { createDebugOverlay, formatExplorerLine } from './debug-overlay';
+import { createDebugOverlay, formatExplorerLine, installDebugHook, type DebugHooks } from './debug-overlay';
 import type { Explorer } from '../explore/explorer';
-import { createConditionStore, initialConditions } from '../state/conditions';
+import { createConditionStore, type ConditionStore, initialConditions } from '../state/conditions';
 
 const fakeCanvas = {
   getContext: () => null,
@@ -76,7 +76,16 @@ describe('debug overlay explorer line', () => {
     expect(document.querySelector('.debug-overlay pre')!.textContent).not.toContain('시점');
   });
 
-  test('window.__sky is absent unless ?debug=1 (main.ts only assigns it under the debug flag)', () => {
-    expect((window as { __sky?: unknown }).__sky).toBeUndefined();
+  test('installDebugHook sets window.__sky with scene, store, explorer and stats only when debug is on', () => {
+    const win: { __sky?: DebugHooks } = {};
+    const store = {} as ConditionStore;
+    const explorer = fakeExplorer('walk', 0, 0);
+    installDebugHook(win, false, { scene: fakeScene, store, explorer });
+    expect(win.__sky).toBeUndefined();
+    installDebugHook(win, true, { scene: fakeScene, store, explorer });
+    expect(win.__sky?.scene).toBe(fakeScene);
+    expect(win.__sky?.store).toBe(store);
+    expect(win.__sky?.explorer).toBe(explorer);
+    expect(win.__sky?.stats().fps).toBe(60);
   });
 });
