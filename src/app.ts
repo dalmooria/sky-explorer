@@ -10,6 +10,8 @@ import { createKeyboardInput } from './input/keyboard';
 import { normalizePair } from './compare/compare';
 import { captureState, createRecordFactory, type RecordFactory } from './journal/capture';
 import { createJournalStore, type JournalStore, type SaveResult } from './journal/journal-store';
+import { checkReferences, type JournalRecord, type ObservationRecord, type SavedState } from './journal/record';
+import { differingConditions, placeOf, planReplay, recordsNote, REPLAY_FAIL_TEXT, STALE_TEXT } from './journal/replay';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
 import { allConstellationSkies, constellationOfHip } from './sky/constellation-geometry';
@@ -42,7 +44,7 @@ import { createTargetSheet } from './ui/target-sheet';
 import { createTelescopePrompt } from './ui/telescope-prompt';
 import { createToast, type Toast } from './ui/toast';
 import { visiblePanelRects, watchPanelRects } from './ui/panel-rects';
-import { createSkyCompare, type SkyCompare } from './ui/sky-compare';
+import { createSkyCompare, objectParticle, SKY_COMPARE_TEXT, type SkyCompare } from './ui/sky-compare';
 import { createSkyCompareView } from './ui/sky-compare-view';
 import { travelTo } from './ui/travel';
 
@@ -118,6 +120,10 @@ export interface App {
   compareScreen: CompareScreen;
   /** 하늘 비교(작업 16): 처음의 하늘과 지금의 하늘. 하늘 자료가 없으면 null. 다시 보기와 미션이 같은 것을 쓴다. */
   skyCompare: SkyCompare | null;
+  /** 다시 보기(작업 17): 기록의 조건과 시선을 넣고 알맞은 화면을 연다. 지금 자료에 없는 것이 있으면 아무것도 바꾸지 않고 알린다. 도감 화면의 "다시 보기"가 부른다. */
+  replay(record: JournalRecord): void;
+  /** 이전 기록과 나란히(작업 17): 같은 대상의 두 관측 기록을 비교 화면에 나란히. 조건은 바꾸지 않는다. */
+  compareRecords(older: ObservationRecord, newer: ObservationRecord): void;
   destroy(): void;
 }
 
@@ -141,12 +147,8 @@ const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], strin
 };
 const JUST_RECORDED_TEXT = '방금 기록했어.';
 
-/** 목적격 조사: 마지막 글자에 받침이 있으면 "을", 없으면 "를". 한글이 아니면 "를". */
-export function objectParticle(word: string): '을' | '를' {
-  const code = word.trim().charCodeAt(word.trim().length - 1);
-  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 === 0 ? '를' : '을';
-  return '를';
-}
+/** 목적격 조사 "을/를"(정의는 sky-compare.ts 한 곳). */
+export { objectParticle };
 
 /** id 의 꼬리에 쓰는 무작위: 가능하면 crypto.getRandomValues, 없으면 Math.random. */
 function secureRandom(): number {
@@ -489,6 +491,8 @@ export function createApp(deps: AppDeps): App {
     now: deps.now,
     win,
     returnFocus: () => hud.menuButton.focus(),
+    onReplay: (record) => replay(record),
+    onCompareRecords: (older, newer) => compareRecords(older, newer),
   });
   disposers.push(() => journalScreen.destroy());
   const openJournal = () => journalScreen.open();
@@ -521,6 +525,8 @@ export function createApp(deps: AppDeps): App {
   const compareButton = () => container.querySelector<HTMLElement>('.os-compare-btn');
   /** 열려 있는 비교 화면의 방식(닫혀 있으면 null). equipment 방식에서만 조건이 바뀌면 닫는다. */
   let compareMode: 'equipment' | 'records' | null = null;
+  /** 사용자가 비교 화면을 닫으면 돌아갈 곳: 장비 비교는 접안경 화면, 다시 본 장비 비교는 하늘, 나란히 본 두 기록은 도감. */
+  let compareReturn: 'observe' | 'sky' | 'journal' = 'observe';
   const compareScreen = createCompareScreen({
     container,
     overlays: ov,
@@ -538,10 +544,16 @@ export function createApp(deps: AppDeps): App {
     },
     onClosed: (reason, zoom) => {
       const mode = compareMode;
+      const back = compareReturn;
       compareMode = null;
+      compareReturn = 'observe';
       playbackLock('equipment', false); // 하늘 비교가 잡고 있으면 잠금은 그대로다
       // 사용자가 닫았으면 그 대상의 접안경 화면으로 돌아간다(초점은 대상 이름). 다른 화면에 밀렸거나 앱이 닫았으면 그대로.
-      if (reason === 'user' && mode === 'equipment') observeScreen.open({ zoom });
+      // 다시 본 장비 비교는 하늘로(초점은 하늘 캔버스), 나란히 본 두 기록은 도감의 관측 대상으로(초점은 도감 제목).
+      if (reason !== 'user') return;
+      if (back === 'journal') journalScreen.open('targets');
+      else if (back === 'sky') canvas.focus();
+      else if (mode === 'equipment') observeScreen.open({ zoom });
     },
   });
   disposers.push(() => {
@@ -571,6 +583,7 @@ export function createApp(deps: AppDeps): App {
     const pair = normalizePair('eyepiece', null, a, b);
     playbackLock('equipment', true);
     compareMode = 'equipment';
+    compareReturn = 'observe';
     // 비교 화면이 열리면 조율자가 접안경 화면을 'replaced' 로 닫는다(그 화면의 돌아가기는 일어나지 않는다).
     compareScreen.open({ mode: 'equipment', target, a: pair.a, b: pair.b, saveable: true });
   }
@@ -676,6 +689,74 @@ export function createApp(deps: AppDeps): App {
     info?.hide();
     skyCompare.start(aim, subject);
   }
+  // ---- 다시 보기와 두 기록 나란히(작업 17)
+  const knownConstellations = { constellations: new Set((deps.sky?.constellations ?? []).map((c) => c.iau)) as ReadonlySet<string> };
+  /** 다시 보기와 나란히 보기 앞에: 도감과 열린 시트를 닫고, 돌고 있던 하늘 비교를 멈춘다. */
+  function leaveForReplay(): void {
+    journalScreen.close();
+    menu?.close();
+    sheet?.hide();
+    info?.hide();
+    if (skyCompare?.active()) skyCompare.stop();
+  }
+  /** 기록의 네 조건을 한 번에(구독자는 한 번만 불린다), 표시 설정과 시선을 맞춘다. 위치는 묻지 않는다(기록의 좌표로 장소를 만든다). */
+  function applyState(s: SavedState): void {
+    controls.stopPlayback();
+    store.setAll({ place: placeOf(s.place), instant: new Date(s.instantIso), equipment: s.equipment, targetId: s.targetId });
+    controls.setOptions({ ...s.options });
+    exp.setView({ azDeg: s.view.azDeg, altDeg: s.view.altDeg, fovDeg: s.view.fovDeg }, s.view.mode);
+  }
+  function replay(record: JournalRecord): void {
+    const plan = planReplay(record, knownConstellations);
+    if (!plan.ok) {
+      toast.show(REPLAY_FAIL_TEXT[plan.reason]);
+      return;
+    }
+    leaveForReplay();
+    let said: string | null = null;
+    if (plan.open === 'observe') {
+      applyState(plan.apply);
+      // 해 가까이·지평선 아래는 관측 화면이 지금의 규칙으로 다시 판단한다
+      observeScreen.open({ zoom: plan.apply.zoom });
+    } else if (plan.open === 'sky') {
+      applyState(plan.apply);
+      if (record.kind === 'found') {
+        const name = deps.sky?.constellations.find((c) => c.iau === record.iau)?.nameKo ?? record.iau;
+        said = `${name}${objectParticle(name)} 찾았던 하늘이야.`;
+      }
+    } else if (plan.open === 'eyepieceCompare') {
+      const target = targetById(plan.targetId);
+      applyState(plan.a); // 조건을 먼저 넣는다: 넣는 동안 비교 화면은 아직 닫혀 있어 "조건이 바뀌어 닫기"가 일어나지 않는다
+      if (target) {
+        playbackLock('equipment', true);
+        compareMode = 'equipment';
+        compareReturn = 'sky';
+        compareScreen.open({ mode: 'equipment', target, a: plan.a, b: plan.b, saveable: false, note: SKY_COMPARE_TEXT.replay });
+      }
+    } else {
+      applyState(plan.apply);
+      skyCompare?.start(plan.aim, plan.subject, plan.frozen);
+    }
+    if (plan.stale) said = said === null ? STALE_TEXT : `${said} ${STALE_TEXT}`;
+    if (said !== null) toast.show(said);
+  }
+  function compareRecords(older: ObservationRecord, newer: ObservationRecord): void {
+    const problem = checkReferences(older, knownConstellations) ?? checkReferences(newer, knownConstellations);
+    const target = targetById(newer.targetId);
+    if (problem !== null || !target || older.targetId !== newer.targetId) {
+      toast.show(REPLAY_FAIL_TEXT[problem ?? 'unknownTarget']);
+      return;
+    }
+    leaveForReplay();
+    compareMode = 'records';
+    compareReturn = 'journal';
+    // 두 기록은 맞추지 않는다: 칸마다 자기 장소·순간·장비로 그린다(해 가까이·지평선 아래도 비교 화면이 지금의 규칙으로)
+    compareScreen.open({
+      mode: 'records', target, a: structuredClone(older.state), b: structuredClone(newer.state), saveable: false,
+      note: recordsNote(differingConditions(older.state, newer.state)),
+    });
+  }
+
   const namedStars = skyData ? skyData.stars.filter((st) => skyData.names.has(st.id)) : [];
   /** 하늘을 눌렀다: 누른 자리 가까이의 대상(없으면 시트를 닫는다). 지평선 위의 모든 대상과 해가 누를 수 있는 점이다. */
   onSkyTap = (xPx, yPx) => {
@@ -744,6 +825,8 @@ export function createApp(deps: AppDeps): App {
     get skyCompare() {
       return skyCompare;
     },
+    replay: (record) => replay(record),
+    compareRecords: (older, newer) => compareRecords(older, newer),
     destroy() {
       for (const d of disposers.splice(0).reverse()) d();
     },

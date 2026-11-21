@@ -3,9 +3,9 @@ import { diffStates, normalizePair, variesOf } from '../compare/compare';
 import { describeDifference, toPlace, type DifferenceLine } from '../compare/difference';
 import { aimAtSubject } from '../compare/subject';
 import type { SkyData } from '../data/load';
-import { placeById } from '../data/places';
 import type { Explorer } from '../explore/explorer';
 import { captureState, type RecordFactory } from '../journal/capture';
+import { placeOf } from '../journal/replay';
 import type { JournalStore } from '../journal/journal-store';
 import type { Aim, SavedPlace, SavedState, Subject, Varies } from '../journal/record';
 import type { SkyScene, StillRequest } from '../sky/sky-scene';
@@ -122,13 +122,6 @@ export const objectParticle = (word: string): '을' | '를' => (hasFinalConsonan
 function localText(s: SavedState): string {
   const l = instantToLocal(s.place.timeZone, new Date(s.instantIso));
   return `${l.year}-${pad2(l.month)}-${pad2(l.day)} ${pad2(l.hour)}:${pad2(l.minute)}`;
-}
-
-/** 기록의 장소를 조건의 장소로: 도시 목록에 같은 곳이 있으면 그 객체(기후대 포함), 아니면 여섯 필드 그대로. */
-export function restorePlace(p: SavedPlace): Place {
-  const city = placeById(p.id);
-  if (city && city.latDeg === p.latDeg && city.lonDeg === p.lonDeg && city.timeZone === p.timeZone) return city;
-  return toPlace(p);
 }
 
 /** 겨누고 찍는 데 쓰는 장소: 내 위치는 captureState 와 같이 0.1° 로 반올림하고 고도 0(저장되는 값과 같은 자리에서 겨눈다). */
@@ -479,8 +472,8 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     const a = replay ? structuredClone(frozen) : liveState();
     const s: Session = {
       aim, subject: structuredClone(subject), a,
-      aPlace: replay ? restorePlace(a.place) : aimPlace(store.get().place),
-      undoPlace: replay ? restorePlace(a.place) : store.get().place,
+      aPlace: replay ? placeOf(a.place) : aimPlace(store.get().place),
+      undoPlace: replay ? placeOf(a.place) : store.get().place,
       replay, offs: [], els: null as unknown as Bar,
     };
     // 다시 보기의 같은 방향: 기록한 방향으로 연다(부르는 쪽이 잊지 않게 여기서)
