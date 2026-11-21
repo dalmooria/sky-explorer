@@ -470,6 +470,53 @@ describe('createApp: equipment bag (task 8)', () => {
   });
 });
 
+describe('createApp: equipment bag, closing and input (fix round 1)', () => {
+  test('aria-expanded is false after an Escape close and after a parent close', () => {
+    start();
+    const eq = q('.ctl-equipment');
+    click(eq);
+    expect(eq.getAttribute('aria-expanded')).toBe('true');
+    escape();
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(eq.getAttribute('aria-expanded')).toBe('false');
+    click(eq);
+    expect(eq.getAttribute('aria-expanded')).toBe('true');
+    click(q('.ctl-place')); // 지도가 열리면 가방은 'parent' 로 닫힌다
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(eq.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('walking input is paused while the bag is open and resumes when it closes', () => {
+    start();
+    const eq = q('.ctl-equipment');
+    const before = app.explorer.state();
+    click(eq);
+    expect(app.overlays.inputPaused()).toBe(true);
+    key('keydown', 'KeyW');
+    fake.frame(16, 30);
+    key('keyup', 'KeyW');
+    expect(app.explorer.state()).toEqual(before);
+    click(eq);
+    expect(app.overlays.inputPaused()).toBe(false);
+    // 대조: 가방이 닫히면 같은 입력이 걷게 한다.
+    key('keydown', 'KeyW');
+    fake.frame(16, 30);
+    key('keyup', 'KeyW');
+    expect(app.explorer.state()).not.toEqual(before);
+  });
+
+  test('the bag open over the map is closed when 내 위치 opens its dialog', () => {
+    start();
+    click(q('.ctl-place')); // 지도
+    click(q('.ctl-equipment'));
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    click(q('.map-mine-btn'));
+    expect(app.overlays.anyModalOpen()).toBe(true);
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(q('.equipment-bag').hidden).toBe(true);
+  });
+});
+
 describe('createApp: tapping targets in the sky (task 7)', () => {
   beforeEach(() => start());
 

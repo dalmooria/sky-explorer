@@ -96,7 +96,10 @@ export function createControls(deps: ControlsDeps): Controls {
   const dateBtn = button('ctl-btn ctl-date', '');
   dateBtn.setAttribute('aria-expanded', 'false');
   const header = div('ctl-row');
-  header.append(placeBtn, equipBtn, dateBtn);
+  // 도시와 장비는 한 줄 묶음: 긴 도시 이름은 줄여서(…) 좁은 화면에서도 두 줄(도시+장비, 날짜)로 끝낸다.
+  const placeRow = div('ctl-placerow');
+  placeRow.append(placeBtn, equipBtn);
+  header.append(placeRow, dateBtn);
 
   const picker = createDatePicker(
     tz,
@@ -294,6 +297,7 @@ export function createControls(deps: ControlsDeps): Controls {
     const l = instantToLocal(c.place.timeZone, c.instant);
     placeBtn.textContent = c.place.nameKo;
     placeBtn.setAttribute('aria-label', `도시: ${c.place.nameKo}. 눌러서 바꾸기`);
+    placeBtn.title = c.place.nameKo;
     equipBtn.textContent = equipmentShortLabel(c.equipment);
     equipBtn.setAttribute('aria-label', `장비: ${equipmentLabel(c.equipment)}`);
     dateBtn.textContent = `${l.year}년 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;

@@ -1,5 +1,6 @@
 /*
  * 장비 가방: 위 왼쪽 판 바로 아래에 뜨는 판. 높이는 위 왼쪽 판 아래에서 아래 판 위까지이고,
+ * 아래 판의 윗변은 100dvh - 아래 판 높이 - 8px - 아래 안전 영역이라, 아래 안전 영역도 빼야 늘 8px 이상 뜬다.
  * 넘치면 .eb-scroll 안에서만 스크롤한다. "닫기"는 스크롤 바깥이라 늘 보인다.
  */
 .ctl-panel.equipment-bag {
@@ -7,7 +8,7 @@
   top: calc(var(--top-panel-height, 0px) + 16px + env(safe-area-inset-top));
   left: calc(8px + env(safe-area-inset-left));
   width: min(320px, calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
-  max-height: calc(100dvh - var(--top-panel-height, 0px) - var(--bottom-panel-height, 0px) - 32px - env(safe-area-inset-top));
+  max-height: calc(100dvh - var(--top-panel-height, 0px) - var(--bottom-panel-height, 0px) - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 6px;

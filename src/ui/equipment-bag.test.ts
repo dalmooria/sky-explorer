@@ -9,7 +9,6 @@ let store: ConditionStore;
 let overlays: Overlays;
 let bag: EquipmentBag;
 let anchor: HTMLButtonElement;
-let screenClose: (() => void) | null;
 
 beforeEach(() => {
   store = createConditionStore({ place: PLACES[0], instant: new Date('2026-11-20T12:00:00Z') });
@@ -18,7 +17,6 @@ beforeEach(() => {
   anchor.className = 'ctl-equipment';
   document.body.append(anchor);
   bag = createEquipmentBag({ container: document.body, store, overlays, anchor: () => anchor });
-  screenClose = null;
 });
 afterEach(() => {
   bag.destroy();
@@ -135,8 +133,39 @@ describe('equipment bag', () => {
     handle.opened(); // 열린 화면이 바뀌면 sheet 는 'parent' 로 닫힌다
     expect(root().hidden).toBe(true);
     expect(document.activeElement).toBe(other);
-    screenClose = null;
-    void screenClose;
+  });
+
+  test.each([
+    ['130mm 반사 망원경', ['25mm · 26배', '10mm · 65배', 'X-Cel LX 9mm · 72배']],
+    ['203mm 반사 망원경', ['25mm · 48배', 'X-Cel LX 9mm · 133배']],
+    ['125mm 복합 망원경', ['25mm · 50배', 'X-Cel LX 9mm · 139배']],
+  ])('%s shows its eyepieces with magnification', (name, expected) => {
+    bag.open();
+    click(btn(name));
+    expect(eyepieceTexts()).toEqual(expected);
+  });
+
+  test('every equipment row has a description', () => {
+    bag.open();
+    for (const d of root().querySelectorAll('.eb-desc')) expect(d.textContent).not.toBe('');
+  });
+
+  test('equipment changed while the bag is closed shows correctly when it opens', () => {
+    store.setEquipment({ kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-10mm' });
+    bag.open();
+    expect([...root().querySelectorAll('.eb-item')].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false']);
+    expect(eyepieceTexts()).toEqual(['25mm · 26배', '10mm · 65배', 'X-Cel LX 9mm · 72배']);
+    expect(btn('10mm · 65배').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('clicking telescope buttons keeps the six equipment nodes', () => {
+    bag.open();
+    const before = [...root().querySelectorAll('.eb-item')];
+    click(btn('130mm 반사 망원경'));
+    click(btn('203mm 반사 망원경'));
+    click(btn('쌍안경'));
+    expect([...root().querySelectorAll('.eb-item')]).toEqual(before);
+    expect(before.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'false', 'false', 'false']);
   });
 
   test('open can be called twice and destroy removes the sheet', () => {

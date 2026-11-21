@@ -58,6 +58,11 @@
 .ctl-row, .ctl-steps, .ctl-actions, .ctl-datepicker { display: flex; flex-wrap: wrap; gap: 6px; }
 .ctl-popover { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 
+/* 도시 + 장비는 늘 한 줄. 도시 이름이 길면 도시 단추가 줄어들며 …로 끝난다(전체 이름은 aria-label 과 title). */
+.ctl-placerow { display: flex; flex-wrap: nowrap; gap: 6px; min-width: 0; max-width: 100%; }
+.ctl-placerow .ctl-place { flex: 0 1 auto; min-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-placerow .ctl-equipment { flex: 0 0 auto; white-space: nowrap; }
+
 /* 모든 누르는 것은 44 CSS 픽셀 이상. */
 .ctl-btn, .ctl-select {
   box-sizing: border-box;

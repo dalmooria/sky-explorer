@@ -6,6 +6,7 @@
  * - sheet: 3D 나 화면 위에 뜨는 것. modal: 뒤의 모든 것을 막는 대화 상자.
  * - sheet 와 modal 은 열릴 때 밑에 있던 바탕(3D, 또는 그때 열려 있던 화면)에 속한다.
  *   열린 화면이 바뀌면(화면이 열리거나 닫히거나 갈아 끼워지면) 열려 있는 sheet 와 modal 은 모두 'parent' 로 닫힌다.
+ * - modal 이 열리면 그때 열려 있던 sheet 는 모두 'parent' 로 닫힌다(modal 이 sheet 의 바탕이 되는 셈이라, sheet 가 대화 상자 위에 남지 않는다). modal 이 닫혀도 sheet 는 다시 열리지 않는다.
  * - 그리기(setSceneActive)는 화면이 하나라도 열려 있으면 멈춘다.
  *   걷기 입력(setInputActive)은 입력을 멈추는 것이 하나라도 열려 있으면 멈춘다:
  *   화면과 modal 은 늘, sheet 는 pausesInput 이 false 가 아닐 때. 두 콜백은 값이 실제로 바뀔 때만 불린다.
@@ -160,6 +161,8 @@ export function createOverlays(deps: OverlaysDeps): Overlays {
         for (const other of openOf('screen')) if (other !== e) end(other, 'replaced');
         closeDependents();
       }
+      // modal 은 열려 있던 sheet 를 모두 닫는다(대화 상자 위에 sheet 가 남지 않게).
+      if (e.kind === 'modal') for (const x of [...order]) if (x.kind === 'sheet') end(x, 'parent');
     });
   }
 

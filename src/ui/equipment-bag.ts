@@ -42,12 +42,21 @@ interface Row {
   matches: (e: Equipment) => boolean;
 }
 
+/** 장비 id 별 한 줄 설명. 장비가 늘면 여기도 더한다(없으면 시험이 실패한다). */
+const DESCRIPTIONS: Readonly<Record<string, string>> = {
+  'cometron-7x50': '렌즈 지름 50mm, 7배로 넓게 보여.',
+  'astromaster-70az': '렌즈 지름 70mm 굴절 망원경',
+  'starsense-130': '거울 지름 130mm 반사 망원경',
+  'starsense-8': '거울 지름 203mm 반사 망원경',
+  'nexstar-5se': '거울 지름 125mm 복합 망원경',
+};
+
 const ROWS: readonly Row[] = [
   { name: '맨눈', description: '아무 장비 없이 눈으로 봐.', equipment: NAKED_EYE, matches: (e) => e.kind === 'eye' },
   ...BINOCULARS.map(
     (b): Row => ({
       name: b.shortKo,
-      description: `렌즈 지름 ${b.apertureMm}mm, ${b.magnification}배로 넓게 보여.`,
+      description: DESCRIPTIONS[b.id] ?? '',
       equipment: { kind: 'binocular', binocularId: b.id },
       matches: (e) => e.kind === 'binocular' && e.binocularId === b.id,
     }),
@@ -55,7 +64,7 @@ const ROWS: readonly Row[] = [
   ...SCOPES.map(
     (s): Row => ({
       name: s.nameKo,
-      description: `${s.kind === 'refractor' ? '렌즈' : '거울'} 지름 ${s.apertureMm}mm ${s.nameKo.replace(/^\d+mm /, '')}`,
+      description: DESCRIPTIONS[s.id] ?? '',
       equipment: defaultEquipmentFor(s.id),
       matches: (e) => e.kind === 'scope' && e.scopeId === s.id,
     }),

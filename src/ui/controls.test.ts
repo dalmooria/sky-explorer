@@ -57,6 +57,8 @@ describe('controls', () => {
   test('the equipment button sits next to the city button and shows the short label and the full aria-label', () => {
     const btn = document.querySelector<HTMLElement>('.ctl-equipment')!;
     expect(btn.parentElement).toBe(document.querySelector('.ctl-place')!.parentElement);
+    expect(btn.parentElement!.classList.contains('ctl-placerow')).toBe(true);
+    expect(document.querySelector('.ctl-place')!.getAttribute('title')).toBe(store.get().place.nameKo);
     expect(btn.classList.contains('ctl-btn')).toBe(true);
     expect(btn.textContent).toBe('맨눈');
     expect(btn.getAttribute('aria-label')).toBe('장비: 맨눈');

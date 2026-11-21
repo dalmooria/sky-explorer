@@ -202,8 +202,8 @@ describe('overlays: Escape', () => {
     const sh = reg('sheet', 'sheet');
     const m = reg('dialog', 'modal');
     s.handle.opened();
-    sh.handle.opened();
     m.handle.opened();
+    sh.handle.opened(); // modal 보다 나중에 열린 sheet 는 남는다(modal 이 열릴 때 있던 sheet 만 닫힌다)
     expect(overlays.closeTop()).toBe(true);
     expect([m.close, sh.close, s.close].map((f) => f.mock.calls.length)).toEqual([1, 0, 0]);
     expect(overlays.closeTop()).toBe(true);
@@ -301,8 +301,14 @@ describe('overlays: force close and reasons', () => {
       expect(setSceneActive).toHaveBeenLastCalledWith(true);
       return;
     }
-    below.handle.opened();
-    stuck.opened();
+    // 가장 위에 오는 것이 stuck 이어야 한다. modal 은 열릴 때 있던 sheet 를 닫으므로 modal 을 먼저 연다.
+    if (kind === 'modal') {
+      stuck.opened();
+      below.handle.opened();
+    } else {
+      below.handle.opened();
+      stuck.opened();
+    }
     expect(overlays.closeTop()).toBe(true);
     expect(overlays.isOpen('stuck')).toBe(false);
     expect(overlays.closeTop()).toBe(true);
@@ -457,6 +463,37 @@ describe('overlays: sheets and modals belong to their base', () => {
     sh.handle.closed();
     expect(overlays.isOpen('map')).toBe(true);
     expect(setSceneActive).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('overlays: a modal closes the sheets under it', () => {
+  test('sheet open, modal opens: the sheet is closed with parent, the modal stays, input stays paused, closing the modal does not reopen the sheet', () => {
+    setup();
+    const sheet = reg('sheet', 'sheet');
+    sheet.handle.opened();
+    expect(setInputActive).toHaveBeenLastCalledWith(false);
+    const modal = reg('modal', 'modal');
+    modal.handle.opened();
+    expect(sheet.close).toHaveBeenCalledTimes(1);
+    expect(sheet.close).toHaveBeenCalledWith('parent');
+    expect(overlays.isOpen('sheet')).toBe(false);
+    expect(overlays.isOpen('modal')).toBe(true);
+    expect(overlays.inputPaused()).toBe(true);
+    expect(setInputActive).not.toHaveBeenLastCalledWith(true);
+    modal.handle.closed();
+    expect(overlays.isOpen('sheet')).toBe(false);
+    expect(overlays.isOpen()).toBe(false);
+    expect(overlays.inputPaused()).toBe(false);
+  });
+
+  test('a sheet opened over a screen is closed by a modal; the screen stays', () => {
+    setup();
+    reg('map', 'screen').handle.opened();
+    const sheet = reg('sheet', 'sheet');
+    sheet.handle.opened();
+    reg('modal', 'modal').handle.opened();
+    expect(sheet.close).toHaveBeenCalledWith('parent');
+    expect(overlays.isOpen('map')).toBe(true);
   });
 });
 
