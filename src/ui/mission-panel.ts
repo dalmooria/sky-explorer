@@ -8,7 +8,7 @@ import { subjectSky, suggestForSubject } from '../compare/subject';
 import type { SkyData } from '../data/load';
 import type { JournalStore } from '../journal/journal-store';
 import type { JournalRecord, Subject } from '../journal/record';
-import { judge, MISSIONS, missionsDone, nextMission, orderForMission, shortfallText, type Known, type Mission, type Shortfall } from '../missions/missions';
+import { judge, MISSIONS, missionsDone, nextMission, orderForMission, shortfallText, type Known, type Mission } from '../missions/missions';
 import { equipmentShortLabel, eyepiecesFor } from '../optics/equipment';
 import type { ConditionStore } from '../state/conditions';
 import { opticsOf } from '../optics/optics';
@@ -29,7 +29,17 @@ import type { Toast } from './toast';
  * - 설명은 계획서가 정한 고정 문장이다(출처 없음): "설명" 이름표를 붙이고 근거 말(계산 등)을 붙이지 않는다.
  */
 
-export interface MissionPanel { open(): void; close(): void; isOpen(): boolean; destroy(): void }
+export interface MissionPanel {
+  open(): void;
+  close(): void;
+  isOpen(): boolean;
+  /**
+   * 아이가 이 앱에서 스스로 저장한 기록(관측 화면의 기록, 별자리 기록, 장비 비교·하늘 비교의 저장). 앱이 저장에 성공한 바로 뒤에 부른다.
+   * 미션의 결과(또는 모자람 알림)는 이것으로 들어온 기록만으로 판단한다. 도감의 알림(가져오기, 다른 탭)은 미션이 다른 길로 끝났는지만 본다.
+   */
+  noteSaved(record: JournalRecord): void;
+  destroy(): void;
+}
 
 export interface MissionPanelDeps {
   container: HTMLElement;
@@ -58,8 +68,6 @@ export interface MissionPanelDeps {
    * 닫히면 결과가 바로 열린다. 없거나 화면이 남아 있으면 화면이 닫힐 때까지 기다린다.
    */
   onFound?: () => void;
-  /** 미션을 시작한 때를 재는 시계(기본 new Date). 그때 이후에 저장된 기록만 그 미션의 결과로 본다. */
-  now?: () => Date;
 }
 
 export const MISSION_TEXT = {
@@ -177,11 +185,10 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
   let phase: Phase = 'idle';
   let mission: Mission | null = null;
   let choice: number | null = null;
-  /** doing 에 들어설 때 이미 있던 기록의 id: 그 뒤에 들어온 것만 본다. */
+  /** doing 에 들어설 때 이미 있던 기록과 noteSaved 로 받은 기록의 id: 도감의 알림에서는 그 밖의 것만 본다. */
   let seen = new Set<string>();
-  /** doing 에 들어선 때(ms). 이때 이후에 저장된 기록만 이 미션의 결과로 본다. */
-  let startedMs = 0;
-  const now = deps.now ?? (() => new Date());
+  /** 도감 알림의 판단을 미뤄 둔 microtask 가 걸려 있다(같은 저장의 noteSaved 가 먼저 오게). */
+  let journalCheckQueued = false;
   let result: Result | null = null;
   /** found 를 화면·대화 상자가 닫히면 연다. */
   let pendingOpen = false;
@@ -479,7 +486,6 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     choice = i;
     phase = 'doing';
     seen = new Set(journal.all().map((r) => r.id));
-    startedMs = now().getTime();
     close();
   }
   function quit(): void {
@@ -577,40 +583,45 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
   }
 
   // ---- 듣기
-  function onJournal(): void {
-    if (phase === 'doing' && mission) {
-      const fresh = journal.all().filter((r) => !seen.has(r.id));
-      for (const r of fresh) seen.add(r.id);
-      let short: Exclude<Shortfall, null> | null = null;
-      let doneByOld = false;
-      for (const r of fresh) {
-        if (r.kind !== 'comparison') continue;
-        const j = judge(mission, r, known);
-        // 미션을 시작한 뒤에 저장한 기록만 이 미션의 결과다(가져온 옛 기록은 아니다)
-        const mine = Date.parse(r.savedAt) >= startedMs;
-        if (!mine) {
-          if (j.done) doneByOld = true;
-          continue;
-        }
-        if (j.done) {
-          toFound(r);
-          return;
-        }
-        if (r.varies === mission.kind && j.shortfall) short = j.shortfall;
-      }
-      if (doneByOld) {
-        // 가져온 기록으로 이미 끝났다: 결과 없이 조용히 끝낸다(스탬프와 missionsDone 은 기록에서 센다)
-        phase = 'idle';
-        mission = null;
-        choice = null;
-        if (opened) closeQuietly();
-        route();
-        deps.toast.show(MISSION_TEXT.doneByImport);
-        return;
-      }
-      if (short) deps.toast.show(shortfallText(short));
+  /** 아이가 스스로 저장했다(앱이 저장에 성공한 바로 뒤에 부른다): 진행 중인 미션의 결과는 이것으로만 본다. */
+  function noteSaved(r: JournalRecord): void {
+    if (destroyed) return;
+    seen.add(r.id);
+    if (phase !== 'doing' || !mission || r.kind !== 'comparison') return;
+    const j = judge(mission, r, known);
+    if (j.done) {
+      toFound(r);
+      return;
     }
+    if (r.varies === mission.kind && j.shortfall) deps.toast.show(shortfallText(j.shortfall));
     route();
+  }
+  /**
+   * 도감이 바뀌었다. 아이의 저장은 그 저장 안에서 먼저 도감이 알리고 앱이 noteSaved 를 부르므로, 판단은 microtask 로 미룬다:
+   * 그때까지 noteSaved 로 오지 않은 새 기록(가져오기, 다른 탭)이 미션을 끝냈으면 결과 없이 조용히 끝낸다. 모자란 기록은 알리지 않는다.
+   */
+  function onJournal(): void {
+    route();
+    if (phase !== 'doing' || !mission || journalCheckQueued) return;
+    journalCheckQueued = true;
+    queueMicrotask(() => {
+      journalCheckQueued = false;
+      checkDoneElsewhere();
+    });
+  }
+  function checkDoneElsewhere(): void {
+    if (destroyed || phase !== 'doing' || !mission) return;
+    const fresh = journal.all().filter((r) => !seen.has(r.id));
+    for (const r of fresh) seen.add(r.id);
+    const m = mission;
+    if (!fresh.some((r) => r.kind === 'comparison' && judge(m, r, known).done)) return;
+    // 다른 길로 이미 끝났다: 결과 없이 조용히 끝낸다(스탬프와 missionsDone 은 기록에서 센다)
+    phase = 'idle';
+    mission = null;
+    choice = null;
+    if (opened) closeQuietly();
+    route();
+    deps.toast.show(MISSION_TEXT.doneByImport);
   }
   const offs = [
     store.subscribe((_c, changed) => {
@@ -638,6 +649,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     open,
     close,
     isOpen: () => opened,
+    noteSaved,
     destroy() {
       if (destroyed) return;
       for (const off of offs) off();

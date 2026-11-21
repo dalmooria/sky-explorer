@@ -14,7 +14,7 @@ import type { Constellation, SkyData } from './data/load';
 import * as pickSkyModule from './sky/pick-sky';
 import { starConversionCount } from './sky/constellation-geometry';
 import { TARGETS, targetById } from './targets/targets';
-import { isValidComparison } from './compare/compare';
+import { isValidComparison, makeComparison } from './compare/compare';
 import { myPlace, type requestMyLocation } from './location/my-location';
 import { EQUIPMENT_KEY } from './state/equipment-store';
 import { GUIDE_KEY } from './state/guide-store';
@@ -28,7 +28,7 @@ import { loadSkyData } from './data/load';
 import { placeById } from './data/places';
 import { aimAtSubject } from './compare/subject';
 import { firstTarget } from './ui/first-guide';
-import type { ComparisonRecord, FoundRecord, JournalRecord, ObservationRecord, SavedState } from './journal/record';
+import { DATA_VERSION, type ComparisonRecord, type FoundRecord, type JournalRecord, type ObservationRecord, type SavedState } from './journal/record';
 import { renderEyepiece } from './observe/render-eyepiece';
 import { SUN_WARNING } from './targets/descriptions.ko';
 import { describeDifference } from './compare/difference';
@@ -2976,6 +2976,32 @@ describe('createApp: 미션 (task 18)', () => {
     app.store.setTarget('saturn');
     expect(app.missionPanel!.isOpen()).toBe(false);
     expect(app.overlays.isOpen('mission-panel')).toBe(false);
+  });
+
+  test('provenance: a qualifying comparison imported during the mission (dated 2027) or added by another tab does not open the result; the mission ends quietly (fix wave C, 11)', async () => {
+    const savedPlace = (p: Place) => ({ id: p.id, nameKo: p.nameKo, latDeg: p.latDeg, lonDeg: p.lonDeg, elevationM: p.elevationM, timeZone: p.timeZone });
+    const st = (p: Place): SavedState => ({
+      place: savedPlace(p), instantIso: T0.toISOString(), equipment: { kind: 'eye' }, targetId: null,
+      view: { azDeg: 120, altDeg: 30, fovDeg: 60, mode: 'sky' }, zoom: 1, options: { lines: true, names: false }, data: { ...DATA_VERSION },
+    });
+    const qualifying = (id: string) => makeComparison(id, '2027-01-01T00:00:00.000Z', 'sky', { type: 'constellation', iau: 'Ori' }, 'sameSubject', st(SEOUL), st(placeById('sydney')!))!;
+    for (const how of ['import', 'other tab'] as const) {
+      app.journal.reload();
+      for (const r of [...app.journal.all()]) app.journal.remove(r.id);
+      openMissions();
+      expect(name()).toBe('지구 반대편의 오리온자리');
+      click(inPanel('시작'));
+      click(inPanel('옆으로 누워서'));
+      expect(barShown()).toBe(true);
+      const rec = qualifying(`imp-${how.replace(' ', '')}`);
+      if (how === 'import') expect(app.journal.addMany([rec]).added).toBe(1);
+      else expect(app.journal.add(rec).ok).toBe(true);
+      await flush();
+      expect(app.missionPanel!.isOpen()).toBe(false);
+      expect(document.querySelector('.mission-panel .mp-verdict')).toBeNull();
+      expect(q('.toast').textContent).toBe('이 미션은 가져온 기록으로 이미 끝났어.');
+      expect(barShown()).toBe(false);
+    }
   });
 
   test('place mission end to end: offer → predict → each "다음에 할 일" → save → found with the match line → explanation → stamp', () => {

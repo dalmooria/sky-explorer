@@ -7,7 +7,7 @@ import type { Explorer } from '../explore/explorer';
 import { captureState, type RecordFactory } from '../journal/capture';
 import { placeOf } from '../journal/replay';
 import type { JournalStore } from '../journal/journal-store';
-import type { Aim, SavedPlace, SavedState, Subject, Varies } from '../journal/record';
+import type { Aim, JournalRecord, SavedPlace, SavedState, Subject, Varies } from '../journal/record';
 import type { SkyScene, StillRequest } from '../sky/sky-scene';
 import type { View } from '../sky/orientation';
 import type { ConditionStore } from '../state/conditions';
@@ -89,6 +89,8 @@ export interface SkyCompareDeps {
    * (앱은 메뉴 단추). 다른 곳에서 멈췄으면(초점이 비교 밖이면) 부르지 않는다.
    */
   returnFocus?: () => void;
+  /** 저장에 성공한 바로 뒤에(아이가 "도감에 기록"을 눌렀다): 앱이 미션 패널에 알린다. */
+  onSaved?: (record: JournalRecord) => void;
 }
 
 /** 시선이 바뀌는 동안 정지 화면을 다시 찍는 가장 짧은 간격. 작업 10 의 측정(데스크톱 평균 ≤ 4ms)으로 끄는 동안에도 찍는다. */
@@ -465,6 +467,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     }
     const pair = pairNow(s);
     const sig = pairSig(pair);
+    let savedRecord: JournalRecord | null = null;
     if (isSaved(sig)) {
       resultText = SKY_COMPARE_TEXT.again;
     } else {
@@ -475,12 +478,15 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
         if (r.ok) {
           lastSaved = { sig, id: record.id };
           resultText = SKY_COMPARE_TEXT.saved;
+          savedRecord = record;
         } else resultText = COMPARE_SAVE_FAIL[r.reason];
       }
     }
     shownPairSig = sig;
     renderBar(s, pair, judge(pair));
     maybeNotify(true);
+    // 막대와 알림(saved: true)을 맞춘 뒤에 알린다: 미션이 "방금 저장한 쌍"을 본다
+    if (savedRecord) deps.onSaved?.(savedRecord);
   }
 
   // ---- 시작과 끝

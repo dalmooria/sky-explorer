@@ -477,7 +477,7 @@ export function createApp(deps: AppDeps): App {
     // 도감과 기록 공장은 아래에서 만든다(단추를 누를 때에야 쓴다).
     onRecord: (snapshot) => {
       const rec = records.observation(snapshot);
-      return { ...journal.add(rec), id: rec.id };
+      return { ...saveOwn(rec), id: rec.id };
     },
     // 기록한 것이 도감에서 지워지면 같은 장면도 다시 기록한다(도감은 아래에서 만든다: 알림을 받을 때에야 쓴다)
     journal: { all: () => journal.all(), subscribe: (l) => journal.subscribe(l) },
@@ -525,6 +525,15 @@ export function createApp(deps: AppDeps): App {
   });
   disposers.push(() => firstGuide?.destroy());
   const journal = deps.journal ?? createJournalStore({ storage: deps.storage === null ? null : undefined });
+  /**
+   * 아이가 이 앱에서 스스로 남기는 기록은 모두 여기로 저장한다(관측 화면, 별자리, 장비 비교. 하늘 비교는 onSaved 로 같은 알림).
+   * 저장에 성공하면 미션 패널에 알린다: 미션의 결과는 이 기록만으로 판단한다(가져오기·다른 탭의 기록은 아니다).
+   */
+  const saveOwn = (rec: JournalRecord): SaveResult => {
+    const result = journal.add(rec);
+    if (result.ok) missionPanel?.noteSaved(rec);
+    return result;
+  };
   // 도감 화면(작업 13): 보고, 지우고, 내보내고, 가져온다. 다시 보기와 나란히 보기는 뒤 작업이 onReplay, onCompareRecords 로 채운다.
   const journalScreen = createJournalScreen({
     container,
@@ -559,7 +568,7 @@ export function createApp(deps: AppDeps): App {
       toast.show(JUST_RECORDED_TEXT);
       return;
     }
-    const result = journal.add(rec);
+    const result = saveOwn(rec);
     if (!result.ok) {
       toast.show(SAVE_FAIL_TEXT[result.reason]);
       return;
@@ -587,7 +596,7 @@ export function createApp(deps: AppDeps): App {
       // 비교 기록은 지금 확대로(두 쪽 같은 값). 공장이 만들지 못하면(규칙에 맞지 않는 쌍) 저장하지 않는다.
       const rec = records.comparison('eyepiece', { type: 'target', id: pair.target.id }, null, { ...pair.a, zoom }, { ...pair.b, zoom });
       if (!rec) return { ok: false, reason: 'invalid' };
-      return { ...journal.add(rec), id: rec.id };
+      return { ...saveOwn(rec), id: rec.id };
     },
     onClosed: (reason, zoom) => {
       const mode = compareMode;
@@ -711,6 +720,7 @@ export function createApp(deps: AppDeps): App {
       cancelFrame: deps.cancelFrame,
       // "그만두기"처럼 막대 안의 단추로 멈추면 초점을 메뉴 단추로(단추가 사라져 <body> 로 떨어지지 않게)
       returnFocus: () => hud.menuButton.focus(),
+      onSaved: (record) => missionPanel?.noteSaved(record), // 아이가 스스로 저장했다
     });
     skyCompare = sc;
     const view = createSkyCompareView({
@@ -774,7 +784,6 @@ export function createApp(deps: AppDeps): App {
       onOpenMap: () => map.open(),
       known: knownConstellations,
       toast,
-      now, // 기록 공장과 같은 시계: 미션을 시작한 뒤에 만든 기록만 결과로 본다
       returnFocus: () => hud.menuButton.focus(),
       // 패널이 열리면(결과가 스스로 열릴 때도) 다른 시트를 닫는다
       onOpen: () => {

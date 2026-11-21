@@ -148,8 +148,6 @@ function memory() {
   return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k), data };
 }
 
-/** 미션을 시작한 때(패널의 now). 시험의 기록은 모두 이보다 뒤에 저장된 것이다. */
-let panelNow = new Date('2026-01-01T00:00:00Z');
 const observeSetHint = vi.fn((t: string | null) => void (observeHint = t === '' ? null : t));
 function make(at: { place?: Place; instant?: Date } = {}, extra: { onFound?: () => void } = {}): void {
   panel?.destroy();
@@ -181,7 +179,6 @@ function make(at: { place?: Place; instant?: Date } = {}, extra: { onFound?: () 
     toast: { show: (t: string) => void toasts.push(t), destroy: () => {} },
     returnFocus,
     onOpen,
-    now: () => panelNow,
     ...extra,
   });
 }
@@ -196,7 +193,6 @@ beforeEach(() => {
   toasts = [];
   for (const f of [observe, onGoTo, onOpenMap, returnFocus, onOpen]) f.mockClear();
   observeSetHint.mockClear();
-  panelNow = new Date('2026-01-01T00:00:00Z');
   suggestSpy.mockClear();
   make();
 });
@@ -218,6 +214,12 @@ const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubble
 const panelText = () => root().textContent ?? '';
 const barLine = () => slot.querySelector<HTMLElement>('.mb-line')?.textContent ?? null;
 const flush = () => new Promise((r) => setTimeout(r, 0));
+/** 아이가 스스로 저장한다: 앱처럼 도감에 넣고(도감이 먼저 알린다) 성공하면 패널에 알린다. */
+function ownSave(r: ComparisonRecord): void {
+  const res = journal.add(r);
+  expect(res.ok).toBe(true);
+  panel.noteSaved(r);
+}
 
 function openOffer(id: MissionId): void {
   panel.open();
@@ -675,7 +677,7 @@ describe('completion, result and explanation', () => {
     const choice = mission('placeOrion').choices.findIndex((c) => c.findings.includes(f));
     begin('placeOrion', choice);
     sc.begin(ORI, seoulState(), state({ place: saved('sydney') }));
-    journal.add(rec);
+    ownSave(rec);
     expect(panel.isOpen()).toBe(true);
     expect(onOpen).toHaveBeenCalled();
     expect(root().querySelector('.mp-name')!.textContent).toBe('지구 반대편의 오리온자리');
@@ -692,7 +694,7 @@ describe('completion, result and explanation', () => {
     const f = describeDifference(orderForMission(mission('saturnTwoScopes'), rec), sky).findings.size!;
     expect(f).toBe('biggerInB');
     begin('saturnTwoScopes', 2); // 더 작게
-    journal.add(rec);
+    ownSave(rec);
     expect(root().querySelector('.mp-verdict')!.textContent).toBe('예상과 달랐네!');
     expect(root().querySelector('.mp-guess')!.textContent).toBe('네 예상: 더 작게');
   });
@@ -703,7 +705,7 @@ describe('completion, result and explanation', () => {
     const d = describeDifference(orderForMission(mission('placeOrion'), rec), sky);
     expect(d.findings.tilt).toBeUndefined();
     begin('placeOrion', 0);
-    journal.add(rec);
+    ownSave(rec);
     expect(panel.isOpen()).toBe(true);
     expect(root().querySelector('.mp-verdict')!.textContent).toBe('이번에는 답을 확인할 수 없었어. 두 쪽 모두에서 잘 보일 때 다시 해 보면 알 수 있어.');
     expect(panelText()).not.toContain('예상이 맞았어!');
@@ -714,7 +716,7 @@ describe('completion, result and explanation', () => {
   test('설명 보기 → the "설명" tag and the fixed explanation (no basis word); 끝 → idle, panel closed, hints null; missionsDone includes it', () => {
     begin('placeOrion');
     sc.begin(ORI, seoulState(), state({ place: saved('sydney') }));
-    journal.add(DONE.placeOrion());
+    ownSave(DONE.placeOrion());
     click(btn('설명 보기'));
     const box = root().querySelector('.mp-explain')!;
     expect(box.querySelector('.mp-tag')!.textContent).toBe('설명');
@@ -733,16 +735,16 @@ describe('completion, result and explanation', () => {
 
   test('a comparison of the same kind that falls short → the shortfall toast, still doing', () => {
     begin('placeOrion');
-    journal.add(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10', latDeg: -10 }));
+    ownSave(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10', latDeg: -10 }));
     expect(toasts).toEqual(['위도가 50도 넘게 다른 두 곳을 비교해 봐.']);
     expect(panel.isOpen()).toBe(false);
     expect(barLine()).toBe('지구 반대편의 오리온자리: 먼저 이 하늘을 기억하자.');
-    journal.add(placePair(UMI, saved('seoul'), saved('sydney')));
+    ownSave(placePair(UMI, saved('seoul'), saved('sydney')));
     expect(toasts.at(-1)).toBe('이 미션의 대상으로 비교해 봐.');
     // 다른 종류의 비교와 다른 기록은 알리지 않는다
-    journal.add(instantPair(ORI, JAN.toISOString(), plusIso(JAN, 3 * H)));
+    ownSave(instantPair(ORI, JAN.toISOString(), plusIso(JAN, 3 * H)));
     expect(toasts).toHaveLength(2);
-    journal.add(DONE.placeOrion());
+    ownSave(DONE.placeOrion());
     expect(panel.isOpen()).toBe(true);
   });
 
@@ -752,7 +754,7 @@ describe('completion, result and explanation', () => {
     sc.begin(ORI, seoulState(), state({ place: south }));
     expect(sc.hint).toBe("지구 반대편의 오리온자리: 이제 '도감에 기록'을 눌러 봐.");
     sc.snap = { ...sc.snap!, saved: true };
-    journal.add(placePair(ORI, saved('seoul'), south));
+    ownSave(placePair(ORI, saved('seoul'), south));
     expect(sc.hint).toBe('지구 반대편의 오리온자리: 위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.');
   });
 
@@ -763,7 +765,7 @@ describe('completion, result and explanation', () => {
     openObserve();
     otherScreen.opened(); // 장비 비교 화면이 관측 화면을 갈아 끼운다
     observeOpen = false;
-    journal.add(DONE.saturnTwoScopes());
+    ownSave(DONE.saturnTwoScopes());
     await flush();
     expect(panel.isOpen()).toBe(false);
     expect(observeHint).toBeNull();
@@ -783,7 +785,7 @@ describe('completion, result and explanation', () => {
 
   test('closing found with Escape keeps it; the menu reopens the result; it does not reopen itself', async () => {
     begin('placeOrion');
-    journal.add(DONE.placeOrion());
+    ownSave(DONE.placeOrion());
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(panel.isOpen()).toBe(false);
     otherScreen.opened();
@@ -797,7 +799,7 @@ describe('completion, result and explanation', () => {
   test('records already in the journal before the mission started are not taken as its finish', () => {
     journal.add(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10', latDeg: -10 }));
     begin('placeOrion');
-    journal.add(DONE.nightGreatBear());
+    ownSave(DONE.nightGreatBear());
     expect(toasts).toEqual([]);
     expect(panel.isOpen()).toBe(false);
   });
@@ -824,19 +826,21 @@ describe('completion, result and explanation', () => {
     panel.open();
     expect(root().querySelector('.mp-line')!.textContent).toBe('먼저 이 하늘을 기억하자.');
     const opens = onOpen.mock.calls.length;
-    journal.add(DONE.placeOrion());
+    ownSave(DONE.placeOrion());
     expect(panel.isOpen()).toBe(true);
     expect(root().querySelector('.mp-verdict')).not.toBeNull();
     expect(onOpen.mock.calls.length).toBe(opens); // 열려 있던 패널을 그 자리에서 다시 그린다(다시 열지 않는다)
     expect(document.activeElement).toBe(root().querySelector('.mp-title'));
   });
 
-  test('only records saved during the mission count: an imported old qualifying record does not open the result; the mission ends quietly with a toast', () => {
-    panelNow = new Date('2026-06-01T00:00:00Z');
+  test('a qualifying record imported during the mission, even one dated in the future, does not open the result: the mission ends quietly with a toast', async () => {
     begin('placeOrion');
-    const old = DONE.placeOrion(); // savedAt 2026-01-15: 미션을 시작하기 전
-    journal.add(old);
+    const imported = DONE.placeOrion();
+    imported.savedAt = '2027-01-01T00:00:00.000Z'; // 가져온 파일의 savedAt 은 믿을 수 없다
+    expect(journal.addMany([imported]).added).toBe(1);
+    await flush();
     expect(panel.isOpen()).toBe(false);
+    expect(root().querySelector('.mp-verdict')).toBeNull();
     expect(toasts).toEqual(['이 미션은 가져온 기록으로 이미 끝났어.']);
     expect(hints()).toEqual({ bar: null, compare: null, observe: null });
     expect(missionsDone(journal.all(), known)).toContain('placeOrion');
@@ -844,15 +848,53 @@ describe('completion, result and explanation', () => {
     expect(root().querySelector('.mp-name')!.textContent).not.toBe('지구 반대편의 오리온자리');
   });
 
-  test('an imported old short record fires no shortfall toast and keeps the mission', () => {
-    panelNow = new Date('2026-06-01T00:00:00Z');
+  test('a qualifying record from another tab (journal.add without noteSaved) also finishes quietly, without a result', async () => {
     begin('placeOrion');
-    journal.add(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10', latDeg: -10 }));
+    journal.add(DONE.placeOrion());
+    await flush();
+    expect(panel.isOpen()).toBe(false);
+    expect(root().querySelector('.mp-verdict')).toBeNull();
+    expect(toasts).toEqual(['이 미션은 가져온 기록으로 이미 끝났어.']);
+    expect(barActive).toBe(false);
+  });
+
+  test('the child\'s own qualifying save opens the result even though the journal told the panel first; no quiet-finish toast follows', async () => {
+    begin('placeOrion');
+    ownSave(DONE.placeOrion());
+    expect(panel.isOpen()).toBe(true);
+    await flush();
+    expect(panel.isOpen()).toBe(true);
+    expect(root().querySelector('.mp-verdict')).not.toBeNull();
+    expect(toasts).toEqual([]);
+  });
+
+  test('an imported or other-tab short record fires no shortfall toast and keeps the mission; the child\'s own short save does', async () => {
+    begin('placeOrion');
+    expect(journal.addMany([placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10', latDeg: -10 })]).added).toBe(1);
+    journal.add(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10c', latDeg: -10 }));
+    await flush();
     expect(toasts).toEqual([]);
     expect(barLine()).toBe('지구 반대편의 오리온자리: 먼저 이 하늘을 기억하자.');
-    // 미션 중에 만든 기록은 센다
-    journal.add(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10b', latDeg: -10 }, '2026-06-01T00:00:00.000Z'));
+    ownSave(placePair(ORI, saved('seoul'), { ...saved('seoul'), id: 'south10b', latDeg: -10 }));
+    await flush();
     expect(toasts).toEqual(['위도가 50도 넘게 다른 두 곳을 비교해 봐.']);
+  });
+
+  test('noteSaved outside a mission, or of a record that is not a comparison, does nothing', async () => {
+    const rec = DONE.halfYearOrion();
+    journal.add(rec);
+    panel.noteSaved(rec); // 미션이 없다
+    await flush();
+    expect(panel.isOpen()).toBe(false);
+    expect(toasts).toEqual([]);
+    begin('placeOrion');
+    const found = { kind: 'found' as const, id: 'f1', savedAt: JAN.toISOString(), iau: 'Ori', state: seoulState() };
+    journal.add(found);
+    panel.noteSaved(found);
+    await flush();
+    expect(panel.isOpen()).toBe(false);
+    expect(toasts).toEqual([]);
+    expect(barLine()).toBe('지구 반대편의 오리온자리: 먼저 이 하늘을 기억하자.');
   });
 
   test('comparison + eyepiece screen: the eyepiece shows the text-only variant', () => {
@@ -934,7 +976,7 @@ describe('onFound: the result shows right after saving (rulings)', () => {
     make({ instant: new Date('2026-01-15T10:00:00Z') }, { onFound });
     begin('saturnTwoScopes', 0);
     otherScreen.opened();
-    journal.add(DONE.saturnTwoScopes());
+    ownSave(DONE.saturnTwoScopes());
     await flush();
     expect(onFound).toHaveBeenCalledTimes(1);
     expect(overlays.anyScreenOpen()).toBe(false);
@@ -945,7 +987,7 @@ describe('onFound: the result shows right after saving (rulings)', () => {
   test('found with no screen open (sky comparison) opens at once and does not need onFound to close anything', () => {
     begin('placeOrion');
     sc.begin(ORI, seoulState(), state({ place: saved('sydney') }));
-    journal.add(DONE.placeOrion());
+    ownSave(DONE.placeOrion());
     expect(panel.isOpen()).toBe(true);
     expect(sc.on).toBe(true);
   });

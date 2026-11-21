@@ -85,6 +85,7 @@ function setup(opts: {
   place?: Place; view?: View; mode?: ViewMode; screenOpen?: boolean; viewport?: { width: number; height: number };
   factory?: Pick<RecordFactory, 'comparison'>;
   returnFocus?: () => void;
+  onSaved?: (record: JournalRecord) => void;
 } = {}) {
   const log: Log = [];
   const store: ConditionStore = createConditionStore({ place: opts.place ?? SEOUL, instant: T0 });
@@ -191,6 +192,7 @@ function setup(opts: {
     cancelFrame: (id) => void frames.delete(id),
     now: () => clock.t,
     ...(opts.returnFocus ? { returnFocus: opts.returnFocus } : {}),
+    ...(opts.onSaved ? { onSaved: opts.onSaved } : {}),
   });
   /** 시간을 흘리고 걸려 있는 프레임을 한 번 돌린다. */
   const advance = (ms: number) => {
@@ -674,6 +676,23 @@ describe('sky compare: saving', () => {
     s.journalState.next = { ok: true };
     s.button('도감에 기록')!.click();
     expect(s.result()).toBe('비교를 도감에 기록했어!');
+  });
+
+  test('onSaved is called once with the saved record, after the snapshot says saved; not for "방금 기록했어.", a failure or a refused pair (fix wave C, 11)', () => {
+    const seen: { id: string; saved: boolean | undefined }[] = [];
+    let s!: ReturnType<typeof make>;
+    s = make({ onSaved: (r) => void seen.push({ id: r.id, saved: s.sc.snapshot()?.saved }) });
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.button('도감에 기록')!.click();
+    expect(seen).toEqual([{ id: s.added[0].id, saved: true }]);
+    s.button('도감에 기록')!.click(); // 같은 쌍: 방금 기록했어
+    expect(seen).toHaveLength(1);
+    s.explorer.drag(10);
+    s.journalState.next = { ok: false, reason: 'storage' };
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(2);
+    expect(seen).toHaveLength(1);
   });
 
   test('the factory refusing the pair shows "이 비교는 기록할 수 없어."', () => {
