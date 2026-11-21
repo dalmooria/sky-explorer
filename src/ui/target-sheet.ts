@@ -30,16 +30,28 @@ const CITY_BUTTON = '다른 도시 살펴보기';
 const SUN_NAME = '해';
 const LIST_LABEL = '하늘에서 고른 것';
 
-export function suggestionText(s: Suggestion): { text: string; button: string | null } {
+/**
+ * 제안의 글과 단추. 지금 이미 볼 수 있는 대상(ok)에게 "오늘은 보기 어려워"라고 하면 상태 문장과 어긋나므로
+ * ok 일 때는 "더 잘 보이는" 쪽으로 말한다. ok 인데 제안의 quality 가 good 이 아니면 옮겨도 나아지지 않으므로 아무것도 보이지 않는다.
+ */
+export function suggestionText(s: Suggestion, state: Observability): { text: string; button: string | null } {
   switch (s.kind) {
     case 'goTo':
+      if (state === 'ok') {
+        if (s.quality !== 'good') return { text: '', button: null };
+        if (!s.withinDay) return { text: '다른 날에는 더 잘 보여.', button: '더 잘 보이는 날로 이동' };
+        return { text: '', button: '보기 좋은 시간으로 이동' };
+      }
       if (!s.withinDay) return { text: '오늘은 보기 어려워.', button: '볼 수 있는 날로 이동' };
       return { text: '', button: s.quality === 'good' ? '보기 좋은 시간으로 이동' : '볼 수 있는 시간으로 이동' };
     case 'neverRises':
+      if (state === 'ok') return { text: '', button: null }; // 지금 보이는 대상에게는 해당 없음(suggest 는 이 경우를 돌려주지 않는다)
       return { text: '여기서는 볼 수 없어. 다른 도시로 가 볼까?', button: null };
     case 'noNight':
+      if (state === 'ok') return { text: '', button: null };
       return { text: '이 계절에는 밤이 오지 않아.', button: null };
     case 'none':
+      if (state === 'ok') return { text: '', button: null };
       return { text: '가까운 날에는 보기 어려워.', button: null };
   }
 }
@@ -208,10 +220,10 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
         clearOfSun: null,
       }));
       if (m.suggestion) {
-        const s = suggestionText(m.suggestion);
+        const s = suggestionText(m.suggestion, info.state);
         suggestion = s.text;
         goLabel = s.button;
-        if (m.suggestion.kind === 'goTo') goInstant = m.suggestion.instant;
+        if (m.suggestion.kind === 'goTo' && s.button !== null) goInstant = m.suggestion.instant;
         showCity = m.suggestion.kind === 'neverRises' || m.suggestion.kind === 'noNight';
       }
     }

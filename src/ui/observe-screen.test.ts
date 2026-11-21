@@ -465,6 +465,25 @@ describe('볼 수 없을 때', () => {
     expect(q('.os-goto').textContent).toBe('볼 수 있는 시간으로 이동');
     expect(q('.os-goto').hidden).toBe(false);
   });
+  test('ok 이고 다른 날에 더 잘 보이면 "지금 볼 수 있어."와 "다른 날에는 더 잘 보여."가 보이고 "오늘은 보기 어려워."는 없다', () => {
+    const at = new Date('2026-11-25T14:00:00Z');
+    mocks.obs = () => info('ok');
+    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: false });
+    screen.open();
+    expect(q('.os-state-ok').textContent).toBe('지금 볼 수 있어.');
+    expect(q('.os-state-ok').hidden).toBe(false);
+    expect(guideText()).toContain('다른 날에는 더 잘 보여.');
+    expect(guideText()).not.toContain('오늘은 보기 어려워.');
+    expect(q('.os-goto').textContent).toBe('더 잘 보이는 날로 이동');
+    click(q('.os-goto'));
+    expect(onGoTo).toHaveBeenCalledWith(at);
+  });
+  test('ok 인데 제안이 더 나을 게 없으면(quality ok) 글도 단추도 없다', () => {
+    mocks.obs = () => info('ok');
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T10:00:00Z'), quality: 'ok', withinDay: true });
+    screen.open();
+    expect(q('.os-goto').hidden).toBe(true);
+  });
   test('good 이면 제안이 없고 상태 문장만', () => {
     mocks.obs = () => info('good');
     screen.open();

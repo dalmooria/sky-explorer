@@ -438,10 +438,10 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
         clearOfSun: null,
       }));
       if (m.suggestion) {
-        const s = suggestionText(m.suggestion);
+        const s = suggestionText(m.suggestion, info.state);
         suggestion = s.text;
         goLabel = s.button;
-        if (m.suggestion.kind === 'goTo') goInstant = m.suggestion.instant;
+        if (m.suggestion.kind === 'goTo' && s.button !== null) goInstant = m.suggestion.instant;
         showCity = m.suggestion.kind === 'neverRises' || m.suggestion.kind === 'noNight';
       }
     }

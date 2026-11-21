@@ -110,14 +110,38 @@ const visibleText = () =>
 const click = (el: Element | undefined) => el!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
 describe('suggestionText', () => {
+  const at = new Date(0);
   test('wording per case', () => {
-    const at = new Date(0);
-    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: true })).toEqual({ text: '', button: '보기 좋은 시간으로 이동' });
-    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'ok', withinDay: true })).toEqual({ text: '', button: '볼 수 있는 시간으로 이동' });
-    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: false })).toEqual({ text: '오늘은 보기 어려워.', button: '볼 수 있는 날로 이동' });
-    expect(suggestionText({ kind: 'neverRises' })).toEqual({ text: '여기서는 볼 수 없어. 다른 도시로 가 볼까?', button: null });
-    expect(suggestionText({ kind: 'noNight' })).toEqual({ text: '이 계절에는 밤이 오지 않아.', button: null });
-    expect(suggestionText({ kind: 'none' })).toEqual({ text: '가까운 날에는 보기 어려워.', button: null });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: true }, 'below')).toEqual({ text: '', button: '보기 좋은 시간으로 이동' });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'ok', withinDay: true }, 'tooBright')).toEqual({ text: '', button: '볼 수 있는 시간으로 이동' });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: false }, 'below')).toEqual({ text: '오늘은 보기 어려워.', button: '볼 수 있는 날로 이동' });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: false }, 'tooBright')).toEqual({ text: '오늘은 보기 어려워.', button: '볼 수 있는 날로 이동' });
+    expect(suggestionText({ kind: 'neverRises' }, 'below')).toEqual({ text: '여기서는 볼 수 없어. 다른 도시로 가 볼까?', button: null });
+    expect(suggestionText({ kind: 'noNight' }, 'below')).toEqual({ text: '이 계절에는 밤이 오지 않아.', button: null });
+    expect(suggestionText({ kind: 'none' }, 'below')).toEqual({ text: '가까운 날에는 보기 어려워.', button: null });
+  });
+
+  test('ok (visible now): a better moment on another day is worded as "more visible", never "hard to see today"', () => {
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: false }, 'ok')).toEqual({ text: '다른 날에는 더 잘 보여.', button: '더 잘 보이는 날로 이동' });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'good', withinDay: true }, 'ok')).toEqual({ text: '', button: '보기 좋은 시간으로 이동' });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'ok', withinDay: true }, 'ok')).toEqual({ text: '', button: null });
+    expect(suggestionText({ kind: 'goTo', instant: at, quality: 'ok', withinDay: false }, 'ok')).toEqual({ text: '', button: null });
+  });
+
+  test('sweep: state sentence and suggestion sentence never say both "지금 볼 수 있어." and "보기 어려워"', () => {
+    const suggestions: Suggestion[] = [
+      ...([true, false] as const).flatMap((withinDay) => (['good', 'ok'] as const).map((quality) => ({ kind: 'goTo', instant: at, quality, withinDay }) as Suggestion)),
+      { kind: 'neverRises' },
+      { kind: 'noNight' },
+      { kind: 'none' },
+    ];
+    for (const state of ['below', 'tooBright', 'ok', 'good'] as const) {
+      for (const s of suggestions) {
+        const pair = `${STATE_TEXT[state]}\n${suggestionText(s, state).text}`;
+        const both = pair.includes('지금 볼 수 있어.') && pair.includes('보기 어려워');
+        expect(both, `${state} ${JSON.stringify(s)}`).toBe(false);
+      }
+    }
   });
 });
 
@@ -149,6 +173,28 @@ describe('one target', () => {
     sheet.show(['saturn']);
     expect(visibleText()).toContain('오늘은 보기 어려워.');
     expect(visibleBtn('볼 수 있는 날로 이동')).toBeDefined();
+  });
+
+  test('ok + a better day elsewhere: the sheet says "지금 볼 수 있어." and "다른 날에는 더 잘 보여." and never "오늘은 보기 어려워."', () => {
+    const at = new Date('2026-11-25T14:00:00Z');
+    mocks.obs = () => info({ state: 'ok' });
+    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: false });
+    sheet.show(['saturn']);
+    expect(visibleText()).toContain('지금 볼 수 있어.');
+    expect(visibleText()).toContain('다른 날에는 더 잘 보여.');
+    expect(visibleText()).not.toContain('오늘은 보기 어려워.');
+    expect(visibleBtn('볼 수 있는 날로 이동')).toBeUndefined();
+    click(visibleBtn('더 잘 보이는 날로 이동'));
+    expect(goTos).toEqual([at]);
+  });
+
+  test('ok + a suggestion that is not better (quality ok): no suggestion text and no go button', () => {
+    mocks.obs = () => info({ state: 'ok' });
+    mocks.suggest = () => ({ kind: 'goTo', instant: new Date('2026-11-21T12:00:00Z'), quality: 'ok', withinDay: true });
+    sheet.show(['saturn']);
+    expect(visibleText()).toContain('지금 볼 수 있어.');
+    expect(visibleBtn('볼 수 있는 시간으로 이동')).toBeUndefined();
+    expect(visibleBtn('보기 좋은 시간으로 이동')).toBeUndefined();
   });
 
   test.each([

@@ -153,15 +153,16 @@ export function createTargetList(deps: TargetListDeps): TargetList {
   };
 
   /** 제안은 0.1초쯤 걸릴 수 있어서 호출하는 곳을 이 함수 하나로 모은다. */
-  function computeSuggestion(first: Target, place: Place, instant: Date): void {
+  function computeSuggestion(first: Target, state: Observability, place: Place, instant: Date): void {
     const key = placeKey(place);
     if (table?.key !== key) table = { key, table: createSkyTable(place) };
     const s: Suggestion | null = suggest(first, place, instant, table.table);
     suggestedKey = key;
     goInstant = null;
     if (s?.kind === 'goTo') {
-      goInstant = s.instant;
-      setText(goBtn, suggestionText(s).button ?? '');
+      const button = suggestionText(s, state).button;
+      if (button !== null) goInstant = s.instant;
+      setText(goBtn, button ?? '');
     }
     setHidden(goBtn, goInstant === null);
   }
@@ -220,7 +221,7 @@ export function createTargetList(deps: TargetListDeps): TargetList {
       setHidden(goBtn, true);
       goInstant = null;
     } else if (opened || !hadNoGood || suggestedKey !== placeKey(c.place)) {
-      computeSuggestion(rows.get(sorted[0])!.target, c.place, c.instant);
+      computeSuggestion(rows.get(sorted[0])!.target, items.find((x) => x.id === sorted[0])!.info.state as Observability, c.place, c.instant);
     }
     hadNoGood = noGood;
   }

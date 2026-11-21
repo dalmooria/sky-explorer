@@ -209,6 +209,16 @@ describe('target list: no good target', () => {
     expect(goTos).toEqual([instant]);
   });
 
+  test('first target ok + a better day elsewhere: the button says "더 잘 보이는 날로 이동"', () => {
+    plan = { [ids[4]]: info('ok', 40) };
+    const instant = new Date('2026-11-25T14:00:00Z');
+    mocks.suggest = () => ({ kind: 'goTo', instant, quality: 'good', withinDay: false });
+    list.open();
+    expect(byText('볼 수 있는 날로 이동')).toBeUndefined();
+    click(byText('더 잘 보이는 날로 이동')!);
+    expect(goTos).toEqual([instant]);
+  });
+
   test('no sentence and no suggest call while some target is good; a non-goTo suggestion gives no button', () => {
     plan = { [ids[4]]: info('good', 40) };
     list.open();
