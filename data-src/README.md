@@ -62,3 +62,29 @@ Source, pinned (same repository and commit as the cities):
   - sha256 `9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9` (the script refuses any other file).
   - Licence: public domain, same terms of use as above (checked 2026-11-21).
 - Output `src/map/land-mask.v1.json`: a 180 x 90 grid of 2 degree cells; a cell is land when its centre is inside a land polygon (even-odd rule).
+
+## Observation targets (`tools/build-targets.mjs`)
+
+Re-download and rebuild:
+
+    node tools/build-targets.mjs --fetch
+
+Run it without `--fetch` to rebuild from the files already in this folder (it also needs `hyg_v44.csv.gz` from the star catalog above). The script refuses any file whose sha256 differs from the pinned value.
+
+Sources, pinned:
+
+- OpenNGC, repository https://github.com/mattiaverga/OpenNGC, commit `be3cd6c5498806a2fbb2f7e0452ef802dbb02be0` (default-branch HEAD on 2026-11-21, committed 2026-10-18)
+  - https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/NGC.csv -> `openngc-NGC.csv` (about 3.9 MB), sha256 `54abea0b57b0a103831bfc7a8e3a99a23acfbf4bb581fcf3d8af539cbb826c84`
+  - https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/addendum.csv -> `openngc-addendum.csv`, sha256 `c93f983dda6780b76b7b2e9271a856a892627710148a982ee98101a54c642fdd`
+  - Licence: CC BY-SA 4.0. Repository `README.md` (read 2026-11-21): "OpenNGC is released under CC-BY-SA-4.0 license, which allows the use for a wider range of cases." `.reuse/dep5`: `Files: *`, `License: CC-BY-SA-4.0`; the licence text is in `LICENSES/CC-BY-SA-4.0.txt` (the repository has no root `LICENSE` file). Share-alike applies to `src/targets/targets.generated.json`, which is released under the same terms. The README asks users of the underlying data to acknowledge NED, HyperLEDA and SIMBAD; ATTRIBUTION.md names them.
+  - Semicolon-separated, header row. Columns used: `Name`, `Type`, `RA` (hh:mm:ss.s), `Dec` (+dd:mm:ss.s), `MajAx`, `MinAx`, `PosAng`, `B-Mag`, `V-Mag`. Empty cells stay `null` in the output.
+- Washington Double Star Catalog summary file, https://www.astro.gsu.edu/wds/ (U.S. Naval Observatory product, served by Georgia State University). There is no commit to pin; the copy fetched on 2026-11-21 is pinned by sha256.
+  - https://www.astro.gsu.edu/wds/Webtextfiles/wdsweb_summ2.txt -> `wdsweb_summ2.txt` (about 20 MB, not committed), sha256 `937e5ffaba92e4bcee791b92c6b321f698dc7d048a5e44c96ce9684470aa544f`
+  - https://www.astro.gsu.edu/wds/Webtextfiles/wdsweb_format.txt -> `wdsweb_format.txt`, sha256 `2a68bcc1ffea255c446e5d2806ca5f0360d57a37cb505e17fa531028cb6894b4`
+  - `wdstext.html` (usage notes, read 2026-11-21) was also saved here for reference. It has no licence text; it asks: "If the WDS and associated databases were helpful for your research work, the following acknowledgement would be appreciated: 'This research has made use of the Washington Double Star Catalog maintained at the U.S. Naval Observatory.'" That sentence is repeated in ATTRIBUTION.md.
+  - The file is rewritten by the maintainers, so a later `--fetch` will fail the sha256 check; to move to a newer copy, update the pinned hashes in the script and review the output diff.
+  - Fixed-width lines (columns in `wdsweb_format.txt`). Position angles are for the mean date of the observation (not precessed to J2000).
+- HYG v4.4: the file from the star catalog above (not downloaded again; `--fetch` does not touch it).
+
+Each OpenNGC / WDS request sends the same generic User-Agent as the other tools.
+
