@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, type App, type AppScene } from './app';
+import { createApp, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
+import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
 import type { Horizontal } from './astro/types';
@@ -1505,6 +1506,52 @@ describe('createApp: tapping named stars and constellations (task 12)', () => {
     tap(520, 310);
     tap(500, 300);
     expect(starConversionCount()).toBe(after);
+  });
+
+  test('an open modal blocks sky taps', () => {
+    layout();
+    const modal = app.overlays.register('probe-modal', 'modal', () => {});
+    modal.opened();
+    tap(705, 253);
+    expect(infoShown()).toBe(false);
+    expect(pickSkyModule.pickSky).not.toHaveBeenCalled();
+    modal.closed();
+    tap(705, 253);
+    expect(infoShown()).toBe(true);
+  });
+
+  test('stars are tappable only from star visibility 0.3 on; a target tap works either way', () => {
+    layout();
+    const { place } = app.store.get();
+    // 해가 지는 저녁의 분 단위로, 보임 정도가 처음 0.3 이상이 되는 순간을 찾는다.
+    const start = new Date('2026-11-20T08:00:00Z').getTime();
+    let above = -1;
+    for (let m = 0; m < 240; m++) {
+      if (starVisibility(bodyState('sun', place, new Date(start + m * 60_000)).horizontal.altDeg) >= SKY_TAP_MIN_VISIBILITY) {
+        above = m;
+        break;
+      }
+    }
+    expect(above).toBeGreaterThan(0);
+    const tAbove = new Date(start + above * 60_000);
+    const tBelow = new Date(start + (above - 1) * 60_000);
+    expect(starVisibility(bodyState('sun', place, tBelow).horizontal.altDeg)).toBeLessThan(SKY_TAP_MIN_VISIBILITY);
+    for (const [t, called] of [[tBelow, false], [tAbove, true]] as const) {
+      vi.mocked(pickSkyModule.pickSky).mockClear();
+      app.store.setInstant(t);
+      layout();
+      tap(705, 253);
+      expect(vi.mocked(pickSkyModule.pickSky).mock.calls.length > 0).toBe(called);
+      tap(500, 300); // 닫기
+      const want = targetHorizontal(targetById('saturn')!, place, t);
+      if (want.altDeg > 0) {
+        fake.scene.projectHorizontal.mockImplementation((h) => (near(h, want) ? { x: 100, y: 300 } : null));
+        tap(100, 300);
+        expect(targetShown()).toBe(true);
+        fake.scene.projectHorizontal.mockImplementation(() => null);
+        tap(500, 300);
+      }
+    }
   });
 
   test('a <b> in a star name creates no element', () => {

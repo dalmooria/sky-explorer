@@ -114,6 +114,7 @@ export function createInfoSheet(deps: InfoSheetDeps): InfoSheet {
       root.setAttribute('aria-label', name);
       setText(magText, `밝기 ${star.mag.toFixed(1)}등급`);
       setHidden(magEl, false);
+      // 두 별자리의 선에 함께 든 별은 자료에서 먼저 나오는 별자리 하나만 알려 준다(constellationOfHip 의 약속).
       const iau = star.hip === null ? null : constellationOfHip(star.hip, sky.constellations);
       const c = iau === null ? undefined : constellationByIau.get(iau);
       setText(descEl, c ? `${c.nameKo}의 선에 들어 있는 별이야.` : '');

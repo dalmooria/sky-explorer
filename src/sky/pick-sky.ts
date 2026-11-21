@@ -36,7 +36,8 @@ function clipSegment(a: Horizontal, b: Horizontal): [Horizontal, Horizontal] | n
 /**
  * 누른 자리 가까이의 후보. 이름 있는 별(지평선 위, 22px 안)이 먼저, 별자리 선(선분까지의 거리 22px 안)이 다음이다.
  * 가장 가까운 후보보다 8px 안쪽으로만 더 먼 것도 함께 돌려준다. 최대 4개.
- * 후보에 든 별이 선에 든 별자리(lineOf)는 따로 후보로 올리지 않는다: 별을 눌렀으면 별이다(별의 시트가 그 별자리를 알려 준다).
+ * 가장 가까운 별에서 8px 안을 눌렀고 그 별이 선에 든 별자리(lineOf)가 있으면, 그 별자리는 후보로 올리지 않는다:
+ * 별을 눌렀으면 별이다(별의 시트가 그 별자리를 알려 준다). 8~22px 떨어진 자리에서는 별자리도 후보다.
  * project 는 화면 밖의 점도 돌려주는 투영(카메라 뒤면 null)이다.
  */
 export function pickSky(
@@ -72,10 +73,10 @@ export function pickSky(
   const limit = best + TAP_TIE_PX;
   const out: SkyHit[] = [];
   if (stars.length > 0) out.push(stars[0].hit);
-  const own = new Set(stars.filter((x) => x.d <= limit).map((x) => x.lineOf));
+  const own = stars.length > 0 && stars[0].d <= TAP_TIE_PX ? stars[0].lineOf : undefined;
   for (const c of [...stars.slice(stars.length > 0 ? 1 : 0), ...lines]) {
     if (c.d > limit) continue;
-    if (c.hit.type === 'constellation' && own.has(c.hit.iau)) continue;
+    if (c.hit.type === 'constellation' && c.hit.iau === own) continue;
     out.push(c.hit);
   }
   return out.slice(0, MAX_SKY_HITS);

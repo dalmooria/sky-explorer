@@ -143,6 +143,16 @@ describe('info sheet: constellation', () => {
     expect(visibleBtn('도감에 기록')).toBeDefined();
   });
 
+  test('re-renders when the place changes while open: a constellation that is below at the new place loses "도감에 기록"', () => {
+    sheet.show([{ type: 'constellation', iau: 'Aaa' }]); // 북극 가까운 별자리: 서울에서는 늘 떠 있다
+    expect(visibleBtn('도감에 기록')).toBeDefined();
+    const south = PLACES.find((p) => p.id === 'sydney')!;
+    store.setPlace(south);
+    expect(visibleText()).toContain('지금은 땅 아래에 있어.');
+    expect(visibleBtn('도감에 기록')).toBeUndefined();
+    expect(visibleBtn('이것으로 하늘 비교')).toBeDefined();
+  });
+
   test('a <b> in a constellation name creates no element', () => {
     const evil: SkyData = { ...data, constellations: [{ iau: 'Aaa', nameKo: '<b>x</b>자리', lines: [[101, 102]] }] };
     const s2 = createInfoSheet({ container: document.body, store, overlays: { register: (id, k, c, o) => overlays.register(id + '2', k, c, o) }, sky: evil, onRecordFound: () => {}, onSkyCompare: () => {} });

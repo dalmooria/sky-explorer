@@ -107,6 +107,12 @@ export interface App {
   destroy(): void;
 }
 
+/**
+ * 별과 별자리를 누를 수 있는 가장 낮은 별의 보임 정도(starVisibility 0~1). 이보다 하늘이 밝으면 별이 거의 보이지 않으니 눌러도 안 닿는다.
+ * 앱이 정한 값이다: 출처 없음, 사용자 확인 필요. 대상과 해의 누르기에는 적용하지 않는다.
+ */
+export const SKY_TAP_MIN_VISIBILITY = 0.3;
+
 /** 아직 만들지 않은 메뉴 항목이 보이는 알림. */
 export const NOT_READY_TEXT = '아직 준비 중이야.';
 
@@ -477,8 +483,8 @@ export function createApp(deps: AppDeps): App {
       targetSheet.show(ids);
       return;
     }
-    // 대상도 해도 아니다: 밤이면 이름 있는 별과 별자리를 찾는다(낮에는 별이 보이지 않으니 누를 수 없다).
-    if (infoSheet && skyData && starVisibility(sun.horizontal.altDeg) > 0) {
+    // 대상도 해도 아니다: 밤이면 이름 있는 별과 별자리를 찾는다(하늘이 밝아 별이 거의 안 보이면 누를 수 없다).
+    if (infoSheet && skyData && starVisibility(sun.horizontal.altDeg) >= SKY_TAP_MIN_VISIBILITY) {
       const hits = pickSky(
         { x: xPx, y: yPx },
         (h) => scene.projectUnclipped(h),

@@ -122,6 +122,16 @@ describe('pickSky: a line star is its own answer (ruling)', () => {
     ]);
   });
 
+  test('8 to 22px from a line star, its own line within the tie distance is a candidate again', () => {
+    const s = { namedStars: [{ id: 7, h: H(0, 11.5), lineOf: 'Own' }], constellations: [own] }; // star 15px from the tap, line 0px
+    expect(pickSky({ x: 0, y: -100 }, project, s)).toEqual([
+      { type: 'star', id: 7 },
+      { type: 'constellation', iau: 'Own' },
+    ]);
+    const near = { namedStars: [{ id: 7, h: H(0, 10.8), lineOf: 'Own' }], constellations: [own] }; // 8px: still the star alone
+    expect(pickSky({ x: 0, y: -100 }, project, near)).toEqual([{ type: 'star', id: 7 }]);
+  });
+
   test('the middle of a line with no star within 22px gives only the constellation', () => {
     const s = { namedStars: [{ id: 7, h: H(0, 10), lineOf: 'Own' }], constellations: [own] };
     expect(pickSky({ x: 80, y: -100 }, project, s)).toEqual([{ type: 'constellation', iau: 'Own' }]);
