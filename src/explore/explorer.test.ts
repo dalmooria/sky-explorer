@@ -1,0 +1,188 @@
+import { describe, expect, test, vi } from 'vitest';
+import type { CameraPose } from '../world/camera-rig';
+import type { MoveInput } from '../world/movement';
+import type { CharacterPose } from '../world/world-layer';
+import { SITE } from '../world/terrain';
+import { BOB_M, createExplorer, TURN_DEG_PER_SEC, type Explorer } from './explorer';
+
+function setup(opts: { move?: MoveInput; turn?: number; reduced?: boolean; auto?: boolean; mode?: 'walk' | 'sky'; alt?: number } = {}) {
+  const input = { move: { ...(opts.move ?? { forward: 0, strafe: 0 }) }, turn: opts.turn ?? 0 };
+  let listener: (dt: number) => void = () => {};
+  const chars: CharacterPose[] = [];
+  const poses: CameraPose[] = [];
+  const scene = {
+    setCameraPose: vi.fn((p: CameraPose) => void poses.push(p)),
+    setCharacter: vi.fn((c: CharacterPose) => void chars.push(c)),
+    setAdaptation: vi.fn(),
+    onBeforeRender: vi.fn((l: (dt: number) => void) => {
+      listener = l;
+      return () => {};
+    }),
+  };
+  const onEnterSky = vi.fn();
+  const explorer: Explorer = createExplorer({
+    scene,
+    inputs: [{ move: () => input.move, turn: () => input.turn }],
+    onEnterSky,
+    viewportHeight: () => 700,
+    reducedMotion: () => opts.reduced ?? false,
+    initial: { view: { azDeg: 180, altDeg: opts.alt ?? 0, fovDeg: 70 }, mode: opts.mode ?? 'walk', autoSkyView: opts.auto ?? true },
+  });
+  const frame = (dt = 16, n = 1) => {
+    for (let i = 0; i < n; i++) listener(dt);
+  };
+  return { explorer, input, scene, chars, poses, frame, onEnterSky };
+}
+
+describe('explorer', () => {
+  test('한 프레임: 앞으로 1초(250ms x 4)에 남쪽으로 3m, 프레임마다 두 setter 호출', () => {
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    const before = t.scene.setCharacter.mock.calls.length;
+    t.frame(250, 4);
+    const w = t.explorer.state().walker;
+    expect(w.x).toBeCloseTo(SITE.x, 5);
+    expect(w.z).toBeCloseTo(SITE.z + 3, 5);
+    expect(t.scene.setCharacter.mock.calls.length - before).toBe(4);
+    expect(t.scene.setCameraPose.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+  test('돌기: 1초에 90도, 0~360 접힘, onView 가 프레임마다', () => {
+    const t = setup({ turn: 1 });
+    const views: number[] = [];
+    t.explorer.onView((v) => views.push(v.azDeg));
+    t.frame(250, 4);
+    expect(t.explorer.state().view.azDeg).toBeCloseTo(180 + TURN_DEG_PER_SEC);
+    expect(views).toHaveLength(4);
+    t.frame(1000, 3);
+    expect(t.explorer.state().view.azDeg).toBeCloseTo(180); // 270 + 270 = 540 -> 180
+    const az = t.explorer.state().view.azDeg;
+    expect(az >= 0 && az < 360).toBe(true);
+  });
+  test('시선 끌기: 시야각/화면높이, 오른쪽으로 끌면 방위가 준다, 아래로 끌면 고도가 는다', () => {
+    const t = setup();
+    const seen = vi.fn();
+    t.explorer.onView(seen);
+    t.explorer.look(70, 35); // 70 px = 7 deg
+    const v = t.explorer.state().view;
+    expect(v.azDeg).toBeCloseTo(173);
+    expect(v.altDeg).toBeCloseTo(3.5);
+    expect(seen).toHaveBeenCalledTimes(1);
+    t.explorer.look(0, -100000);
+    expect(t.explorer.state().view.altDeg).toBe(-20);
+  });
+  test('자동 전환', () => {
+    const t = setup({ alt: 25 });
+    t.explorer.look(0, 70); // +7 deg -> 32
+    expect(t.explorer.state().mode).toBe('sky');
+    expect(t.scene.setAdaptation).toHaveBeenCalledTimes(1);
+    expect(t.scene.setAdaptation).toHaveBeenCalledWith(0);
+    expect(t.onEnterSky).toHaveBeenCalledTimes(1);
+  });
+  test('이동 입력이 있으면 자동 전환 없음', () => {
+    const t = setup({ alt: 25, move: { forward: 1, strafe: 0 } });
+    t.explorer.look(0, 70);
+    expect(t.explorer.state().mode).toBe('walk');
+  });
+  test('setAutoSkyView(false) 면 자동 전환 없음', () => {
+    const t = setup({ alt: 25 });
+    t.explorer.setAutoSkyView(false);
+    t.explorer.look(0, 70);
+    expect(t.explorer.state().mode).toBe('walk');
+  });
+  test('하늘 보기에서 이동 입력이 오면 걷기로, 고도 20, onView', () => {
+    const t = setup({ mode: 'sky', alt: 60 });
+    const seen = vi.fn();
+    t.explorer.onView(seen);
+    t.input.move = { forward: 1, strafe: 0 };
+    t.frame();
+    expect(t.explorer.state().mode).toBe('walk');
+    expect(t.explorer.state().view.altDeg).toBe(20);
+    expect(seen).toHaveBeenCalled();
+    t.input.move = { forward: 0, strafe: 0 };
+    t.explorer.look(50, 0);
+    expect(t.explorer.state().mode).toBe('walk');
+  });
+  test('toggleMode: 하늘로 갈 때 setAdaptation(0), 걷기로 돌아올 때 고도 상한 20', () => {
+    const t = setup({ alt: 10 });
+    t.explorer.toggleMode();
+    expect(t.explorer.state().mode).toBe('sky');
+    t.explorer.look(0, 700); // +70 deg
+    expect(t.explorer.state().view.altDeg).toBe(80);
+    t.explorer.toggleMode();
+    expect(t.explorer.state().view.altDeg).toBe(20);
+  });
+  test('캐릭터 보임: blend 0.8 이상이면 숨김', () => {
+    const t = setup({ alt: 60 });
+    t.explorer.toggleMode();
+    t.frame(250, 1);
+    expect(t.chars.at(-1)!.visible).toBe(true); // blend 0.42
+    t.frame(250, 2); // 0.83 이상
+    expect(t.explorer.state().blend).toBeGreaterThanOrEqual(0.8);
+    expect(t.chars.at(-1)!.visible).toBe(false);
+  });
+  test('헤딩은 방위', () => {
+    const t = setup();
+    t.frame();
+    expect(t.chars.at(-1)!.headingDeg).toBeCloseTo(180);
+  });
+  test('흔들림: 걷는 동안에만, reducedMotion 이면 0', () => {
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    t.frame(250);
+    expect(Math.abs(t.chars.at(-1)!.bobM)).toBeGreaterThan(0);
+    expect(Math.abs(t.chars.at(-1)!.bobM)).toBeLessThanOrEqual(BOB_M);
+    t.input.move = { forward: 0, strafe: 0 };
+    t.frame();
+    expect(t.chars.at(-1)!.bobM).toBe(0);
+    const r = setup({ move: { forward: 1, strafe: 0 }, reduced: true });
+    r.frame(250, 5);
+    expect(r.chars.every((c) => c.bobM === 0)).toBe(true);
+  });
+  test('알림: 서서 가만히 있는 100프레임 동안 아무 알림도 없다', () => {
+    const t = setup();
+    const sub = vi.fn();
+    const view = vi.fn();
+    t.explorer.subscribe(sub);
+    t.explorer.onView(view);
+    t.frame(16, 100);
+    expect(sub).not.toHaveBeenCalled();
+    expect(view).not.toHaveBeenCalled();
+  });
+  test('subscribe: mode 와 nearTelescope 가 바뀔 때만', () => {
+    const t = setup();
+    const sub = vi.fn();
+    t.explorer.subscribe(sub);
+    t.explorer.toggleMode();
+    expect(sub).toHaveBeenCalledTimes(1);
+  });
+  test('nearTelescope 가 바뀌면 알린다', () => {
+    const t = setup({ move: { forward: -1, strafe: 0 } }); // 북쪽으로
+    const states: boolean[] = [];
+    t.explorer.subscribe((s) => states.push(s.nearTelescope));
+    t.frame(250, 40);
+    // 어느 쪽이든, 값이 바뀐 만큼만 알림이 온다
+    for (let i = 1; i < states.length; i++) expect(states[i]).not.toBe(states[i - 1]);
+  });
+  test('resetWalker: 관측 터 가운데로, 시선과 시점은 그대로', () => {
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    t.frame(250, 4);
+    t.input.move = { forward: 0, strafe: 0 };
+    t.explorer.look(35, 0);
+    const view = t.explorer.state().view;
+    t.explorer.resetWalker();
+    const s = t.explorer.state();
+    expect(s.walker).toEqual({ x: SITE.x, z: SITE.z });
+    expect(s.view).toEqual(view);
+    expect(s.mode).toBe('walk');
+    expect(t.chars.at(-1)!.x).toBe(SITE.x);
+  });
+  test('destroy 는 프레임 듣기를 푼다', () => {
+    const unsub = vi.fn();
+    const explorer = createExplorer({
+      scene: { setCameraPose: vi.fn(), setCharacter: vi.fn(), setAdaptation: vi.fn(), onBeforeRender: () => unsub },
+      inputs: [],
+      viewportHeight: () => 700,
+      reducedMotion: () => false,
+    });
+    explorer.destroy();
+    expect(unsub).toHaveBeenCalled();
+  });
+});

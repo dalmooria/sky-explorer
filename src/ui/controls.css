@@ -1,3 +1,6 @@
+/* 판과 버튼의 모서리 반지름은 이 하나로 정한다. */
+:root { --ui-radius: 2px; }
+
 /* 조절 화면. 하늘 위에 얹는 어두운 반투명 판: 밝은 낮하늘에서도 어두운 밤하늘에서도 글자가 읽힌다. */
 .ctl-panel {
   position: absolute;
@@ -7,7 +10,7 @@
   color: #f2f5fb;
   background: rgba(8, 12, 24, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 14px;
+  border-radius: var(--ui-radius);
   font-size: 15px;
   line-height: 1.35;
   -webkit-user-select: none;
@@ -66,7 +69,7 @@
   color: #f2f5fb;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 10px;
+  border-radius: var(--ui-radius);
   cursor: pointer;
   touch-action: manipulation;
 }

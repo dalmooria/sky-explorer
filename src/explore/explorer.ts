@@ -1,0 +1,206 @@
+import type { View } from '../sky/orientation';
+import type { SkyScene } from '../sky/sky-scene';
+import { cameraPose, type ViewMode } from '../world/camera-rig';
+import { nearTelescope, stepWalker, type MoveInput, type Walker } from '../world/movement';
+import { SITE } from '../world/terrain';
+import { clampAlt, returnAlt, viewModeReducer, type ViewModeState } from '../world/view-mode';
+
+/** 키로 돌 때의 속도. */
+export const TURN_DEG_PER_SEC = 90;
+/** 걸을 때 몸이 오르내리는 높이. */
+export const BOB_M = 0.05;
+/** 이 blend 이상이면 눈높이라 캐릭터를 그리지 않는다. */
+const HIDE_BLEND = 0.8;
+/** 걸음 흔들림의 빠르기(라디안/초). */
+const BOB_RAD_PER_SEC = 9;
+
+export interface ExplorerState {
+  walker: Walker;
+  view: View;
+  mode: ViewMode;
+  blend: number;
+  nearTelescope: boolean;
+}
+
+export interface Explorer {
+  state(): ExplorerState;
+  look(dxPx: number, dyPx: number): void;
+  toggleMode(): void;
+  setAutoSkyView(on: boolean): void;
+  resetWalker(): void;
+  subscribe(listener: (state: ExplorerState) => void): () => void;
+  onView(listener: (view: View) => void): () => void;
+  destroy(): void;
+}
+
+interface Deps {
+  scene: Pick<SkyScene, 'setCameraPose' | 'setCharacter' | 'onBeforeRender' | 'setAdaptation'>;
+  inputs: { move(): MoveInput; turn?(): number }[];
+  onEnterSky?: () => void;
+  viewportHeight: () => number;
+  reducedMotion: () => boolean;
+  initial?: { view: View; mode: ViewMode; autoSkyView: boolean };
+}
+
+const wrap360 = (deg: number) => ((deg % 360) + 360) % 360;
+const siteCentre = (): Walker => ({ x: SITE.x, z: SITE.z });
+
+export function createExplorer(deps: Deps): Explorer {
+  const { scene } = deps;
+  const initial = deps.initial ?? { view: { azDeg: 180, altDeg: 0, fovDeg: 70 }, mode: 'walk' as ViewMode, autoSkyView: true };
+  let walker = siteCentre();
+  let view: View = { ...initial.view };
+  let vm: ViewModeState = { mode: initial.mode, blend: initial.mode === 'sky' ? 1 : 0 };
+  let autoSkyView = initial.autoSkyView;
+  let near = nearTelescope(walker);
+  let bobPhase = 0;
+  let bobM = 0;
+  const stateListeners = new Set<(s: ExplorerState) => void>();
+  const viewListeners = new Set<(v: View) => void>();
+
+  const snapshot = (): ExplorerState => ({
+    walker: { ...walker },
+    view: { ...view },
+    mode: vm.mode,
+    blend: vm.blend,
+    nearTelescope: near,
+  });
+  const emitState = () => {
+    const s = snapshot();
+    for (const l of stateListeners) l(s);
+  };
+  const emitView = () => {
+    const v = { ...view };
+    for (const l of viewListeners) l(v);
+  };
+  const totalMove = (): MoveInput => {
+    let forward = 0;
+    let strafe = 0;
+    for (const i of deps.inputs) {
+      const m = i.move();
+      forward += m.forward;
+      strafe += m.strafe;
+    }
+    return { forward: Math.max(-1, Math.min(1, forward)), strafe: Math.max(-1, Math.min(1, strafe)) };
+  };
+  const totalTurn = () => {
+    let t = 0;
+    for (const i of deps.inputs) t += i.turn?.() ?? 0;
+    return Math.max(-1, Math.min(1, t));
+  };
+
+  const apply = () => {
+    scene.setCharacter({ x: walker.x, z: walker.z, headingDeg: view.azDeg, bobM, visible: vm.blend < HIDE_BLEND });
+    scene.setCameraPose(cameraPose(walker, view, vm.blend));
+  };
+
+  /** 시점 상태를 바꾸고 따라오는 일(고도 제한, 적응 끄기, 알림)을 한곳에서 처리한다. true 면 시선이 바뀌었다. */
+  const enter = (next: ViewModeState): boolean => {
+    const prev = vm.mode;
+    vm = next;
+    if (next.mode === prev) return false;
+    let viewChanged = false;
+    if (next.mode === 'sky') {
+      scene.setAdaptation(0);
+      deps.onEnterSky?.();
+    } else {
+      const alt = clampAlt('walk', returnAlt(view.altDeg));
+      if (alt !== view.altDeg) {
+        view = { ...view, altDeg: alt };
+        viewChanged = true;
+      }
+    }
+    return viewChanged;
+  };
+
+  const frame = (dtMs: number) => {
+    const dt = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0;
+    const prevMode = vm.mode;
+    const prevNear = near;
+    let viewChanged = false;
+
+    const turn = totalTurn();
+    if (turn !== 0) {
+      view = { ...view, azDeg: wrap360(view.azDeg + (turn * TURN_DEG_PER_SEC * dt) / 1000) };
+      viewChanged = true;
+    }
+    const move = totalMove();
+    const moving = move.forward !== 0 || move.strafe !== 0;
+    if (moving) {
+      if (enter(viewModeReducer(vm, { type: 'move' }))) viewChanged = true;
+      walker = stepWalker(walker, move, view.azDeg, dt);
+      near = nearTelescope(walker);
+    }
+    vm = viewModeReducer(vm, { type: 'tick', dtMs: dt, reducedMotion: deps.reducedMotion() });
+
+    if (moving && !deps.reducedMotion()) {
+      bobPhase += (BOB_RAD_PER_SEC * dt) / 1000;
+      bobM = BOB_M * Math.abs(Math.sin(bobPhase));
+    } else {
+      bobM = 0;
+    }
+
+    apply();
+    if (viewChanged) emitView();
+    if (vm.mode !== prevMode || near !== prevNear) emitState();
+  };
+
+  const unsubscribeFrame = scene.onBeforeRender(frame);
+  apply();
+
+  return {
+    state: snapshot,
+    look(dxPx, dyPx) {
+      const degPerPx = view.fovDeg / Math.max(1, deps.viewportHeight());
+      const from = view.altDeg;
+      const to = clampAlt(vm.mode, from + dyPx * degPerPx);
+      const az = wrap360(view.azDeg - dxPx * degPerPx);
+      const prevMode = vm.mode;
+      const m = totalMove();
+      const changedView = az !== view.azDeg || to !== view.altDeg;
+      view = { ...view, azDeg: az, altDeg: to };
+      enter(
+        viewModeReducer(vm, {
+          type: 'look',
+          fromAltDeg: from,
+          toAltDeg: to,
+          autoSwitch: autoSkyView,
+          moving: m.forward !== 0 || m.strafe !== 0,
+        }),
+      );
+      apply();
+      if (changedView) emitView();
+      if (vm.mode !== prevMode) emitState();
+    },
+    toggleMode() {
+      const prevMode = vm.mode;
+      const changed = enter(viewModeReducer(vm, { type: 'toggle' }));
+      apply();
+      if (changed) emitView();
+      if (vm.mode !== prevMode) emitState();
+    },
+    setAutoSkyView(on) {
+      autoSkyView = on;
+    },
+    resetWalker() {
+      const prevNear = near;
+      walker = siteCentre();
+      near = nearTelescope(walker);
+      apply();
+      if (near !== prevNear) emitState();
+    },
+    subscribe(l) {
+      stateListeners.add(l);
+      return () => void stateListeners.delete(l);
+    },
+    onView(l) {
+      viewListeners.add(l);
+      return () => void viewListeners.delete(l);
+    },
+    destroy() {
+      unsubscribeFrame();
+      stateListeners.clear();
+      viewListeners.clear();
+    },
+  };
+}

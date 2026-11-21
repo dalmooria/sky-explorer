@@ -2,6 +2,12 @@ import { loadSkyData } from './data/load';
 import { QUALITY_SETTINGS, qualityFromSearch } from './sky/quality';
 import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
 import { SkyScene, type View } from './sky/sky-scene';
+import { createExplorer, type Explorer } from './explore/explorer';
+import { createKeyboardInput } from './input/keyboard';
+import { createPointerZones } from './input/pointer-zones';
+import { loadSettings, saveSettings } from './state/settings';
+import { createExploreHud } from './ui/explore-hud';
+import './ui/explore-hud.css';
 import { createConditionStore, type ConditionStore, initialConditions } from './state/conditions';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { createControls } from './ui/controls';
@@ -14,12 +20,14 @@ import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 declare global {
   interface Window {
     /** `?debug=1` 에서만: 자동 브라우저 시험용. */
-    __sky?: { scene: SkyScene; stats: () => ReturnType<SkyScene['stats']>; store: ConditionStore };
+    __sky?: {
+      scene: SkyScene;
+      stats: () => ReturnType<SkyScene['stats']>;
+      store: ConditionStore;
+      explorer: Explorer;
+    };
   }
 }
-
-const MIN_ALT_DEG = -10;
-const MAX_ALT_DEG = 90;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#sky')!;
 const debug = new URLSearchParams(window.location.search).get('debug') === '1';
@@ -42,19 +50,21 @@ async function start(): Promise<void> {
   // 마지막으로 본 도시(없으면 서울)의 오늘 현지 21:00
   const store = createConditionStore(initialConditions(new Date(), loadLastPlace()));
   let lastPlaceId = store.get().place.id;
+  let explorer: Explorer | null = null;
   store.subscribe((c) => {
     scene.update(c.place, c.instant);
     if (c.place.id !== lastPlaceId) {
       lastPlaceId = c.place.id;
       saveLastPlace(c.place);
+      explorer?.resetWalker();
     }
   });
   scene.update(store.get().place, store.get().instant);
   scene.setOptions({ ...DEFAULT_SKY_OPTIONS });
 
-  let view: View = { azDeg: 180, altDeg: 35, fovDeg: 70 };
-  scene.setView(view);
-  const controls = createControls({ container: document.body, store, scene, initialView: view });
+  // 시작: 걷기 시점, 관측 터 가운데에서 남쪽을 본다(P6).
+  const initialView: View = { azDeg: 180, altDeg: 0, fovDeg: 70 };
+  const controls = createControls({ container: document.body, store, scene, initialView });
 
   // 조절 판에 비쳐 보이지 않게, 판 안에 든 방위 글자·별자리 이름은 숨긴다. 판의 자리가 바뀔 때만 다시 잰다.
   watchPanelRects(document.body, (rects) => scene.setLabelOccluders(rects));
@@ -73,46 +83,41 @@ async function start(): Promise<void> {
     window.setTimeout(resize, 300);
   });
 
-  // 끌어서 둘러보기: 마우스와 터치 모두 포인터 이벤트로. 손가락 하나만 따른다.
-  let dragId: number | null = null;
-  let lastX = 0;
-  let lastY = 0;
-  canvas.addEventListener('pointerdown', (e) => {
-    if (dragId !== null) return;
-    dragId = e.pointerId;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
+  // 걷기와 시점: 키보드·스틱은 이동, 끌기는 둘러보기. 시선과 카메라는 explorer 가 정한다.
+  const settings = loadSettings();
+  const keyboard = createKeyboardInput(window);
+  const zones = createPointerZones({
+    canvas,
+    stickEnabled: () => explorer?.state().mode === 'walk',
+    onLook: (dx, dy) => explorer?.look(dx, dy),
   });
-  canvas.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== dragId) return;
-    const degPerPx = view.fovDeg / Math.max(1, canvas.clientHeight);
-    const dx = e.clientX - lastX;
-    const dy = e.clientY - lastY;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    // 하늘을 손으로 잡아 끄는 느낌: 오른쪽으로 끌면 왼쪽(방위가 작은 쪽)을 보게 된다.
-    view = {
-      ...view,
-      azDeg: (((view.azDeg - dx * degPerPx) % 360) + 360) % 360,
-      altDeg: Math.min(MAX_ALT_DEG, Math.max(MIN_ALT_DEG, view.altDeg + dy * degPerPx)),
-    };
-    scene.setView(view);
-    controls.setView(view);
+  const reducedQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const touchQuery = window.matchMedia?.('(pointer: coarse)');
+  const exp = createExplorer({
+    scene,
+    inputs: [keyboard, zones],
+    onEnterSky: () => zones.release(),
+    viewportHeight: () => canvas.clientHeight,
+    reducedMotion: () => reducedQuery?.matches ?? false,
+    initial: { view: initialView, mode: 'walk', autoSkyView: settings.autoSkyView },
   });
-  const endDrag = (e: PointerEvent) => {
-    if (e.pointerId === dragId) dragId = null;
-  };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
-  canvas.addEventListener('lostpointercapture', endDrag);
+  explorer = exp;
+  exp.onView((v) => controls.setView(v));
+  createExploreHud({
+    container: document.body,
+    explorer: exp,
+    zones,
+    settings,
+    onSettings: (s) => saveSettings(s),
+    touch: touchQuery?.matches ?? false,
+  });
 
   // 한동안 입력이 없으면 조작 도구를 흐리게(작업 9의 도구가 `.idle-fade` 를 단다).
   startIdleFade(document.body);
 
   if (debug) {
     createDebugOverlay(document.body, canvas, scene);
-    window.__sky = { scene, stats: () => scene.stats(), store };
+    window.__sky = { scene, stats: () => scene.stats(), store, explorer: exp };
   }
 }
 
