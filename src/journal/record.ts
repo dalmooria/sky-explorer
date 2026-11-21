@@ -109,6 +109,9 @@ function parsePlace(rawIn: unknown): SavedPlace | null {
   if (id === MY_LOCATION_ID) {
     const tenth = (v: number) => Math.abs(v * 10 - Math.round(v * 10)) <= 1e-9;
     if (!tenth(latDeg) || !tenth(lonDeg)) return null;
+    // 내 위치는 0.1° 로 반올림하고 고도는 저장하지 않는다(가져온 값이 더 정밀해도).
+    const r = (v: number) => nz(Math.round(v * 10) / 10);
+    return { id, nameKo, latDeg: r(latDeg), lonDeg: r(lonDeg), elevationM: 0, timeZone: canonical };
   }
   return { id, nameKo, latDeg: nz(latDeg), lonDeg: nz(lonDeg), elevationM: nz(elevationM), timeZone: canonical };
 }

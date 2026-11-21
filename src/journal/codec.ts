@@ -10,14 +10,16 @@ const KIND = 'journal';
 const VERSION = 1;
 
 /** sky-explorer-journal-YYYYMMDD.json (UTC 날짜). */
+const safeDate = (d: Date): Date => (d instanceof Date && Number.isFinite(d.getTime()) ? d : new Date(0));
+
 export function exportFileName(now: Date): string {
-  const d = now.toISOString().slice(0, 10).replace(/-/g, '');
+  const d = safeDate(now).toISOString().slice(0, 10).replace(/-/g, '');
   return `sky-explorer-journal-${d}.json`;
 }
 
 /** 기록은 스토어에서 이미 깨끗하게 만든 객체라 그대로 쓴다. */
 export function encodeJournal(records: readonly JournalRecord[], now: Date): string {
-  return JSON.stringify({ app: APP, kind: KIND, v: VERSION, exportedAt: now.toISOString(), records });
+  return JSON.stringify({ app: APP, kind: KIND, v: VERSION, exportedAt: safeDate(now).toISOString(), records });
 }
 
 /** 어느 상태에서든 장소가 "내 위치"이면 참(비교의 a, b 도 본다). */
@@ -33,10 +35,11 @@ const isPlain = (x: unknown): x is Record<string, unknown> => typeof x === 'obje
 
 function decode(text: string, known: { constellations: ReadonlySet<string> }): ImportOutcome {
   if (typeof text !== 'string') return { ok: false, reason: 'notJson' };
+  if (text.length > IMPORT_MAX_BYTES) return { ok: false, reason: 'tooBig' };
   if (new TextEncoder().encode(text).length > IMPORT_MAX_BYTES) return { ok: false, reason: 'tooBig' };
   let doc: unknown;
   try {
-    doc = JSON.parse(text);
+    doc = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch {
     return { ok: false, reason: 'notJson' };
   }

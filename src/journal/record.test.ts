@@ -49,6 +49,13 @@ describe('parseRecord: 올바른 기록', () => {
     });
     expect(parseRecord(clone(r))).toEqual(r);
   });
+  it('내 위치는 0.1 로 반올림하고 고도는 0 으로 저장한다', () => {
+    const mine = { id: 'my-location', nameKo: '내 위치', latDeg: -0.00000000001, lonDeg: 127.10000000001, elevationM: 123.456789, timeZone: 'Asia/Seoul' };
+    const out = parseRecord(obs({ state: state({ place: mine }) })) as { state: SavedState } | null;
+    expect(out?.state.place.lonDeg).toBe(127.1);
+    expect(Object.is(out?.state.place.latDeg, 0)).toBe(true);
+    expect(out?.state.place.elevationM).toBe(0);
+  });
   it('내 위치는 0.1 의 배수 좌표만', () => {
     const mine = { id: 'my-location', nameKo: '내 위치', latDeg: 37.5, lonDeg: 127.1, elevationM: 0, timeZone: 'Asia/Seoul' };
     expect(parseRecord(obs({ state: state({ place: mine }) }))).not.toBeNull();

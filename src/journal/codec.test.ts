@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeJournal, encodeJournal, exportFileName, hasMyLocation, IMPORT_MAX_BYTES } from './codec';
-import { DATA_VERSION, parseRecord, type JournalRecord, type SavedState } from './record';
+import { isValidComparison } from '../compare/compare';
+import { checkReferences, DATA_VERSION, parseRecord, type JournalRecord, type SavedState } from './record';
 
 const state = (over: Record<string, unknown> = {}): SavedState => ({
   place: { id: 'seoul', nameKo: '서울', latDeg: 37.5, lonDeg: 127, elevationM: 38, timeZone: 'Asia/Seoul' },
@@ -144,17 +145,54 @@ describe('내 위치 개인정보', () => {
   });
 });
 
+describe('크기 경계와 BOM, 이상한 날짜', () => {
+  const byteLen = (t: string) => new TextEncoder().encode(t).length;
+  const padTo = (text: string, bytes: number): string => text.replace('{', '{' + ' '.repeat(bytes - byteLen(text)));
+  const rs = [obs(), found(), cmp()];
+  it('정확히 1,000,000바이트는 받고 1바이트 더는 tooBig', () => {
+    const base = encodeJournal(rs, NOW);
+    const exact = padTo(base, IMPORT_MAX_BYTES);
+    expect(byteLen(exact)).toBe(IMPORT_MAX_BYTES);
+    expect(decodeJournal(exact, known)).toEqual({ ok: true, records: rs, dropped: 0 });
+    expect(decodeJournal(padTo(base, IMPORT_MAX_BYTES + 1), known)).toEqual({ ok: false, reason: 'tooBig' });
+  });
+  it('앞의 BOM 은 떼고 읽는다', () => {
+    expect(decodeJournal('\uFEFF' + encodeJournal(rs, NOW), known)).toEqual({ ok: true, records: rs, dropped: 0 });
+  });
+  it('잘못된 Date 는 던지지 않고 1970 으로', () => {
+    const bad = new Date(NaN);
+    expect(exportFileName(bad)).toBe('sky-explorer-journal-19700101.json');
+    expect(() => encodeJournal(rs, bad)).not.toThrow();
+    expect((JSON.parse(encodeJournal(rs, bad)) as { exportedAt: string }).exportedAt).toBe('1970-01-01T00:00:00.000Z');
+  });
+});
+
+describe('내 위치는 가져올 때도 0.1 로', () => {
+  it('좌표는 0.1 로 반올림하고 고도는 0', () => {
+    const mine = { id: 'my-location', nameKo: '내 위치', latDeg: 37.6, lonDeg: 127.10000000001, elevationM: 123.456789, timeZone: 'Asia/Seoul' };
+    const out = decodeJournal(envelope([obs({ state: state({ place: mine }) })]), known);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.records[0]!.kind === 'observation' && out.records[0]!.state.place).toMatchObject({ latDeg: 37.6, lonDeg: 127.1, elevationM: 0 });
+    const text = encodeJournal(out.records, NOW);
+    expect(text).toContain('127.1');
+    expect(text).not.toContain('127.10000000001');
+  });
+});
+
 describe('튼튼함: 무작위로 망가뜨린 파일', () => {
-  it('200번 던지지 않고, 받은 기록은 모두 parseRecord 를 통과한다', () => {
-    let seed = 12345;
+  it('200번 던지지 않고, 받은 기록은 모두 다시 검사해도 통과한다', () => {
+    const SEED = 12345;
+    let seed = SEED;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
     const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)]!;
     const base = encodeJournal([obs(), found(), cmp()], NOW);
-    const mutate = (): string => {
-      const kind = Math.floor(rnd() * 5);
-      if (kind === 4) return `{"app":"sky-explorer","kind":"journal","v":1,"records":${'['.repeat(1000)}${']'.repeat(1000)}}`;
-      if (kind === 2) return base.slice(0, Math.floor(rnd() * base.length));
-      const o = JSON.parse(base) as { records: Record<string, unknown>[] };
+    type Doc = { records: Record<string, unknown>[] };
+    const mutate = (): { text: string; count: number | null } => {
+      const kind = Math.floor(rnd() * 10);
+      if (kind === 4) return { text: `{"app":"sky-explorer","kind":"journal","v":1,"records":${'['.repeat(1000)}${']'.repeat(1000)}}`, count: null };
+      if (kind === 2) return { text: base.slice(0, Math.floor(rnd() * base.length)), count: null };
+      const o = JSON.parse(base) as Doc;
       const walkables: Record<string, unknown>[] = [];
       const collect = (x: unknown): void => {
         if (typeof x === 'object' && x !== null) {
@@ -167,14 +205,35 @@ describe('튼튼함: 무작위로 망가뜨린 파일', () => {
       const key = pick(Object.keys(target));
       if (kind === 0) delete target[key];
       else if (kind === 1) target[key] = pick([null, 7, 'x', true, [], {}, -1, 1e308]);
-      else target[key] = 'z'.repeat(2_000_000);
-      return JSON.stringify(o);
+      else if (kind === 3) target[key] = 'z'.repeat(2_000_000);
+      else if (kind === 5) o.records.push(structuredClone(pick(o.records)));
+      else if (kind === 6) {
+        const c = o.records[2]!;
+        [c.a, c.b] = [c.b, c.a];
+      } else if (kind === 7) {
+        const r = pick(o.records);
+        const st = (r.state ?? r.a) as Record<string, unknown>;
+        st.targetId = 'no-such-target';
+      } else if (kind === 8) o.records[2]!.varies = pick(['place', 'instant', 'equipment', 'x']);
+      else {
+        const r = pick(o.records);
+        const k2 = pick(Object.keys(r));
+        r[k2] = pick([null, 3, 'q', false, {}]);
+      }
+      return { text: JSON.stringify(o), count: Array.isArray(o.records) ? o.records.length : null };
     };
     for (let i = 0; i < 200; i++) {
-      const text = mutate();
+      const { text, count } = mutate();
+      const msg = `seed=${SEED} i=${i} text=${text.slice(0, 200)}`;
       let out: ReturnType<typeof decodeJournal> | undefined;
-      expect(() => { out = decodeJournal(text, known); }).not.toThrow();
-      if (out?.ok) for (const r of out.records) expect(parseRecord(JSON.parse(JSON.stringify(r)))).toEqual(r);
+      expect(() => { out = decodeJournal(text, known); }, msg).not.toThrow();
+      if (!out?.ok) continue;
+      if (count !== null) expect(out.records.length + out.dropped, msg).toBe(count);
+      for (const r of out.records) {
+        expect(parseRecord(JSON.parse(JSON.stringify(r))), msg).toEqual(r);
+        if (r.kind === 'comparison') expect(isValidComparison(r), msg).toBe(true);
+        expect(checkReferences(r, known), msg).toBeNull();
+      }
     }
   });
   it('입력이 이상해도 던지지 않는다', () => {
