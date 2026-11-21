@@ -29,6 +29,7 @@ import { TARGETS, targetById } from './targets/targets';
 import { createActivityBar, type ActivityBar } from './ui/activity-bar';
 import { createCompareScreen, type CompareScreen, type CompareScreenDeps } from './ui/compare-screen';
 import { createControls, type Controls } from './ui/controls';
+import type { ArtData } from './sky/art-data';
 import { sameEquipment, type Equipment } from './optics/equipment';
 import { createEquipmentBag, type EquipmentBag } from './ui/equipment-bag';
 import { createExploreHud } from './ui/explore-hud';
@@ -98,6 +99,11 @@ export interface AppDeps {
   observe?: Pick<ObserveScreenDeps, 'createContext' | 'canvasSize' | 'drawers'>;
   /** 비교 화면의 캔버스를 시험에서 바꿔 끼우는 곳. 없으면 `observe` 의 것을 쓴다. */
   compare?: Pick<CompareScreenDeps, 'createContext' | 'canvasSize' | 'drawers' | 'render' | 'measure'>;
+  /**
+   * 별자리 그림의 정렬 자료(main.ts 가 별 자료와 따로 불러와 장면에도 넣는다). null 이면 불러오지 못한 것:
+   * 메뉴의 "별자리 그림"을 켜려 하면 알리고 꺼 둔다. 생략하면(시험) 막지 않는다.
+   */
+  art?: ArtData | null;
 }
 
 export interface App {
@@ -128,6 +134,8 @@ export interface App {
   skyCompare: SkyCompare | null;
   /** 미션 패널(작업 18): 메뉴의 "미션"이 연다. 하늘 자료가 없으면 null. */
   missionPanel: MissionPanel | null;
+  /** 정렬 자료가 뺀 그림의 수(출처 화면이 쓴다). 자료를 불러오지 못했거나 주지 않았으면 null. */
+  artExcludedCount: number | null;
   /** 다시 보기(작업 17): 기록의 조건과 시선을 넣고 알맞은 화면을 연다. 지금 자료에 없는 것이 있으면 아무것도 바꾸지 않고 알린다. 도감 화면의 "다시 보기"가 부른다. */
   replay(record: JournalRecord): void;
   /** 이전 기록과 나란히(작업 17): 같은 대상의 두 관측 기록을 비교 화면에 나란히. 조건은 바꾸지 않는다. */
@@ -152,6 +160,8 @@ export const FIND_BRIGHT_TEXT = '지금은 하늘이 밝아서 별자리를 찾�
 export const FIND_LOCKED_TEXT = '하늘 비교를 그만둔 뒤에 찾아볼 수 있어.';
 /** 하늘 비교가 시작하다가 던졌다(잠금은 비교가 이미 풀었다). 새 문구, 사용자 확인 필요. */
 export const SKY_COMPARE_START_FAIL_TEXT = '하늘 비교를 시작하지 못했어.';
+/** 별자리 그림의 정렬 자료를 불러오지 못했을 때 "별자리 그림"을 누르면. 새 문구, 사용자 확인 필요. */
+export const ART_LOAD_FAIL_TEXT = '별자리 그림을 불러오지 못했어.';
 /** "이전 기록과 나란히"는 같은 대상의 두 관측 기록만(도감은 그 짝만 내민다). */
 export const NOT_SAME_TARGET_TEXT = '같은 대상의 기록끼리만 나란히 볼 수 있어.';
 
@@ -679,10 +689,21 @@ export function createApp(deps: AppDeps): App {
   };
   // 메뉴의 "미션": 미션 패널(하늘 자료가 없으면 만들지 않아 알림만).
   const openMission = () => (missionPanel ? missionPanel.open() : toast.show(NOT_READY_TEXT));
+  // 정렬 자료를 불러오지 못했으면 메뉴의 "별자리 그림"은 켜지지 않고 알린다(다른 단추는 그대로).
+  const menuControls: Pick<Controls, 'options' | 'setOptions'> = {
+    options: () => controls.options(),
+    setOptions: (o) => {
+      if (deps.art === null && o.art && !controls.options().art) {
+        toast.show(ART_LOAD_FAIL_TEXT);
+        return;
+      }
+      controls.setOptions(o);
+    },
+  };
   const menuSheet = createMenuSheet({
     container,
     overlays: ov,
-    controls,
+    controls: menuControls,
     autoSkyView,
     onJournal: () => openJournal(),
     onSkyCompare: () => openSkyCompare(),
@@ -1018,6 +1039,7 @@ export function createApp(deps: AppDeps): App {
       return skyCompare;
     },
     missionPanel,
+    artExcludedCount: deps.art ? deps.art.excludedCount : null,
     replay: (record) => replay(record),
     compareRecords: (older, newer) => compareRecords(older, newer),
     destroy() {

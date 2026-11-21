@@ -24,11 +24,25 @@ export interface DebugHookParts {
   starScreen?: (name: string) => { x: number; y: number } | null;
   /** 하늘 비교(작업 16)의 상태. */
   skyCompare?: SkyCompare;
+  /** HIP 번호로 찾은 별의 지금 화면 자리(starScreen 과 같은 계산). */
+  starScreenByHip?: (hip: number) => { x: number; y: number } | null;
+  /** 별자리 그림 층의 상태. */
+  art?: () => ArtDebugState;
+  /** 그 그림의 세 정렬 별을 그림의 행렬로 계산한 화면 자리(CSS px). */
+  artScreen?: (iau: string) => { anchors: { hip: number; x: number; y: number }[] } | null;
+}
+
+export interface ArtDebugState {
+  on: boolean;
+  wanted: string[];
+  drawn: string[];
+  bytes: number;
+  pinned: string[];
 }
 
 export function installDebugHook(win: { __sky?: DebugHooks }, debug: boolean, parts: DebugHookParts): void {
   if (!debug) return;
-  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer, activityBar: parts.activityBar, toast: parts.toast, ...(parts.starScreen ? { starScreen: parts.starScreen } : {}), ...(parts.skyCompare ? { skyCompare: parts.skyCompare } : {}) };
+  win.__sky = { scene: parts.scene, stats: () => parts.scene.stats(), store: parts.store, explorer: parts.explorer, activityBar: parts.activityBar, toast: parts.toast, ...(parts.starScreen ? { starScreen: parts.starScreen } : {}), ...(parts.skyCompare ? { skyCompare: parts.skyCompare } : {}), ...(parts.starScreenByHip ? { starScreenByHip: parts.starScreenByHip } : {}), ...(parts.art ? { art: parts.art } : {}), ...(parts.artScreen ? { artScreen: parts.artScreen } : {}) };
 }
 
 export interface DebugHooks {
@@ -41,6 +55,9 @@ export interface DebugHooks {
   starScreen?: (name: string) => { x: number; y: number } | null;
   /** 하늘 비교(작업 16)의 상태. */
   skyCompare?: SkyCompare;
+  starScreenByHip?: (hip: number) => { x: number; y: number } | null;
+  art?: () => ArtDebugState;
+  artScreen?: (iau: string) => { anchors: { hip: number; x: number; y: number }[] } | null;
 }
 
 /**

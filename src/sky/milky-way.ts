@@ -105,14 +105,53 @@ void main() {
 
 export interface MilkyWay {
   readonly object: THREE.Mesh;
-  /** 내려받은 그림을 GPU 텍스처로 올린다. null 이면 은하수를 그리지 않는다. */
+  /** 내려받은 그림을 GPU 텍스처로 올린다(maxSize 보다 크면 줄여서). null 이면 은하수를 그리지 않는다. */
   setImage(image: TexImageSource | null): void;
+  /** 올린 텍스처의 크기(가로, 세로). 없으면 null. */
+  textureSize(): [number, number] | null;
   /** 0~1 (skyLook 의 milkyWayGain). 0 이면 그리기 호출도 하지 않는다. */
   setGain(gain: number): void;
   dispose(): void;
 }
 
-export function createMilkyWay(radius: number): MilkyWay {
+/** 그림의 픽셀 크기(그림 요소는 원래 크기). 모르면 null. */
+export function imageSize(image: TexImageSource): [number, number] | null {
+  const im = image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number };
+  const w = im.naturalWidth || im.width;
+  const h = im.naturalHeight || im.height;
+  return typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0 ? [w, h] : null;
+}
+
+/** 크기 상한 안에 드는 크기(가로세로 비 유지, 정수). 이미 들면 null(줄이지 않는다). */
+export function fitSize(width: number, height: number, maxSize: readonly [number, number]): [number, number] | null {
+  const [mw, mh] = maxSize;
+  if (width <= mw && height <= mh) return null;
+  const k = Math.min(mw / width, mh / height);
+  return [Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k))];
+}
+
+/** 캔버스에 줄여 그린다. 2D 컨텍스트가 없으면 원래 그림을 그대로 돌려준다. */
+export function resizeImageOnCanvas(image: TexImageSource, width: number, height: number): TexImageSource {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    console.warn('은하수 그림을 줄이지 못했어요(2D 컨텍스트 없음).');
+    return image;
+  }
+  ctx.drawImage(image as CanvasImageSource, 0, 0, width, height);
+  return canvas;
+}
+
+export interface MilkyWayOptions {
+  /** 그림의 크기 상한(가로, 세로). 넘으면 resize 로 줄여 올린다. 없으면 그대로. */
+  maxSize?: readonly [number, number];
+  /** 줄이는 방법. 기본은 캔버스(resizeImageOnCanvas). 테스트에서 바꿔 끼운다. */
+  resize?: (image: TexImageSource, width: number, height: number) => TexImageSource;
+}
+
+export function createMilkyWay(radius: number, options: MilkyWayOptions = {}): MilkyWay {
   const geometry = buildMilkyWayGeometry();
   const material = new THREE.ShaderMaterial({
     uniforms: {
@@ -133,6 +172,7 @@ export function createMilkyWay(radius: number): MilkyWay {
   object.visible = false;
 
   let texture: THREE.Texture | null = null;
+  let size: [number, number] | null = null;
   let gain = 0;
   const refresh = () => {
     object.visible = texture !== null && gain > 0.001;
@@ -143,8 +183,13 @@ export function createMilkyWay(radius: number): MilkyWay {
     setImage(image) {
       texture?.dispose();
       texture = null;
+      size = null;
       if (image) {
-        texture = new THREE.Texture(image);
+        const own = imageSize(image);
+        const fit = own && options.maxSize ? fitSize(own[0], own[1], options.maxSize) : null;
+        const source = fit ? (options.resize ?? resizeImageOnCanvas)(image, fit[0], fit[1]) : image;
+        size = imageSize(source);
+        texture = new THREE.Texture(source);
         // flipY = true: three 가 그림을 뒤집어 올려 그림의 맨 윗줄이 v = 1 에 온다. equatorialToUv 는 적위 +90°(천구 북극)를
         // v = 1 에 두고(그림의 맨 윗줄이 북극), uvToPixel 도 v = 1 을 맨 윗줄로 읽는다. false 면 하늘이 남북으로 뒤집힌다.
         texture.flipY = true;
@@ -156,6 +201,7 @@ export function createMilkyWay(radius: number): MilkyWay {
       material.uniforms.uMap.value = texture;
       refresh();
     },
+    textureSize: () => (size ? [size[0], size[1]] : null),
     setGain(value) {
       gain = value;
       material.uniforms.uGain.value = value;

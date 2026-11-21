@@ -1,6 +1,6 @@
 import { createApp } from './app';
 import { starHorizontal } from './astro/stars';
-import { loadSkyData } from './data/load';
+import { loadArtData, loadSkyData } from './data/load';
 import { QUALITY_SETTINGS, qualityFromSearch } from './sky/quality';
 import { SkyScene } from './sky/sky-scene';
 import './ui/explore-hud.css';
@@ -36,6 +36,8 @@ const quality = qualityFromSearch(window.location.search);
 const maxPixelRatio = QUALITY_SETTINGS[quality].maxPixelRatio;
 
 async function start(): Promise<void> {
+  // 별자리 그림의 정렬 자료는 별 자료와 따로, 함께 출발한다. 실패하면 null(콘솔에 한 번)이고 앱은 그대로 뜬다.
+  const artPending = loadArtData();
   const data = await loadWithRetry(document.body, () => loadSkyData());
 
   let scene: SkyScene;
@@ -47,7 +49,9 @@ async function start(): Promise<void> {
     return;
   }
 
-  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data });
+  const art = await artPending;
+  scene.setArtData(art);
+  const app = createApp({ scene, canvas, maxPixelRatio, skyStars: data.stars, sky: data, art });
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
   installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast, ...(app.skyCompare ? { skyCompare: app.skyCompare } : {}),
@@ -58,6 +62,14 @@ async function start(): Promise<void> {
       const { place, instant } = app.store.get();
       return scene.projectUnclipped(starHorizontal(star, place, instant));
     },
+    starScreenByHip: (hip) => {
+      const star = data.byHip.get(hip);
+      if (!star) return null;
+      const { place, instant } = app.store.get();
+      return scene.projectUnclipped(starHorizontal(star, place, instant));
+    },
+    art: () => scene.artState(),
+    artScreen: (iau) => scene.artAnchorsScreen(iau),
   });
 }
 

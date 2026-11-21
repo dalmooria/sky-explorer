@@ -88,4 +88,18 @@ describe('debug overlay explorer line', () => {
     expect(win.__sky?.explorer).toBe(explorer);
     expect(win.__sky?.stats().fps).toBe(60);
   });
+
+  test('installDebugHook adds art(), artScreen() and starScreenByHip() only with debug on', () => {
+    const win: { __sky?: DebugHooks } = {};
+    const store = {} as ConditionStore;
+    const explorer = fakeExplorer('walk', 0, 0);
+    const state = { on: true, wanted: ['taurus.webp'], drawn: [], bytes: 5, pinned: [] };
+    const parts = { scene: fakeScene, store, explorer, art: () => state, artScreen: () => ({ anchors: [{ hip: 1, x: 2, y: 3 }] }), starScreenByHip: () => ({ x: 4, y: 5 }) };
+    installDebugHook(win, false, parts);
+    expect(win.__sky).toBeUndefined();
+    installDebugHook(win, true, parts);
+    expect(win.__sky?.art?.()).toEqual(state);
+    expect(win.__sky?.artScreen?.('Tau')).toEqual({ anchors: [{ hip: 1, x: 2, y: 3 }] });
+    expect(win.__sky?.starScreenByHip?.(1)).toEqual({ x: 4, y: 5 });
+  });
 });

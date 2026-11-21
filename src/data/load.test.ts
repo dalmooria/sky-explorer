@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { DataLoadError, loadSkyData } from './load';
+import { vi } from 'vitest';
+import { DataLoadError, loadArtData, loadSkyData } from './load';
+import shippedArt from '../../public/data/constellation-art.v1.json';
 import shippedConstellations from '../../public/data/constellations.v1.json';
 import shippedStars from '../../public/data/stars.v1.json';
 
@@ -82,5 +84,30 @@ describe('loadSkyData', () => {
     expect(data.stars.length).toBe(8920);
     expect(data.constellations.length).toBe(88);
     expect(data.stars.some((s) => s.ci === null || s.hip === null)).toBe(true);
+  });
+});
+
+describe('loadArtData (separate from the star data)', () => {
+  const respond = (body: unknown, status = 200) =>
+    vi.fn(async (_input: RequestInfo | URL) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+  test('reads the shipped file from data/constellation-art.v1.json', async () => {
+    const f = respond(shippedArt);
+    const data = await loadArtData(f);
+    expect(data?.items.length).toBe(76);
+    expect(data?.excludedCount).toBe(9);
+    expect(String((f as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0])).toBe(`${import.meta.env.BASE_URL}data/constellation-art.v1.json`);
+  });
+
+  test.each([
+    ['404', () => respond({}, 404)],
+    ['network failure', () => (async () => { throw new TypeError('offline'); }) as unknown as typeof fetch],
+    ['invalid JSON', () => respond('{nope')],
+    ['wrong format', () => respond({ v: 2, items: [] })],
+  ])('%s: resolves to null and reports once on the console', async (_name, make) => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(loadArtData(make())).resolves.toBeNull();
+    expect(err).toHaveBeenCalledTimes(1);
+    err.mockRestore();
   });
 });

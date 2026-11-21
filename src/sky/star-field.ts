@@ -271,6 +271,8 @@ export interface StarField {
   setYears(years: number): void;
   /** 0~1, 해의 고도·달빛·어둠 적응에 따른 별의 보임 정도. */
   setGain(gain: number): void;
+  /** 지금 넣어 둔 밝기 계수(setGain 의 값 그대로). 별자리 그림 층이 같은 값을 쓴다. */
+  gain(): number;
   setPixelRatio(ratio: number): void;
   /** 기기의 ALIASED_POINT_SIZE_RANGE 상한(기기 픽셀). */
   setPointSizeLimit(px: number): void;
@@ -321,6 +323,7 @@ export function createStarField(stars: Star[], radius: number, options: StarFiel
     object,
     setYears: (years) => (u.uYears.value = years),
     setGain: (gain) => (u.uGain.value = gain),
+    gain: () => u.uGain.value as number,
     setPixelRatio: (ratio) => (u.uPixelRatio.value = ratio),
     setPointSizeLimit: (px) => (u.uMaxPointSize.value = Math.max(1, px)),
     setTime: (seconds) => (u.uTime.value = seconds),

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
+import { ART_LOAD_FAIL_TEXT, createApp, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
 import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
@@ -90,7 +90,7 @@ let requestLocation: ReturnType<typeof vi.fn<() => Promise<Located>>>;
 let answer: (r: Located) => void;
 let rafQueue: FrameRequestCallback[];
 
-function start(initialStorage: Record<string, string> = {}): void {
+function start(initialStorage: Record<string, string> = {}, extra: Partial<Parameters<typeof createApp>[0]> = {}): void {
   fake = fakeScene();
   storage = memoryStorage(initialStorage);
   requestLocation = vi.fn(() => new Promise<Located>((res) => (answer = res)));
@@ -110,6 +110,7 @@ function start(initialStorage: Record<string, string> = {}): void {
       createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D,
       mapArea: () => ({ width: 360, height: 180 }),
     },
+    ...extra,
   });
 }
 
@@ -3811,5 +3812,38 @@ describe('createApp: 첫 안내 (task 19)', () => {
     expect(q('.activity-mission').hidden).toBe(true);
     expect(guideShown()).toBe(true);
     expect(guideText()).toContain('하늘을 올려다보자');
+  });
+});
+
+describe('createApp: constellation illustrations (phase 5 task 6)', () => {
+  const inMenu = (text: string) => byText(text, q('.menu-sheet'));
+  const openMenu = () => click(byText('메뉴', q('.ctl-top-right')));
+
+  test('alignment data that failed to load: the menu switch shows the toast and stays off', () => {
+    start({}, { art: null });
+    expect(app.artExcludedCount).toBeNull();
+    openMenu();
+    click(inMenu('별자리 그림'));
+    expect(q('.toast').hidden).toBe(false);
+    expect(q('.toast').textContent).toBe(ART_LOAD_FAIL_TEXT);
+    expect(ART_LOAD_FAIL_TEXT).toBe('별자리 그림을 불러오지 못했어.');
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('false');
+    expect(app.controls.options().art).toBe(false);
+    expect(fake.scene.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ art: true }));
+    // 다른 단추는 그대로 쓸 수 있다
+    click(inMenu('별자리 이름'));
+    expect(app.controls.options().names).toBe(false);
+  });
+
+  test('loaded alignment data: the switch turns the illustrations on and off; the excluded count is on the app', () => {
+    start({}, { art: { items: [], excludedCount: 9 } });
+    expect(app.artExcludedCount).toBe(9);
+    openMenu();
+    click(inMenu('별자리 그림'));
+    expect(app.controls.options().art).toBe(true);
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true, art: true });
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true');
+    click(inMenu('별자리 그림'));
+    expect(app.controls.options().art).toBe(false);
   });
 });

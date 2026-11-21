@@ -1,4 +1,5 @@
-/** 별 목록과 별자리 선을 불러와 검사한다. 무엇이든 잘못되면 DataLoadError. */
+/** 별 목록과 별자리 선을 불러와 검사한다. 무엇이든 잘못되면 DataLoadError. 별자리 그림의 정렬 자료는 따로(loadArtData). */
+import { parseArtData, type ArtData } from '../sky/art-data';
 
 export interface Star {
   id: number;
@@ -122,4 +123,19 @@ export async function loadSkyData(fetchFn: typeof fetch = (input, init) => fetch
   for (const s of stars) if (s.hip !== null) byHip.set(s.hip, s);
   const constellations = parseConstellations(constellationsRaw, byHip);
   return { stars, byHip, names, constellations };
+}
+
+/**
+ * 별자리 그림의 정렬 자료. 별 자료와 따로 받는다(Promise.all 에 넣지 않는다): 실패해도 앱은 뜬다.
+ * 어떤 실패든 콘솔에 한 번 알리고 null.
+ */
+export async function loadArtData(fetchFn: typeof fetch = (input, init) => fetch(input, init)): Promise<ArtData | null> {
+  try {
+    const data = parseArtData(await fetchJson(fetchFn, 'constellation-art.v1.json'));
+    if (!data) throw new DataLoadError('constellation-art.v1.json: invalid format');
+    return data;
+  } catch (err) {
+    console.error('별자리 그림 자료를 불러오지 못했어요.', err);
+    return null;
+  }
 }

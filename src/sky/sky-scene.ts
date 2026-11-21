@@ -4,6 +4,9 @@ import { skyRotation, yearsSinceJ2000 } from '../astro/stars';
 import type { Climate, Horizontal, Place } from '../astro/types';
 import { climateOf } from '../data/climate';
 import type { SkyData } from '../data/load';
+import type { ArtData } from './art-data';
+import { createArtLayer, type ArtFrame, type ArtLayer, type ArtView } from './art-layer';
+import { createArtTextureStore, fetchImageInBrowser, type ArtTextureStore, type RgbaImage } from './art-textures';
 import { createSkyDome, skyLook, type SkyDome, type SkyLook } from './atmosphere';
 import { createBodiesLayer, type BodiesLayer } from './bodies-layer';
 import { createConstellationLines, type ConstellationLines } from './constellation-lines';
@@ -65,6 +68,10 @@ export interface SkySceneDeps {
   quality?: Quality;
   /** 정지 화면: 막 그린 WebGL 캔버스를 into 로 옮긴다. 기본은 into 의 2D 컨텍스트에 drawImage. 테스트에서 바꿔 끼운다. */
   copyTo?: (source: HTMLCanvasElement, into: HTMLCanvasElement) => void;
+  /** 별자리 그림 한 장을 받아 RGBA 로 푼다. 기본은 같은 출처만 받는 fetchImageInBrowser. */
+  fetchArtImage?: (url: string) => Promise<RgbaImage>;
+  /** 은하수 그림을 줄인다(낮은 품질). 기본은 캔버스. */
+  resizeImage?: (image: TexImageSource, width: number, height: number) => TexImageSource;
 }
 
 /** 어둠 적응이 0에서 1이 되는 시간. */
@@ -72,6 +79,8 @@ export const ADAPTATION_MS = 6000;
 /** 프레임 사이 시간의 상한. 숨은 탭에서 돌아왔을 때 적응이 한 번에 뛰지 않게 한다. */
 const MAX_FRAME_STEP_MS = 250;
 const MILKY_WAY_URL = `${import.meta.env.BASE_URL}data/milky-way.jpg`;
+/** 별자리 그림 파일이 있는 곳. 파일 이름은 정렬 자료의 items 에서만 온다. */
+const ART_BASE_URL = `${import.meta.env.BASE_URL}data/art/`;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 /** 은하수 그림을 받지 못하면 이만큼 기다렸다 다시 받는다. 다 쓰면 멈추고, 화면이 다시 보이거나 컨텍스트가 되살아날 때만 다시 받는다. */
 export const MILKY_WAY_RETRY_DELAYS_MS = [2000, 8000, 30_000] as const;
@@ -202,6 +211,13 @@ export class SkyScene {
   private milkyWayLoading = false;
   private milkyWayRetries = 0;
   private milkyWayRetryTimer: number | null = null;
+  private readonly resizeImage: SkySceneDeps['resizeImage'];
+  /** 별자리 그림: 보관소(내려받은 그림)와 층(GPU). 둘 다 컨텍스트 복구를 넘어 남는다. */
+  private readonly artStore: ArtTextureStore;
+  private readonly artLayer: ArtLayer;
+  private artData: ArtData | null = null;
+  /** 마지막 살아 있는 그리기에서 고르고 그린 그림. */
+  private artLive: ArtFrame = { wanted: [], drawn: [] };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -219,12 +235,22 @@ export class SkyScene {
     this.setTimer = deps.setTimer ?? ((cb, ms) => window.setTimeout(cb, ms));
     this.clearTimer = deps.clearTimer ?? ((id) => window.clearTimeout(id));
     this.copyTo = deps.copyTo ?? defaultCopyTo;
+    this.resizeImage = deps.resizeImage;
     const matchMedia = deps.matchMedia === undefined ? defaultMatchMedia() : deps.matchMedia;
     this.reducedMotionQuery = matchMedia ? matchMedia(REDUCED_MOTION) : null;
     this.reducedMotion = this.reducedMotionQuery?.matches ?? false;
 
     this.skyGroup.matrixAutoUpdate = false;
     this.scene.add(this.skyGroup);
+    this.artStore = createArtTextureStore({
+      baseUrl: ART_BASE_URL,
+      fetchImage: deps.fetchArtImage ?? fetchImageInBrowser,
+      maxSide: QUALITY_SETTINGS[this.quality].artMaxSide,
+      onEvict: (file) => this.artLayer.evicted(file),
+    });
+    this.artLayer = createArtLayer({ store: this.artStore, radius: SKY_RADIUS });
+    // 별·선·은하수와 같은 무리에 한 번만 넣는다(컨텍스트가 되살아나도 그대로 둔다).
+    this.skyGroup.add(this.artLayer.group);
 
     this.anchors = data.constellations.map((c) => {
       const hips = [...new Set(c.lines.flat())];
@@ -366,6 +392,8 @@ export class SkyScene {
       layers.meteors.object.visible = false;
       layers.lines.object.visible = options.lines;
       orientCamera(this.camera, view);
+      // 그림은 살아 있는 그리기와 같은 길로: 정지 화면의 회전과 밝기 계수. 살아 있는 그림을 놓지 않게 함께 keep 한다.
+      this.artLayer.update(this.artView(), options.art, layers.stars.gain(), this.clockSec * 1000, this.artLive.wanted);
       this.renderer.render(this.scene, this.camera);
       if (this.glLost()) return false;
       into.width = this.canvas.width;
@@ -407,6 +435,48 @@ export class SkyScene {
       milkyWayVisible: this.layers?.milkyWay.object.visible ?? false,
       milkyWayTextureVersion: this.milkyWayTextureVersion,
     };
+  }
+
+  /** 별자리 그림의 정렬 자료. null 이면(불러오지 못함) 그림을 그리지 않는다. */
+  setArtData(data: ArtData | null): void {
+    this.artData = data;
+    this.artLayer.setData(data);
+  }
+
+  /** 별자리 그림 한 장을 다 받았을 때. 그리기 루프가 도는 동안에는 다음 프레임에 보인다. 푸는 함수를 돌려준다. */
+  onArtLoaded(listener: (file: string) => void): () => void {
+    return this.artLayer.onLoaded(listener);
+  }
+
+  /** 별자리 그림의 지금 상태(`?debug=1` 과 테스트용). pinned 는 아직 없다(정지 화면이 붙들기 시작하면 채운다). */
+  artState(): { on: boolean; wanted: string[]; drawn: string[]; bytes: number; pinned: string[] } {
+    return { on: this.options.art, wanted: [...this.artLive.wanted], drawn: [...this.artLive.drawn], bytes: this.artStore.bytes(), pinned: [] };
+  }
+
+  /**
+   * 그 그림의 세 정렬 별 자리를 그림을 놓은 행렬로 계산해 화면(CSS px)에 투영한다(`?debug=1` 의 정렬 확인용).
+   * 행렬 → J2000 방향 → 하늘 회전 → projectUnclipped. 자료에 없거나 놓지 못한 그림이면 null, 카메라 뒤의 점은 빠진다.
+   */
+  artAnchorsScreen(iau: string): { anchors: { hip: number; x: number; y: number }[] } | null {
+    const item = this.artData?.items.find((i) => i.iau === iau);
+    const p = this.artLayer.placement(iau);
+    if (!item || !p) return null;
+    const { m } = p;
+    const anchors: { hip: number; x: number; y: number }[] = [];
+    for (const a of item.anchors) {
+      const dir = new THREE.Vector3(m[0] * a.u + m[1] * a.v + m[2], m[3] * a.u + m[4] * a.v + m[5], m[6] * a.u + m[7] * a.v + m[8])
+        .normalize()
+        .applyMatrix4(this.skyGroup.matrix)
+        .normalize();
+      const xy = this.projectUnclipped(sceneToHorizontal(dir));
+      if (xy) anchors.push({ hip: a.hip, ...xy });
+    }
+    return { anchors };
+  }
+
+  /** 올린 은하수 텍스처의 크기(`?debug=1` 과 테스트용). */
+  milkyWayTextureSize(): [number, number] | null {
+    return this.layers?.milkyWay.textureSize() ?? null;
   }
 
   setOptions(options: SkyOptions): void {
@@ -478,6 +548,10 @@ export class SkyScene {
     this.restoredListeners.clear();
     this.labels.dispose();
     this.dropLayers(true);
+    this.artStore.clear();
+    this.artLayer.dispose();
+    this.skyGroup.remove(this.artLayer.group);
+    this.artLive = { wanted: [], drawn: [] };
     this.renderer.dispose();
   }
 
@@ -487,7 +561,10 @@ export class SkyScene {
     this.generation++;
     this.pointSizeLimit = this.readPointSizeLimit();
     const dome = createSkyDome(SKY_RADIUS * 2);
-    const milkyWay = createMilkyWay(SKY_RADIUS * 1.5);
+    const milkyWay = createMilkyWay(SKY_RADIUS * 1.5, {
+      maxSize: QUALITY_SETTINGS[this.quality].milkyWayMaxSize,
+      ...(this.resizeImage ? { resize: this.resizeImage } : {}),
+    });
     const stars = createStarField(this.data.stars, SKY_RADIUS, { glowScale: QUALITY_SETTINGS[this.quality].glowScale });
     const lines = createConstellationLines(this.data, SKY_RADIUS);
     const bodies = createBodiesLayer(SKY_RADIUS);
@@ -643,6 +720,7 @@ export class SkyScene {
     layers.meteors.object.visible = visible.meteors;
     layers.lines.object.visible = visible.lines;
     orientCamera(this.camera, this.view);
+    this.updateLiveArt(); // 정지 화면의 그림이 살아 있는 화면에 남지 않게
     this.skyGroup.updateMatrixWorld(true); // 그리지 않을 때도 정지 화면의 세계 행렬이 남지 않게
     // 이름표는 그대로 둔다(정지 화면은 이름표를 건드리지 않았다). 다음 프레임의 그리기와 같은 상태로 한 번 그린다.
     if (!this.rendering || this.disposed || this.contextLost || this.glLost()) return;
@@ -741,12 +819,29 @@ export class SkyScene {
 
   // --- 그리기 ---
 
+  /**
+   * 별자리 그림 층에 지금의 시선을 넣는다. centre 는 카메라의 시선(장면 좌표)에 하늘 회전의 전치(= 역)를 곱한 J2000 방향.
+   * 밝기 계수는 이 그리기에서 별 층에 들어 있는 값 그대로다.
+   */
+  private artView(): ArtView {
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const inverse = new THREE.Matrix3().setFromMatrix4(this.skyGroup.matrix).transpose();
+    dir.applyMatrix3(inverse).normalize();
+    return { centre: [dir.x, dir.y, dir.z], fovDeg: this.camera.fov, aspect: this.camera.aspect };
+  }
+
+  private updateLiveArt(): void {
+    if (!this.layers) return;
+    this.artLive = this.artLayer.update(this.artView(), this.options.art, this.layers.stars.gain(), this.clockSec * 1000);
+  }
+
   private renderNow(): void {
     if (this.disposed || this.contextLost || !this.layers) return;
     if (this.labelsDirty) {
       this.labels.layout(this.camera, this.width, this.height);
       this.labelsDirty = false;
     }
+    this.updateLiveArt();
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
     this.lastStats = { drawCalls: info.calls, triangles: info.triangles };
@@ -813,6 +908,7 @@ export class SkyScene {
     this.contextLost = false;
     this.dropLayers(false);
     this.buildResources();
+    this.artLayer.restore(); // 보관소의 그림으로 텍스처를 다시 만든다(다음 그리기부터 한 번에 둘씩)
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.width, this.height, false);
     this.labelsDirty = true;
