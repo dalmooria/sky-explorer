@@ -130,6 +130,8 @@ export class SkyScene {
   private groundLevel = groundLight(-90);
   private rendering = true;
   private readonly frameListeners = new Set<(dtMs: number) => void>();
+  /** 이미 오류를 한 번 남긴 듣는 함수(프레임마다 로그가 쌓이지 않게). */
+  private readonly failedListeners = new WeakSet<(dtMs: number) => void>();
   private options: SkyOptions = { ...DEFAULT_SKY_OPTIONS };
   private lastFrameTime: number | null = null;
   private frameTimes: number[] = [];
@@ -247,7 +249,7 @@ export class SkyScene {
     }
     if (this.disposed || this.contextLost) return; // 컨텍스트가 되살아나면 그때 다시 돈다
     this.lastFrameTime = null;
-    if (this.rendering) this.renderNow();
+    this.renderNow();
     this.scheduleFrame();
   }
 
@@ -501,10 +503,14 @@ export class SkyScene {
     this.lastFrameTime = time;
     this.advanceAmbience(time, stepMs);
     for (const listener of [...this.frameListeners]) {
+      if (!this.frameListeners.has(listener)) continue; // 앞의 듣는 함수가 이번 프레임에 푼 것
       try {
         listener(stepMs);
       } catch (err) {
-        console.error(err);
+        if (!this.failedListeners.has(listener)) {
+          this.failedListeners.add(listener);
+          console.error(err);
+        }
       }
     }
     this.renderNow();
@@ -564,7 +570,7 @@ export class SkyScene {
     if (document.visibilityState !== 'visible' || this.contextLost || this.disposed) return;
     // 숨겨진 동안 쌓인 프레임 간격이 fps 평균을 망치지 않게 한다.
     this.lastFrameTime = null;
-    this.renderNow();
+    if (this.rendering) this.renderNow();
     this.scheduleFrame();
     this.loadMilkyWay();
   };

@@ -594,12 +594,13 @@ describe('world layer', () => {
 
   test('a position-only change does not lay the labels out again', () => {
     scene.setCameraPose({ position: [0, 3, 0], view });
-    flushFrame();
+    flushFrame(); // 이름표를 한 번 놓고 가라앉힌다
     const layout = vi.spyOn(internals().labels, 'layout');
-    for (let i = 1; i <= 100; i++) scene.setCameraPose({ position: [i, 3, -i], view });
-    flushFrame();
-    expect(layout.mock.calls.length).toBeLessThanOrEqual(1);
-    layout.mockClear();
+    for (let i = 1; i <= 100; i++) {
+      scene.setCameraPose({ position: [i, 3, -i], view });
+      flushFrame();
+    }
+    expect(layout).toHaveBeenCalledTimes(0);
     scene.setCameraPose({ position: [101, 3, -101], view: { ...view, azDeg: 10 } });
     flushFrame();
     expect(layout).toHaveBeenCalledTimes(1);
@@ -607,7 +608,10 @@ describe('world layer', () => {
 
   test('depth: world is opaque and writes depth; transparent sky layers test but do not write', () => {
     const world = lastWorld().layer.object;
-    const meshes = world.children as THREE.Mesh[];
+    const meshes: THREE.Mesh[] = [];
+    world.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
     expect(meshes.length).toBeGreaterThan(0);
     for (const m of meshes) {
       const mat = m.material as THREE.Material;
@@ -618,7 +622,7 @@ describe('world layer', () => {
     let transparent = 0;
     internals().scene.traverse((o) => {
       const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
-      if (!mat || world.children.includes(o)) return;
+      if (!mat || meshes.includes(o as THREE.Mesh)) return;
       if (mat.transparent) {
         transparent++;
         expect(mat.depthTest).toBe(true);
@@ -715,6 +719,36 @@ describe('world layer', () => {
     expect(calls.length).toBe(3);
   });
 
+  test('a throwing listener is logged once, does not stop the loop or the other listeners', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bad = vi.fn(() => {
+      throw new Error('boom');
+    });
+    const good = vi.fn();
+    scene.onBeforeRender(bad);
+    scene.onBeforeRender(good);
+    const drawn = renderer.render.mock.calls.length;
+    flushFrame(0);
+    flushFrame(16);
+    flushFrame(32);
+    expect(bad).toHaveBeenCalledTimes(3);
+    expect(good).toHaveBeenCalledTimes(3);
+    expect(renderer.render.mock.calls.length).toBe(drawn + 3);
+    expect(frames.length).toBe(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  test('a listener removed by an earlier listener in the same frame is not called that frame', () => {
+    const second = vi.fn();
+    let off2 = () => {};
+    scene.onBeforeRender(() => off2());
+    off2 = scene.onBeforeRender(second);
+    flushFrame(0);
+    flushFrame(16);
+    expect(second).not.toHaveBeenCalled();
+  });
+
   test('listeners are not called while the context is lost nor for one-off draws', () => {
     const listener = vi.fn();
     scene.onBeforeRender(listener);
@@ -737,11 +771,12 @@ describe('world layer', () => {
     expect(listener).toHaveBeenCalledTimes(1);
     scene.setRendering(false);
     expect(frames.length).toBe(0);
+    const drawn = renderer.render.mock.calls.length;
     scene.update(placeNamed('cairo'), new Date('2026-06-20T10:00:00Z'));
     scene.resize(800, 400, 1);
     document.dispatchEvent(new Event('visibilitychange'));
     expect(frames.length).toBe(0);
-    const drawn = renderer.render.mock.calls.length;
+    expect(renderer.render.mock.calls.length).toBe(drawn);
     scene.setRendering(true);
     expect(renderer.render.mock.calls.length).toBe(drawn + 1);
     expect(lastWorld().climate).toBe('arid');
