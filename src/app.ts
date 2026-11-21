@@ -268,9 +268,11 @@ export function createApp(deps: AppDeps): App {
     returnFocus: () => canvas, // 닫으면 초점이 <body> 로 떨어지지 않게 캔버스로
   });
   disposers.push(() => sheet.destroy());
-  // 대상 목록(작업 9): 망원경 앞에서 모든 대상을 지금 보기 좋은 순서로 보여 준다. 닫으면 연 단추로 초점이 돌아간다.
-  /** 목록을 연 것이 "망원경 보기" 단추인가(안 열리면 초점을 돌려줄 곳이 없다). activeElement 는 Safari·Firefox 에서 <body> 라 믿지 않는다. */
-  let listOpenedByPrompt = false;
+  // 대상 목록(작업 9): 망원경 앞에서 모든 대상을 지금 보기 좋은 순서로 보여 준다.
+  // 사용자가 닫으면(닫기, Escape) 연 곳으로 돌아간다: "망원경 보기" 단추면 그 단추로 초점, 관측 화면의 "다른 대상"이면
+  // 아직 고른 대상의 관측 화면을 다시 연다(초점은 그 이름). 그 밖에는 하늘 캔버스로(숨은 요소에 초점이 남지 않게).
+  // 연 곳을 기억한다: activeElement 는 Safari·Firefox 에서 <body> 라 믿지 않는다.
+  let listOpenedBy: 'prompt' | 'observe' | null = null;
   const targetList = createTargetList({
     container,
     store,
@@ -279,19 +281,24 @@ export function createApp(deps: AppDeps): App {
     onGoTo: (instant) => goTo(instant),
     onOpenChange: (open, reason) => {
       if (open) return;
-      const byPrompt = listOpenedByPrompt;
-      listOpenedByPrompt = false;
-      if (reason === 'user' && byPrompt && !ov.anyScreenOpen()) {
+      const by = listOpenedBy;
+      listOpenedBy = null;
+      if (reason !== 'user' || ov.anyScreenOpen()) return; // 다른 화면에 밀려 닫혔다: 그 화면이 초점을 가져간다
+      if (by === 'prompt') {
         // Escape 로 닫을 때는 조율자가 닫는 일을 끝내기 전에 불리므로, 단추를 먼저 다시 보이게 한다.
         prompt.sync();
         prompt.focus();
+      } else if (by === 'observe' && store.get().targetId !== null) {
+        observeScreen.open();
+      } else {
+        canvas.focus();
       }
     },
   });
   disposers.push(() => targetList.destroy());
   const openTargetList = () => {
     if (targetList.isOpen()) return;
-    listOpenedByPrompt = true; // 지금은 이 단추만 목록을 연다
+    listOpenedBy = 'prompt';
     targetList.open();
   };
   // 관측 화면: 열리면 조율자가 목록과 대상 시트를 닫는다. 초점은 관측 화면이 가져간다.
@@ -305,7 +312,12 @@ export function createApp(deps: AppDeps): App {
     ...deps.observe,
     onGoTo: (instant) => goTo(instant),
     onOpenMap: () => map.open(),
-    onOpenList: () => targetList.open(),
+    onOpenList: () => {
+      if (targetList.isOpen()) return;
+      // "다른 대상"(관측 화면이 열려 있다)이면 닫을 때 이 화면으로 돌아온다. 대상이 없어 열지 못한 때는 아니다.
+      listOpenedBy = observeScreen.isOpen() ? 'observe' : null;
+      targetList.open();
+    },
     returnFocus: () => canvas,
   });
   disposers.push(() => observeScreen.destroy());

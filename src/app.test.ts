@@ -776,6 +776,94 @@ describe('createApp: telescope prompt and target list (task 9)', () => {
   });
 });
 
+describe('createApp: return path and focus of the target list (whole-phase review fix 6)', () => {
+  beforeEach(() => start());
+  function walkToTelescope() {
+    key('keydown', 'KeyW');
+    for (let i = 0; i < 120 && !app.explorer.state().nearTelescope; i++) fake.frame(16);
+    key('keyup', 'KeyW');
+    fake.frame(16);
+    expect(app.explorer.state().nearTelescope).toBe(true);
+  }
+  /** 초점이 보이는 요소에 있다: <body> 가 아니고, 숨었거나(hidden) 막힌(inert) 조상이 없다. */
+  function expectVisibleFocus(step: string) {
+    const a = document.activeElement as HTMLElement | null;
+    expect(a, step).not.toBeNull();
+    expect(a, step).not.toBe(document.body);
+    expect(a!.closest('[hidden]'), `${step}: ${a!.className}`).toBeNull();
+    expect(a!.closest('[inert]'), `${step}: ${a!.className}`).toBeNull();
+  }
+  const observeShown = () => !q('.observe-screen').hidden;
+  const listShown = () => !q('.target-list').hidden;
+
+  test('prompt → list → pick → 다른 대상 → Escape → Escape → Escape: focus is always visible, the eyepiece comes back, walking resumes', () => {
+    walkToTelescope();
+    click(q('.telescope-prompt'));
+    expect(listShown()).toBe(true);
+    expectVisibleFocus('list from the prompt');
+    const row = [...document.querySelectorAll<HTMLElement>('.tl-row')].find((r) => r.dataset.id === 'saturn')!;
+    click(row);
+    expect(observeShown()).toBe(true);
+    expectVisibleFocus('eyepiece after pick');
+    click(byText('다른 대상', q('.observe-screen')));
+    expect(listShown()).toBe(true);
+    expect(observeShown()).toBe(false);
+    expectVisibleFocus('list from 다른 대상');
+    escape();
+    expect(listShown()).toBe(false);
+    expect(observeShown()).toBe(true); // 연 곳으로 돌아간다
+    expect(app.store.get().targetId).toBe('saturn');
+    expect(document.activeElement).toBe(q('.observe-screen .os-name'));
+    expectVisibleFocus('eyepiece after Escape on the list');
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(false);
+    escape();
+    expect(observeShown()).toBe(false);
+    expectVisibleFocus('sky after Escape on the eyepiece');
+    escape();
+    expectVisibleFocus('sky after a third Escape');
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(true);
+    const before = { ...walker() };
+    key('keydown', 'KeyS');
+    fake.frame(250);
+    key('keyup', 'KeyS');
+    expect(walker()).not.toEqual(before);
+  });
+
+  test('닫기 on a list opened by 다른 대상 also returns to the eyepiece with focus on its heading; picking a row opens the new target', () => {
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(byText('다른 대상', q('.observe-screen')));
+    click(byText('닫기', q('.target-list')));
+    expect(observeShown()).toBe(true);
+    expect(q('.observe-screen .os-name').textContent).toBe('토성');
+    expect(document.activeElement).toBe(q('.observe-screen .os-name'));
+    click(byText('다른 대상', q('.observe-screen')));
+    click([...document.querySelectorAll<HTMLElement>('.tl-row')].find((r) => r.dataset.id === 'moon')!);
+    expect(observeShown()).toBe(true);
+    expect(q('.observe-screen .os-name').textContent).toBe('달');
+    expectVisibleFocus('eyepiece for the new target');
+  });
+
+  test('a list opened from the eyepiece but replaced by another screen does not bring the eyepiece back', () => {
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(byText('다른 대상', q('.observe-screen')));
+    click(q('.ctl-place')); // 지도가 목록을 밀어낸다
+    expect(app.mapScreen.isOpen()).toBe(true);
+    expect(observeShown()).toBe(false);
+    click(q('.map-close'));
+    expect(observeShown()).toBe(false);
+  });
+
+  test('closing the eyepiece with 닫기 leaves focus on the sky canvas, not on a hidden button', () => {
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(byText('닫기', q('.observe-screen')));
+    expect(document.activeElement).toBe(canvas);
+  });
+});
+
 describe('createApp: target sheet focus (task 7 fix)', () => {
   beforeEach(() => start());
   test('the canvas can take focus, and after 관측 focus goes back to it', () => {
