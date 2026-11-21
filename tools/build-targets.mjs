@@ -261,17 +261,18 @@ const SOLAR = [
 ];
 
 // Components: label, measured-from, WDS arcminute coordinate, WDS identifier (discoverer + components).
+// Optional `hip`: the companion is that HYG star (colour index taken from its row; positional matching is the fallback).
 // 'from' is 'primary' or the label of another component of the same system.
 export const DOUBLES = [
   {
     id: 'albireo', nameKo: '알비레오', hip: 95947, coord: '19307+2758', primaryFrom: 'STFA 43 AB',
-    components: [{ label: 'B', from: 'primary', wdsId: 'STFA 43 AB' }],
+    components: [{ label: 'B', from: 'primary', wdsId: 'STFA 43 AB', hip: 95951 }],
   },
   {
     id: 'mizar', nameKo: '미자르와 알코르', hip: 65378, coord: '13239+5456', primaryFrom: 'STF1744 AB',
     components: [
       { label: 'B', from: 'primary', wdsId: 'STF1744 AB' },
-      { label: 'Alcor', from: 'primary', wdsId: 'STF1744 AC' },
+      { label: 'Alcor', from: 'primary', wdsId: 'STF1744 AC', hip: 65477 },
     ],
   },
   {
@@ -375,6 +376,11 @@ export function buildDouble(def, hyg, wdsText) {
   // Colour index only when the companion is itself a separate HYG star: nearest HYG star (not the primary)
   // within 5" + 1.5 % of its distance from the primary; none when two components claim the same star.
   const matches = draft.map((d) => {
+    if (d.c.hip !== undefined) {
+      const named = hyg.find((s) => s.hip === d.c.hip);
+      if (!named) throw new Error(`${def.id}: HIP ${d.c.hip} not in HYG`);
+      return named;
+    }
     const tol = 5 + 0.015 * d.totalArcsec;
     let best = null;
     let bestSep = Infinity;

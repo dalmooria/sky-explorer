@@ -86,7 +86,11 @@ describe('알비레오', () => {
     expect(Math.abs(a.star!.pmRaMasYr) + Math.abs(a.star!.pmDecMasYr)).toBeGreaterThan(1);
   });
   test('짝별은 HYG 에 따로 든 별이라 색지수가 있다', () => {
-    expect(a.double!.components[0].ci).not.toBeNull();
+    expect(typeof a.double!.components[0].ci).toBe('number');
+  });
+  test('알코르의 색지수도 HYG(HIP 65477)에서 온 숫자다', () => {
+    const alcor = t('mizar').double!.components.find((c) => c.label === 'Alcor')!;
+    expect(typeof alcor.ci).toBe('number');
   });
 });
 
