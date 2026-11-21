@@ -13,7 +13,7 @@ import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
 import { isWideViewport, observeLayout, shortFallback, type LayoutInput } from './observe-layout';
-import type { SaveResult } from '../journal/journal-store';
+import type { JournalStore, SaveResult } from '../journal/journal-store';
 import type { CloseReason, Overlays } from './overlays';
 import { sunFieldDeg, tooCloseToSunFor } from './sun-rule';
 import { createSuggestionCache, defaultNow, defaultSchedule, liveClearOfSun, liveSuggestion, type SuggestionCacheDeps } from './suggestion-memo';
@@ -111,7 +111,9 @@ export interface ObserveScreenDeps {
   /** 다 그릴 때마다 한 번(닫혀 있어 건너뛴 때는 부르지 않는다). 받는 것은 사본이다. */
   onRendered?(s: ObserveSnapshot): void;
   /** 없으면 "도감에 기록" 단추를 만들지 않는다. 마지막으로 그린 장면(snapshot)으로 부르고, 저장 결과를 돌려준다. */
-  onRecord?(snapshot: ObserveSnapshot): SaveResult;
+  onRecord?(snapshot: ObserveSnapshot): SaveResult & { id?: string };
+  /** 기록한 것이 아직 도감에 있는지 본다(id 를 돌려주는 onRecord 와 함께). 지워졌으면 같은 장면도 다시 기록한다. */
+  journal?: Pick<JournalStore, 'all' | 'subscribe'>;
   /**
    * 없으면 "장비 비교" 단추를 만들지 않는다. 마지막으로 그린 장면(snapshot)으로 한 번 부른다.
    * 단추는 그린 장면이 있고 대상이 정해져 있을 때만 켜진다(대상이 안 보여도 켜진다: 다른 장비로는 보일 수 있다).
@@ -750,6 +752,18 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     return JSON.stringify([c.place.id, c.place.latDeg, c.place.lonDeg, c.place.timeZone, c.instant.getTime(), c.equipment, c.targetId, sn.zoom]);
   };
   let recordedKey: string | null = null;
+  /** 기록한 것의 id(onRecord 가 주었을 때). 도감에서 지워지면 recordedKey 를 푼다. */
+  let recordedId: string | null = null;
+  let offJournal: (() => void) | null = null;
+  /** 기록한 것이 도감에서 지워졌으면 "방금 기록했어"를 풀고 "기록했어" 알림을 지운다. */
+  function checkRecorded(): void {
+    if (recordedKey === null || recordedId === null || !deps.journal) return;
+    const id = recordedId;
+    if (deps.journal.all().some((r) => r.id === id)) return;
+    recordedKey = null;
+    recordedId = null;
+    if (statusKey !== null) setStatus('', null);
+  }
   let statusKey: string | null = null;
   function currentSnapshot(): ObserveSnapshot | null {
     if (!isOpen || !last || last.source !== store.get() || last.snapshot.zoom !== zoom) return null;
@@ -796,12 +810,14 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     const sn = currentSnapshot();
     if (!sn || !sn.drew) return; // 꺼져 있다
     const key = sceneKey(sn);
+    checkRecorded();
     if (recordedKey === key) {
       setStatus(RECORD_AGAIN, key);
     } else {
       const r = deps.onRecord(sn);
       if (r.ok) {
         recordedKey = key;
+        recordedId = r.id ?? null;
         setStatus(RECORD_DONE, key);
       } else {
         setStatus(RECORD_FAIL[r.reason], key);
@@ -837,6 +853,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     zoom = opts.zoom !== undefined && (ZOOM_STEPS as readonly number[]).includes(opts.zoom) ? opts.zoom : 1;
     last = null;
     recordedKey = null;
+    recordedId = null;
     setStatus('', null);
     layoutDirty = true;
     suggestions.clear();
@@ -850,6 +867,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     nameEl.focus();
     overlay.opened(); // 아래 판이 접혀 크기가 바뀌면 크기 감시가 다시 그린다
     startObservers();
+    offJournal = deps.journal?.subscribe(checkRecorded) ?? null;
   }
 
   function close(reason: CloseReason = 'user'): void {
@@ -863,6 +881,9 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     suggestions.clear();
     last = null;
     recordedKey = null;
+    recordedId = null;
+    offJournal?.();
+    offJournal = null;
     setStatus('', null);
     applyHint(null);
     root.hidden = true;
@@ -934,6 +955,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
       if (pending !== null) cancelFrame(pending);
       pending = null;
       stopObservers();
+      offJournal?.();
+      offJournal = null;
       suggestions.clear();
       isOpen = false;
       overlay.closed();

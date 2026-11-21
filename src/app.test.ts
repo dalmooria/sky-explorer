@@ -1314,6 +1314,19 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     }
   });
 
+  test('eyepiece record → delete it from the journal → 도감에 기록 on the same scene saves again (고칠 차례 B)', () => {
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    const recBtn = () => [...document.querySelectorAll<HTMLButtonElement>('.observe-screen button')].find((b) => b.textContent === '도감에 기록')!;
+    click(recBtn());
+    expect(app.journal.all()).toHaveLength(1);
+    app.journal.remove(app.journal.all()[0].id);
+    expect(app.journal.all()).toHaveLength(0);
+    click(recBtn());
+    expect(app.journal.all()).toHaveLength(1);
+    expect(document.querySelector('.os-record-status')!.textContent).toBe('도감에 기록했어!');
+  });
+
   test('a record made on the eyepiece screen lands in the journal with the drawn scene, and the journal screen shows it under that target', () => {
     app.store.setTarget('saturn');
     app.observeScreen.open({ zoom: 4 });

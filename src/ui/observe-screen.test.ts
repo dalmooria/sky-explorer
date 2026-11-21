@@ -2041,6 +2041,44 @@ describe('도감에 기록', () => {
     click(recBtn());
     expect(onRecord).toHaveBeenCalledTimes(2);
   });
+  test('기록한 것을 도감에서 지우면 같은 장면에서 다시 누를 때 새로 기록한다(고칠 차례 B)', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    const ids = new Set<string>();
+    const listeners = new Set<() => void>();
+    const journal = {
+      all: () => [...ids].map((id) => ({ id }) as unknown as import('../journal/record').JournalRecord),
+      subscribe(l: () => void) {
+        listeners.add(l);
+        return () => void listeners.delete(l);
+      },
+    };
+    let seq = 0;
+    const rec = vi.fn((): SaveResult & { id?: string } => {
+      const id = `o${++seq}`;
+      ids.add(id);
+      return { ok: true, id };
+    });
+    build({ extra: { onRecord: rec, journal } });
+    mocks.obs = () => info('good');
+    drawerResult = { notes: [], drew: true };
+    screen.open();
+    click(recBtn());
+    expect(rec).toHaveBeenCalledTimes(1);
+    expect(status()).toBe('도감에 기록했어!');
+    ids.delete('o1');
+    for (const l of [...listeners]) l();
+    expect(status()).toBe(''); // "기록했어"는 더 맞지 않다
+    click(recBtn());
+    expect(rec).toHaveBeenCalledTimes(2);
+    expect(ids.size).toBe(1);
+    expect(status()).toBe('도감에 기록했어!');
+    // 남아 있으면 전처럼 "방금 기록했어."
+    click(recBtn());
+    expect(rec).toHaveBeenCalledTimes(2);
+    expect(status()).toBe('방금 기록했어.');
+    screen.close();
+    expect(listeners.size).toBe(0);
+  });
   test('같은 장면에서 다시 누르면 "방금 기록했어."만 알리고 저장하지 않는다', () => {
     withRecord();
     screen.open();

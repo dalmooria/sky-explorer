@@ -475,7 +475,12 @@ export function createApp(deps: AppDeps): App {
       if (snapshot.drew) firstGuide?.noteDrew();
     },
     // 도감과 기록 공장은 아래에서 만든다(단추를 누를 때에야 쓴다).
-    onRecord: (snapshot) => journal.add(records.observation(snapshot)),
+    onRecord: (snapshot) => {
+      const rec = records.observation(snapshot);
+      return { ...journal.add(rec), id: rec.id };
+    },
+    // 기록한 것이 도감에서 지워지면 같은 장면도 다시 기록한다(도감은 아래에서 만든다: 알림을 받을 때에야 쓴다)
+    journal: { all: () => journal.all(), subscribe: (l) => journal.subscribe(l) },
     // 가방과 알림은 아래에서 만든다(단추를 누를 때에야 쓴다).
     onCompareEquipment: (snapshot) => compareEquipment(snapshot),
   });
