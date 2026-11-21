@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { GAP_PX, isWideViewport, observeLayout, SCROLL_MIN_NUMBERS_PX, SCROLL_MIN_PX, type LayoutInput, type LayoutResult } from './observe-layout';
+import { COLUMN_GAP_PX, GAP_PX, isWideViewport, RIGHT_COLUMN_MIN_PX, observeLayout, SCROLL_MIN_NUMBERS_PX, SCROLL_MIN_PX, type LayoutInput, type LayoutResult } from './observe-layout';
 import { MIN_CIRCLE_PX } from '../observe/frame';
 
 const HEAD = 44;
@@ -96,8 +96,23 @@ describe('observeLayout: 넓은 화면(나란히)', () => {
     expect(observeLayout({ ...base, availW: 552, availH: 199 })).toEqual({ side: 200, tight: true, sideBySide: false });
     expect(observeLayout({ ...base, availW: 552, availH: 200 }).sideBySide).toBe(true);
   });
-  test('좁은 가로 화면에서도 글 열이 240 이상 남는다', () => {
-    expect(observeLayout({ ...base, availW: 500, availH: 400 }).side).toBe(260);
+  test('좁은 가로 화면에서도 글 열이 240 이상 남는다(관측창과 글 열 사이 틈 10px 를 빼고)', () => {
+    // side = min(400, 300, 500 − 240 − 10 = 250) = 250, 글 열 = 500 − 250 − 10 = 240
+    expect(observeLayout({ ...base, availW: 500, availH: 400 }).side).toBe(250);
+  });
+  test.each([
+    // [availW, 나란히?, 관측창 한 변]: 나란히 놓을 수 있는 가장 좁은 너비는 200 + 10 + 240 = 450
+    [430, false, 200],
+    [449, false, 200],
+    [450, true, 200],
+    [451, true, 201],
+    [700, true, 340],
+  ])('글 열이 240 보다 좁아질 너비(%i)에서는 세로 배치로 물러난다 → 나란히 %s', (availW, sideBySide, side) => {
+    const i = { ...base, availW, availH: 340 };
+    const r = observeLayout(i);
+    expect(r.sideBySide).toBe(sideBySide);
+    expect(r.side).toBe(side);
+    if (r.sideBySide) expect(availW - r.side - COLUMN_GAP_PX).toBeGreaterThanOrEqual(RIGHT_COLUMN_MIN_PX);
   });
 });
 
