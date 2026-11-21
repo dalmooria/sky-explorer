@@ -16,6 +16,8 @@ export interface PointerZones {
   move(): MoveInput;
   stick(): StickState | null;
   onStick(listener: (stick: StickState | null) => void): () => void;
+  /** 스틱만 푼다. 진행 중인 시선 끌기는 이어진다. */
+  releaseStick(): void;
   release(): void;
   setEnabled(on: boolean): void;
   destroy(): void;
@@ -147,6 +149,7 @@ export function createPointerZones(deps: Deps): PointerZones {
       listeners.add(l);
       return () => void listeners.delete(l);
     },
+    releaseStick: endStick,
     release,
     setEnabled(on) {
       enabled = on;

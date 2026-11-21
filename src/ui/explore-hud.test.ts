@@ -114,4 +114,14 @@ describe('explore hud', () => {
     t.f.setMode('walk');
     expect(hintVisible()).toBe(true);
   });
+  test('입력 요소에 친 방향키로는 안내가 사라지지 않는다', () => {
+    build();
+    const sel = document.createElement('select');
+    document.body.append(sel);
+    sel.focus();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown' }));
+    expect(hintVisible()).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', ctrlKey: true }));
+    expect(hintVisible()).toBe(true);
+  });
 });

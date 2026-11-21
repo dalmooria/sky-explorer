@@ -37,13 +37,19 @@ function setup(opts: { move?: MoveInput; turn?: number; reduced?: boolean; auto?
 describe('explorer', () => {
   test('한 프레임: 앞으로 1초(250ms x 4)에 남쪽으로 3m, 프레임마다 두 setter 호출', () => {
     const t = setup({ move: { forward: 1, strafe: 0 } });
-    const before = t.scene.setCharacter.mock.calls.length;
+    expect(t.scene.setCharacter).toHaveBeenCalledTimes(1); // 시작 때 한 번
+    expect(t.scene.setCameraPose).toHaveBeenCalledTimes(1);
     t.frame(250, 4);
     const w = t.explorer.state().walker;
     expect(w.x).toBeCloseTo(SITE.x, 5);
     expect(w.z).toBeCloseTo(SITE.z + 3, 5);
-    expect(t.scene.setCharacter.mock.calls.length - before).toBe(4);
-    expect(t.scene.setCameraPose.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(t.scene.setCharacter).toHaveBeenCalledTimes(5);
+    expect(t.scene.setCameraPose).toHaveBeenCalledTimes(5);
+    const pose = t.poses.at(-1)!;
+    expect(pose.view).toEqual({ azDeg: 180, altDeg: 0, fovDeg: 70 });
+    // 걷기 시점: 캐릭터 뒤(방위 반대쪽 = 북쪽, z 가 작은 쪽) 위에 있다
+    expect(pose.position[2]).toBeLessThan(w.z);
+    expect(t.chars.at(-1)!.z).toBeCloseTo(w.z, 5);
   });
   test('돌기: 1초에 90도, 0~360 접힘, onView 가 프레임마다', () => {
     const t = setup({ turn: 1 });
@@ -153,13 +159,19 @@ describe('explorer', () => {
     t.explorer.toggleMode();
     expect(sub).toHaveBeenCalledTimes(1);
   });
-  test('nearTelescope 가 바뀌면 알린다', () => {
-    const t = setup({ move: { forward: -1, strafe: 0 } }); // 북쪽으로
+  test('nearTelescope 가 바뀌면 알린다: 다가가면 true 한 번, 멀어지면 false 한 번', () => {
+    // 관측 터 가운데(0,0)는 망원경(1.5, 3)에서 3.35 m 라 멀다. 남쪽으로 걸으면 다가간다.
+    const t = setup({ move: { forward: 1, strafe: 0 } });
+    expect(t.explorer.state().nearTelescope).toBe(false);
     const states: boolean[] = [];
     t.explorer.subscribe((s) => states.push(s.nearTelescope));
-    t.frame(250, 40);
-    // 어느 쪽이든, 값이 바뀐 만큼만 알림이 온다
-    for (let i = 1; i < states.length; i++) expect(states[i]).not.toBe(states[i - 1]);
+    t.frame(100, 10); // 1 s, 남쪽으로 3 m
+    expect(t.explorer.state().nearTelescope).toBe(true);
+    expect(states).toEqual([true]);
+    t.input.move = { forward: -1, strafe: 0 };
+    t.frame(100, 15); // 북쪽으로 4.5 m
+    expect(t.explorer.state().nearTelescope).toBe(false);
+    expect(states).toEqual([true, false]);
   });
   test('resetWalker: 관측 터 가운데로, 시선과 시점은 그대로', () => {
     const t = setup({ move: { forward: 1, strafe: 0 } });

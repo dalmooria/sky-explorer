@@ -1,4 +1,5 @@
 import type { MoveInput } from '../world/movement';
+import { shouldIgnoreKey } from './key-filter';
 
 /** W/S/A/D 와 화살표 위·아래는 이동, 화살표 왼쪽·오른쪽은 돌기. */
 export interface KeyboardInput {
@@ -15,7 +16,6 @@ const RIGHT = ['KeyD'];
 const TURN_LEFT = ['ArrowLeft'];
 const TURN_RIGHT = ['ArrowRight'];
 const ALL = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...TURN_LEFT, ...TURN_RIGHT]);
-const TEXT_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
 
 type Doc = Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState' | 'activeElement'>;
 
@@ -26,18 +26,17 @@ export function createKeyboardInput(
   const down = new Set<string>();
   let enabled = true;
 
-  const typing = () => {
-    const el = doc.activeElement as HTMLElement | null;
-    return !!el && (TEXT_TAGS.has(el.tagName) || el.isContentEditable === true);
-  };
   const clear = () => down.clear();
   const onKeyDown = (e: Event) => {
     const k = e as KeyboardEvent;
-    if (!enabled || !ALL.has(k.code) || k.ctrlKey || k.metaKey || k.altKey || typing()) return;
+    // macOS 는 Cmd 가 눌린 동안 글자 키의 keyup 을 보내지 않으므로, Cmd 가 보이면 모두 푼다.
+    if (k.metaKey) clear();
+    if (!enabled || !ALL.has(k.code) || shouldIgnoreKey(k, doc)) return;
     down.add(k.code);
   };
   const onKeyUp = (e: Event) => {
-    down.delete((e as KeyboardEvent).code);
+    if ((e as KeyboardEvent).metaKey) clear();
+    else down.delete((e as KeyboardEvent).code);
   };
   const onVisibility = () => {
     if (doc.visibilityState === 'hidden') clear();

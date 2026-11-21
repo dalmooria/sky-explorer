@@ -113,7 +113,7 @@ async function start(): Promise<void> {
   const exp = createExplorer({
     scene,
     inputs: [keyboard, zones],
-    onEnterSky: () => zones.release(),
+    onEnterSky: () => zones.releaseStick(),
     viewportHeight: () => canvas.clientHeight,
     reducedMotion: () => reducedQuery?.matches ?? false,
     initial: { view: initialView, mode: 'walk', autoSkyView: settings.autoSkyView },

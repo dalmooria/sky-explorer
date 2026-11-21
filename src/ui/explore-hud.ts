@@ -1,4 +1,5 @@
 import type { Explorer } from '../explore/explorer';
+import { shouldIgnoreKey } from '../input/key-filter';
 import { STICK_RADIUS_PX, type PointerZones } from '../input/pointer-zones';
 import type { Settings } from '../state/settings';
 import { button, div } from './dom';
@@ -82,7 +83,7 @@ export function createExploreHud(deps: Deps): { destroy(): void } {
     }
   });
   const onKey = (e: KeyboardEvent) => {
-    if (MOVE_CODES.has(e.code)) dismiss();
+    if (MOVE_CODES.has(e.code) && !shouldIgnoreKey(e, document)) dismiss();
   };
   window.addEventListener('keydown', onKey);
 

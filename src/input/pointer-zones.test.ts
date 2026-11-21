@@ -135,9 +135,62 @@ describe('pointer zones', () => {
     expect(stickEvents[1]).toEqual({ cx: 100, cy: 300, kx: 100, ky: 280 });
     expect(stickEvents[2]).toBeNull();
   });
-  test('포인터 잡기가 없어도 던지지 않는다', () => {
-    const spy = vi.fn();
-    expect(() => ptr(canvas, 'pointerdown', 1, 700, 300)).not.toThrow();
-    spy();
+  test('setPointerCapture 가 던져도 핸들러는 던지지 않는다', () => {
+    (canvas as unknown as { setPointerCapture: () => void }).setPointerCapture = () => {
+      throw new Error('NotFoundError');
+    };
+    (canvas as unknown as { releasePointerCapture: () => void }).releasePointerCapture = () => {
+      throw new Error('NotFoundError');
+    };
+    expect(() => {
+      ptr(canvas, 'pointerdown', 1, 700, 300);
+      ptr(canvas, 'pointerdown', 2, 100, 300);
+      ptr(canvas, 'pointermove', 1, 710, 300);
+      ptr(canvas, 'pointerup', 1, 710, 300);
+      zones.release();
+    }).not.toThrow();
+    expect(looks).toEqual([[10, 0]]);
+  });
+  test('releaseStick: 스틱만 풀고 시선 끌기는 이어진다', () => {
+    ptr(canvas, 'pointerdown', 1, 100, 300);
+    ptr(canvas, 'pointerdown', 2, 700, 300);
+    stickEvents.length = 0;
+    zones.releaseStick();
+    expect(zones.stick()).toBeNull();
+    expect(zones.move()).toEqual({ forward: 0, strafe: 0 });
+    expect(stickEvents.at(-1)).toBeNull();
+    ptr(canvas, 'pointermove', 2, 715, 300);
+    expect(looks).toEqual([[15, 0]]);
+    ptr(canvas, 'pointermove', 1, 100, 250); // 풀린 스틱 포인터는 되살아나지 않는다
+    expect(zones.move()).toEqual({ forward: 0, strafe: 0 });
+  });
+  test('스틱이 아닌 포인터가 떼어져도 스틱은 산다', () => {
+    ptr(canvas, 'pointerdown', 1, 100, 300);
+    ptr(canvas, 'pointerdown', 2, 700, 300);
+    ptr(canvas, 'pointermove', 1, 100, 250);
+    ptr(canvas, 'pointerup', 2, 700, 300);
+    expect(zones.stick()).not.toBeNull();
+    expect(zones.move().forward).toBeCloseTo(50 / STICK_RADIUS_PX);
+    ptr(canvas, 'pointerup', 9, 0, 0); // 모르는 포인터
+    expect(zones.stick()).not.toBeNull();
+  });
+  test('스틱이 눌린 채 setEnabled(false) 면 스틱이 지워진다', () => {
+    ptr(canvas, 'pointerdown', 1, 100, 300);
+    ptr(canvas, 'pointermove', 1, 100, 250);
+    stickEvents.length = 0;
+    zones.setEnabled(false);
+    expect(zones.stick()).toBeNull();
+    expect(zones.move()).toEqual({ forward: 0, strafe: 0 });
+    expect(stickEvents.at(-1)).toBeNull();
+  });
+  test('스틱과 끌기가 모두 눌렸을 때 왼편의 세 번째 손가락은 무시', () => {
+    ptr(canvas, 'pointerdown', 1, 100, 300);
+    ptr(canvas, 'pointerdown', 2, 700, 300);
+    ptr(canvas, 'pointerdown', 3, 150, 300);
+    ptr(canvas, 'pointermove', 3, 190, 300);
+    expect(looks).toEqual([]);
+    expect(zones.stick()).toEqual({ cx: 100, cy: 300, kx: 100, ky: 300 });
+    ptr(canvas, 'pointerup', 3, 190, 300);
+    expect(zones.stick()).not.toBeNull();
   });
 });

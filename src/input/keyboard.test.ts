@@ -64,4 +64,13 @@ describe('keyboard', () => {
     key('keydown', 'KeyW');
     expect(kb.move().forward).toBe(1);
   });
+  test('Cmd(meta)가 눌린 이벤트가 오면 눌린 키를 모두 푼다', () => {
+    kb = createKeyboardInput(window, document);
+    key('keydown', 'KeyW');
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'MetaLeft', metaKey: true }));
+    expect(kb.move().forward).toBe(0);
+    key('keydown', 'KeyW');
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA', metaKey: true }));
+    expect(kb.move().forward).toBe(0);
+  });
 });
