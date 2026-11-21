@@ -1155,10 +1155,10 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     openMenu();
     expect(inMenu('별자리 선').getAttribute('aria-pressed')).toBe('true');
     click(inMenu('별자리 이름'));
-    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true });
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: false });
     click(inMenu('별자리 선'));
-    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
-    expect(app.controls.options()).toEqual({ lines: false, names: true });
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: false, art: false });
+    expect(app.controls.options()).toEqual({ lines: false, names: false, art: false });
     expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('true');
     click(inMenu('올려다보면 하늘 보기'));
     expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('false');
@@ -1167,7 +1167,7 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
   });
 
   test('the menu reflects options changed elsewhere when it opens', () => {
-    app.controls.setOptions({ lines: false, names: true });
+    app.controls.setOptions({ lines: false, names: true, art: false });
     openMenu();
     expect(inMenu('별자리 선').getAttribute('aria-pressed')).toBe('false');
     expect(inMenu('별자리 이름').getAttribute('aria-pressed')).toBe('true');
@@ -2274,11 +2274,11 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     pump();
     expect(fake.scene.captureStill.mock.calls.length).toBe(n + 1);
-    expect(lastCapture()[0].options).toEqual({ lines: true, names: true });
-    app.controls.setOptions({ lines: false, names: true }); // 메뉴 밖에서 바꿔도
+    expect(lastCapture()[0].options).toEqual({ lines: true, names: false, art: false });
+    app.controls.setOptions({ lines: false, names: true, art: false }); // 메뉴 밖에서 바꿔도
     expect(spy).toHaveBeenCalledTimes(2);
     pump();
-    expect(lastCapture()[0].options).toEqual({ lines: false, names: true });
+    expect(lastCapture()[0].options).toEqual({ lines: false, names: true, art: false });
   });
 
   test('the eyepiece screen can open during a comparison; after it closes the comparison continues with playback locked and the steady view on', () => {
@@ -2487,6 +2487,24 @@ describe('createApp: 다시 보기와 두 기록 나란히 (task 17)', () => {
     return { ...s.view, mode: s.mode };
   };
 
+  test('replaying a record with art: true turns the illustrations on; a Phase 4 record (no art) turns them off', () => {
+    const withArt = foundRec({ options: { lines: true, names: false, art: true } });
+    const phase4 = foundRec({ options: { lines: false, names: true } });
+    for (const r of [withArt, phase4]) expect(app.journal.add(r).ok).toBe(true);
+    const openOrion = () => {
+      app.journalScreen.open('constellations');
+      click([...document.querySelectorAll<HTMLElement>('.journal-screen .js-cell')].find((c) => c.querySelector('.js-cell-name')?.textContent === '오리온자리')!);
+    };
+    openOrion();
+    click(journalBtn('다시 보기', withArt.id)!);
+    expect(app.controls.options()).toStrictEqual({ lines: true, names: false, art: true });
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: true });
+    openOrion();
+    click(journalBtn('다시 보기', phase4.id)!);
+    expect(app.controls.options()).toStrictEqual({ lines: false, names: true, art: false });
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true, art: false });
+  });
+
   test('the journal shows "다시 보기" on every record and "이전 기록과 나란히" on the newer observation of a target', () => {
     const older = obsRec({}, '2026-11-20T11:00:00.000Z');
     const newer = obsRec({ equipment: { ...S203X } }, '2026-11-20T11:05:00.000Z');
@@ -2530,7 +2548,7 @@ describe('createApp: 다시 보기와 두 기록 나란히 (task 17)', () => {
     expect(c.instant.toISOString()).toBe(r.state.instantIso);
     expect(c.equipment).toEqual(S70);
     expect(c.targetId).toBe('saturn');
-    expect(app.controls.options()).toEqual({ lines: false, names: true });
+    expect(app.controls.options()).toEqual({ lines: false, names: true, art: false });
     expect(app.explorer.state().mode).toBe('walk');
     expect(app.explorer.state().view.azDeg).toBe(150);
     expect(app.observeScreen.isOpen()).toBe(true);

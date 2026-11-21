@@ -19,7 +19,7 @@ const SEOUL = PLACES.find((p) => p.id === 'seoul')!;
 const INSTANT = new Date('1899-12-31T15:32:08.000Z');
 const cond = (over: Partial<Conditions> = {}): Conditions => ({ place: SEOUL, instant: INSTANT, equipment: NAKED_EYE, targetId: 'saturn', ...over });
 const VIEW = { azDeg: 123.4, altDeg: 30, fovDeg: 70 };
-const OPTS = { lines: true, names: false };
+const OPTS = { lines: true, names: false, art: false };
 
 describe('captureState', () => {
   test('순간은 그대로이고 parseRecord 를 통과한다', () => {
@@ -38,11 +38,11 @@ describe('captureState', () => {
     expect(s.data).toEqual(DATA_VERSION);
   });
   test('시선·확대·표시 설정·장비·대상이 들어가고 입력과 같은 객체를 쓰지 않는다', () => {
-    const o = { lines: false, names: true };
+    const o = { lines: false, names: true, art: false };
     const s = captureState({ conditions: cond(), view: VIEW, mode: 'sky', zoom: 16, options: o });
     expect(s.view).toEqual({ ...VIEW, mode: 'sky' });
     expect(s.zoom).toBe(16);
-    expect(s.options).toEqual(o);
+    expect(s.options).toEqual({ lines: false, names: true });
     expect(s.options).not.toBe(o);
     expect(s.equipment).toEqual(NAKED_EYE);
     expect(s.equipment).not.toBe(NAKED_EYE);
@@ -176,5 +176,17 @@ describe('시간대 이름: 새 기록과 다시 읽은 기록은 같다', () =>
     const rec = { kind: 'found' as const, id: 'r1', savedAt: '2026-11-21T00:00:00.000Z', iau: 'Ori', state: s };
     expect(parseRecord(JSON.parse(JSON.stringify(rec)))).toEqual(rec);
     expect(samePlace(s.place, mine)).toBe(true);
+  });
+});
+
+describe('captureState: 그림(art)', () => {
+  test('art 가 켜져 있을 때만 art: true 를 넣는다', () => {
+    const on = captureState({ conditions: cond(), view: VIEW, mode: 'sky', zoom: 1, options: { lines: true, names: true, art: true } });
+    expect(on.options).toStrictEqual({ lines: true, names: true, art: true });
+    const off = captureState({ conditions: cond(), view: VIEW, mode: 'sky', zoom: 1, options: { lines: true, names: true, art: false } });
+    expect(off.options).toStrictEqual({ lines: true, names: true });
+    expect('art' in off.options).toBe(false);
+    const rec = { kind: 'found' as const, id: 'r1', savedAt: '2026-11-21T00:00:00.000Z', iau: 'Ori', state: on };
+    expect(parseRecord(rec)).toStrictEqual(rec);
   });
 });

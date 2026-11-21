@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { checkReferences, DATA_VERSION, newRecordId, parseRecord, type SavedState } from './record';
+import { checkReferences, DATA_VERSION, newRecordId, parseRecord, toSavedOptions, toSkyOptions, type SavedState } from './record';
+import { isValidComparison } from '../compare/compare';
+import phase4 from './__fixtures__/journal-v1-phase4.json';
 import { sameEquipment } from '../optics/equipment';
 import { localToInstant, MAX_LOCAL, MIN_LOCAL } from '../time/zoned';
 
@@ -401,5 +403,66 @@ describe('parseRecord: control and bidi characters in free text', () => {
   it('legit names with spaces, Hangul, Latin and punctuation stay valid', () => {
     for (const n of ['서울', '내 위치', 'New York', "Côte d'Ivoire", '가-나 (다)']) expect(withPlace({ nameKo: n })).not.toBeNull();
     expect(withPlace({ nameKo: '​서울' })).not.toBeNull(); // zero-width space is not in the rejected set
+  });
+});
+
+describe('표시 설정의 그림(art): 기록에는 켜져 있을 때만 있다', () => {
+  it('toSavedOptions: art 가 거짓이면 키가 없고, 참이면 art: true', () => {
+    const off = toSavedOptions({ lines: true, names: false, art: false });
+    expect(off).toStrictEqual({ lines: true, names: false });
+    expect('art' in off).toBe(false);
+    expect(toSavedOptions({ lines: false, names: true, art: true })).toStrictEqual({ lines: false, names: true, art: true });
+  });
+  it('toSkyOptions: art 가 없으면 false', () => {
+    expect(toSkyOptions({ lines: true, names: false })).toStrictEqual({ lines: true, names: false, art: false });
+    expect(toSkyOptions({ lines: false, names: true, art: true })).toStrictEqual({ lines: false, names: true, art: true });
+  });
+  it('왕복하면 그대로', () => {
+    for (const lines of [true, false]) for (const names of [true, false]) for (const art of [true, false]) {
+      const o = { lines, names, art };
+      expect(toSkyOptions(toSavedOptions(o))).toStrictEqual(o);
+      const s = toSavedOptions(o);
+      expect(toSavedOptions(toSkyOptions(s))).toStrictEqual(s);
+    }
+  });
+  it('parseRecord: art 가 없는 기록은 그대로(art 키 없음), art: true 는 받는다', () => {
+    const none = parseRecord(clone(obs()));
+    expect(none).toStrictEqual(obs());
+    expect('art' in (none as { state: SavedState }).state.options).toBe(false);
+    const on = obs({ state: state({ options: { lines: true, names: false, art: true } }) });
+    expect(parseRecord(clone(on))).toStrictEqual(on);
+  });
+  it('parseRecord: art 가 true 가 아닌 값이면 거절한다(false 도)', () => {
+    for (const art of [false, 1, 0, 'true', null, {}, []]) {
+      expect(parseRecord(obs({ state: state({ options: { lines: true, names: false, art } }) }))).toBeNull();
+    }
+  });
+});
+
+describe('4단계 형식의 기록 400개(고정 자료)', () => {
+  const records = phase4 as unknown[];
+  it('400개이고 어디에도 art 가 없다', () => {
+    expect(records).toHaveLength(400);
+    expect(JSON.stringify(records).includes('"art"')).toBe(false);
+  });
+  it('모두 통과하고, 다시 직렬화하면 같으며, art 키가 생기지 않는다', () => {
+    for (const r of records) {
+      const p = parseRecord(clone(r));
+      expect(p).not.toBeNull();
+      expect(JSON.stringify(p)).toBe(JSON.stringify(r));
+      const states = p!.kind === 'comparison' ? [p!.a, p!.b] : [p!.state];
+      for (const s of states) expect('art' in s.options).toBe(false);
+    }
+  });
+  it('비교 기록은 모두 isValidComparison 을 통과하고 지금 자료를 가리킨다', () => {
+    let n = 0;
+    for (const r of records) {
+      const p = parseRecord(clone(r))!;
+      expect(checkReferences(p, { constellations: new Set(['Ori', 'UMa', 'Cas', 'Cyg', 'Lyr', 'Sco', 'Leo', 'Tau', 'Gem', 'Peg', 'Sgr', 'Cru']) })).toBeNull();
+      if (p.kind !== 'comparison') continue;
+      n++;
+      expect(isValidComparison(p)).toBe(true);
+    }
+    expect(n).toBe(150);
   });
 });

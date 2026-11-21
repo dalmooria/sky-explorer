@@ -201,12 +201,12 @@ describe('controls', () => {
   test('toggles call setOptions and reflect aria-pressed', () => {
     openMenu();
     const names = byText('별자리 이름');
-    expect(names.getAttribute('aria-pressed')).toBe('false');
-    click(names);
-    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true });
     expect(names.getAttribute('aria-pressed')).toBe('true');
+    click(names);
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: false });
+    expect(names.getAttribute('aria-pressed')).toBe('false');
     click(byText('별자리 선'));
-    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: false, art: false });
   });
 
   test('time slider sets the local time of the current local date', () => {
@@ -546,26 +546,26 @@ describe('controls hooks (options, playback lock)', () => {
 
   test('options() returns the current options as a copy', () => {
     openMenu();
-    expect(controls.options()).toEqual({ lines: true, names: false });
+    expect(controls.options()).toEqual({ lines: true, names: true, art: false });
     click(byText('별자리 이름'));
-    expect(controls.options()).toEqual({ lines: true, names: true });
+    expect(controls.options()).toEqual({ lines: true, names: false, art: false });
     controls.options().lines = false;
     expect(controls.options().lines).toBe(true);
   });
   test('setOptions updates the scene and every aria-pressed, and the next click toggles from the new value', () => {
-    controls.setOptions({ lines: false, names: true });
+    controls.setOptions({ lines: false, names: true, art: false });
     openMenu(); // 메뉴는 열릴 때 options() 를 읽어 눌림을 맞춘다
     const lines = byText('별자리 선');
     const names = byText('별자리 이름');
-    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true, art: false });
     expect(lines.getAttribute('aria-pressed')).toBe('false');
     expect(names.getAttribute('aria-pressed')).toBe('true');
-    expect(controls.options()).toEqual({ lines: false, names: true });
+    expect(controls.options()).toEqual({ lines: false, names: true, art: false });
     click(names);
-    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: false });
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: false, art: false });
     expect(names.getAttribute('aria-pressed')).toBe('false');
     click(lines);
-    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false });
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: false });
   });
   test('setPlaybackLocked stops running playback and disables both buttons; clicks do nothing', () => {
     const night = byText('하룻밤 흘려보내기');
@@ -610,5 +610,21 @@ describe('controls hooks (options, playback lock)', () => {
     store.setInstant(new Date('2026-01-01T00:00:00Z'));
     click(byText('지금'));
     expect(store.get().instant.getTime()).not.toBe(new Date('2026-01-01T00:00:00Z').getTime());
+  });
+});
+
+describe('controls options: 그림(art)', () => {
+  beforeEach(() => setup());
+
+  test('처음에는 기본값(선 켬, 이름 켬, 그림 끔)', () => {
+    expect(controls.options()).toStrictEqual({ lines: true, names: true, art: false });
+  });
+  test('setOptions 의 art 가 options() 와 장면에 닿고, 다음 art: false 가 끈다', () => {
+    controls.setOptions({ lines: true, names: true, art: true });
+    expect(controls.options()).toStrictEqual({ lines: true, names: true, art: true });
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true, art: true });
+    controls.setOptions({ lines: false, names: true, art: false });
+    expect(controls.options()).toStrictEqual({ lines: false, names: true, art: false });
+    expect(scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true, art: false });
   });
 });

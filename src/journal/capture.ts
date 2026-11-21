@@ -10,7 +10,7 @@ import type { ViewMode } from '../world/camera-rig';
 import { MY_LOCATION_ID, roundCoord } from '../location/my-location';
 import { canonicalTimeZone } from '../location/same-place';
 import {
-  DATA_VERSION, newRecordId,
+  DATA_VERSION, newRecordId, toSavedOptions,
   type Aim, type ComparisonRecord, type FoundRecord, type ObservationRecord, type SavedPlace, type SavedState, type Subject,
 } from './record';
 
@@ -41,7 +41,7 @@ export function captureState(input: { conditions: Conditions; view: View; mode: 
     targetId: c.targetId,
     view: { azDeg: az(view.azDeg), altDeg: clamp(view.altDeg, -90, 90), fovDeg: clamp(view.fovDeg, 10, 120), mode },
     zoom,
-    options: { lines: options.lines, names: options.names },
+    options: toSavedOptions(options),
     data: { ...DATA_VERSION },
   };
 }

@@ -229,7 +229,7 @@ describe('view and labels', () => {
     expect(visible()).toContain('남');
     expect(visible()).not.toContain('북');
     expect(visible()).not.toContain('오리온자리');
-    scene.setOptions({ lines: true, names: true });
+    scene.setOptions({ lines: true, names: true, art: false });
     scene.setView({ azDeg: 100, altDeg: 10, fovDeg: 70 });
     flushFrame();
     // 서울 2026-11-20 21:00, 오리온은 막 떠올라 동쪽 하늘(방위 89~108°, 고도 8~11°)에 있다.
@@ -531,7 +531,7 @@ describe('constellation names follow the star gain', () => {
     expect(h.altDeg).toBeGreaterThan(10); // 이름이 지평선 위에 있어야 시험이 뜻이 있다
     scene.update(PLACES[0], when);
     scene.resize(800, 400, 1);
-    scene.setOptions({ lines: true, names: true });
+    scene.setOptions({ lines: true, names: true, art: false });
     scene.setView({ azDeg: h.azDeg, altDeg: h.altDeg, fovDeg: 70 });
     flushFrame();
   }
@@ -603,7 +603,7 @@ describe('world layer', () => {
 
   test('labels stay where they were', () => {
     scene.resize(800, 400, 1);
-    scene.setOptions({ lines: true, names: true });
+    scene.setOptions({ lines: true, names: true, art: false });
     scene.setView(view);
     flushFrame();
     const before = labelPositions();
@@ -1151,7 +1151,7 @@ describe('captureStill', () => {
     place: sydney,
     when: new Date('2026-01-15T12:00:00Z'),
     view: { azDeg: 90, altDeg: 40, fovDeg: 60 },
-    options: { lines: false, names: true },
+    options: { lines: false, names: true, art: false },
     ...over,
   });
 
@@ -1172,7 +1172,7 @@ describe('captureStill', () => {
     scene.resize(800, 400, 2);
     canvas.width = 1600; // 가짜 렌더러는 캔버스 크기를 정하지 않는다
     canvas.height = 800;
-    scene.setOptions({ lines: true, names: false });
+    scene.setOptions({ lines: true, names: false, art: false });
     scene.setView(liveView);
     flushFrame(1000);
     flushFrame(1016);
@@ -1209,7 +1209,7 @@ describe('captureStill', () => {
     const before = liveState();
     scene.captureStill(req(), stillCanvas().into);
     expect(liveState()).toEqual(before);
-    scene.captureStill(req({ place: PLACES[0], when: new Date('2026-06-20T03:00:00Z'), view: { azDeg: 10, altDeg: 80, fovDeg: 90 }, options: { lines: true, names: false } }), stillCanvas().into);
+    scene.captureStill(req({ place: PLACES[0], when: new Date('2026-06-20T03:00:00Z'), view: { azDeg: 10, altDeg: 80, fovDeg: 90 }, options: { lines: true, names: false, art: false } }), stillCanvas().into);
     expect(liveState()).toEqual(before);
   });
 
@@ -1419,11 +1419,11 @@ describe('captureStill', () => {
   });
 
   test('the live label DOM is untouched', () => {
-    scene.setOptions({ lines: true, names: true });
+    scene.setOptions({ lines: true, names: true, art: false });
     scene.setView({ azDeg: 100, altDeg: 10, fovDeg: 70 });
     flushFrame(2000);
     const before = document.querySelector('.sky-labels')!.outerHTML;
-    scene.captureStill(req({ options: { lines: true, names: false }, view: { azDeg: 300, altDeg: 5, fovDeg: 40 } }), stillCanvas().into);
+    scene.captureStill(req({ options: { lines: true, names: false, art: false }, view: { azDeg: 300, altDeg: 5, fovDeg: 40 } }), stillCanvas().into);
     expect(document.querySelector('.sky-labels')!.outerHTML).toBe(before);
     flushFrame(2016);
     expect(document.querySelector('.sky-labels')!.outerHTML).toBe(before);
@@ -1443,16 +1443,16 @@ describe('captureStill', () => {
   test('draws the on-screen cardinal letters, and constellation names only when options.names, where the live labels would be', () => {
     // 서울 2026-11-20 21:00, 동쪽을 보면 동과 오리온자리가 화면에 있다.
     const view = { azDeg: 100, altDeg: 10, fovDeg: 70 };
-    scene.setOptions({ lines: true, names: true });
+    scene.setOptions({ lines: true, names: true, art: false });
     scene.setView(view);
     flushFrame(2000);
     const want = liveLabels();
     expect(want.map((l) => l.text).sort()).toEqual(['동', '오리온자리']);
-    scene.setOptions({ lines: true, names: false });
+    scene.setOptions({ lines: true, names: false, art: false });
     flushFrame(2016);
 
     const on = stillCanvas();
-    scene.captureStill({ place: live.place, when: live.when, view, options: { lines: true, names: true } }, on.into);
+    scene.captureStill({ place: live.place, when: live.when, view, options: { lines: true, names: true, art: false } }, on.into);
     const got = texts(on.log);
     expect(got.map((t) => t.text).sort()).toEqual(['동', '오리온자리']);
     for (const w of want) {
@@ -1468,7 +1468,7 @@ describe('captureStill', () => {
     expect(on.fonts.get('오리온자리')).toMatch(/\b26px\b/);
 
     const off = stillCanvas();
-    scene.captureStill({ place: live.place, when: live.when, view, options: { lines: true, names: false } }, off.into);
+    scene.captureStill({ place: live.place, when: live.when, view, options: { lines: true, names: false, art: false } }, off.into);
     expect(texts(off.log).map((t) => t.text)).toEqual(['동']);
   });
 

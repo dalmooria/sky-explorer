@@ -6,15 +6,18 @@ import { canonicalTimeZone } from '../location/same-place';
 import type { Zoom } from '../observe/frame';
 import { targetById } from '../targets/targets';
 import { localToInstant, MAX_LOCAL, MIN_LOCAL } from '../time/zoned';
+import type { SkyOptions } from '../sky/sky-options';
 
 /** 세 데이터 파일의 version 과 이 형식. */
 export const DATA_VERSION = { stars: 1, constellations: 1, targets: 1, app: 1 } as const;
 
 export interface SavedView { azDeg: number; altDeg: number; fovDeg: number; mode: 'walk' | 'sky' }
 export interface SavedPlace { id: string; nameKo: string; latDeg: number; lonDeg: number; elevationM: number; timeZone: string }
+/** 기록 안의 표시 설정. art 는 켜져 있을 때만 있다(4단계의 기록에는 없다: 그대로 읽힌다). */
+export interface SavedOptions { lines: boolean; names: boolean; art?: true }
 export interface SavedState {
   place: SavedPlace; instantIso: string; equipment: Equipment; targetId: string | null;
-  view: SavedView; zoom: Zoom; options: { lines: boolean; names: boolean };
+  view: SavedView; zoom: Zoom; options: SavedOptions;
   data: { stars: number; constellations: number; targets: number; app: number };
 }
 export type Subject = { type: 'target'; id: string } | { type: 'constellation'; iau: string } | { type: 'sky' };
@@ -24,6 +27,15 @@ export type ObservationRecord = { kind: 'observation'; id: string; savedAt: stri
 export type FoundRecord = { kind: 'found'; id: string; savedAt: string; iau: string; state: SavedState };
 export type ComparisonRecord = { kind: 'comparison'; id: string; savedAt: string; subject: Subject; varies: Varies; aim: Aim | null; a: SavedState; b: SavedState };
 export type JournalRecord = ObservationRecord | FoundRecord | ComparisonRecord;
+
+/** 기록의 표시 설정 → 앱의 표시 설정(둘 사이의 단 하나의 길). art 가 없으면 끔. */
+export function toSkyOptions(o: SavedOptions): SkyOptions {
+  return { lines: o.lines, names: o.names, art: o.art === true };
+}
+/** 앱의 표시 설정 → 기록의 표시 설정. art 가 거짓이면 넣지 않는다(art: false 인 기록은 없다). */
+export function toSavedOptions(o: SkyOptions): SavedOptions {
+  return o.art === true ? { lines: o.lines, names: o.names, art: true } : { lines: o.lines, names: o.names };
+}
 
 /** 'r' + 시각(36진) + [0-9a-z] 6자. 앱은 crypto.getRandomValues 로 만든 함수를 넘긴다. */
 export function newRecordId(now: Date, random: () => number): string {
@@ -135,13 +147,15 @@ function parseState(rawIn: unknown): SavedState | null {
   if (zoom !== 1 && zoom !== 4 && zoom !== 16) return null;
   const o = snap(raw.options);
   if (!o || typeof o.lines !== 'boolean' || typeof o.names !== 'boolean') return null;
+  // art 는 없거나 true 만(false 를 포함한 다른 값은 거절: 같은 뜻의 두 모양을 두지 않는다)
+  if ('art' in o && o.art !== true) return null;
   const d = snap(raw.data);
   const count = (x: unknown): x is number => isNum(x) && Number.isInteger(x) && x >= 0;
   if (!d || !count(d.stars) || !count(d.constellations) || !count(d.targets) || !count(d.app)) return null;
   return {
     place, instantIso: raw.instantIso, equipment, targetId,
     view: { azDeg: nz(v.azDeg), altDeg: nz(v.altDeg), fovDeg: nz(v.fovDeg), mode: v.mode },
-    zoom, options: { lines: o.lines, names: o.names },
+    zoom, options: o.art === true ? { lines: o.lines, names: o.names, art: true } : { lines: o.lines, names: o.names },
     data: { stars: d.stars, constellations: d.constellations, targets: d.targets, app: d.app },
   };
 }

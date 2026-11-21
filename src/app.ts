@@ -11,7 +11,7 @@ import { normalizePair } from './compare/compare';
 import { aimAtSubject, subjectSky } from './compare/subject';
 import { captureState, createRecordFactory, type RecordFactory } from './journal/capture';
 import { createJournalStore, type JournalStore, type SaveResult } from './journal/journal-store';
-import { checkReferences, type JournalRecord, type ObservationRecord, type SavedState } from './journal/record';
+import { checkReferences, toSkyOptions, type JournalRecord, type ObservationRecord, type SavedState } from './journal/record';
 import { differingConditions, isStale, placeOf, planReplay, recordsNote, REPLAY_FAIL_TEXT, STALE_TEXT } from './journal/replay';
 import { createPointerZones } from './input/pointer-zones';
 import { MY_LOCATION_ID, requestMyLocation } from './location/my-location';
@@ -882,7 +882,7 @@ export function createApp(deps: AppDeps): App {
     } finally {
       replaying = false;
     }
-    controls.setOptions({ ...s.options });
+    controls.setOptions(toSkyOptions(s.options));
     // 시야각은 지금의 것을 둔다: 앱에 시야각 조절이 없어 기록의 시야각(10°–120°)을 넣으면 되돌릴 길이 없다(기록의 방위·고도·시점만)
     exp.setView({ azDeg: s.view.azDeg, altDeg: s.view.altDeg, fovDeg: exp.state().view.fovDeg }, s.view.mode);
   }

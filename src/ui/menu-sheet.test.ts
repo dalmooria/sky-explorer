@@ -14,7 +14,7 @@ const controls = { options: () => ({ ...opts }), setOptions: vi.fn((o: SkyOption
 const autoSkyView = { get: () => auto, set: vi.fn((on: boolean) => void (auto = on)) };
 
 beforeEach(() => {
-  opts = { lines: true, names: false };
+  opts = { lines: true, names: false, art: false };
   auto = true;
   vi.clearAllMocks();
   trigger = document.createElement('button');
@@ -48,10 +48,10 @@ describe('menu sheet', () => {
     expect(overlays.anyScreenOpen()).toBe(false);
   });
 
-  test('items from top to bottom: 도감, 하늘 비교, 미션, separator, three toggles, 닫기; every button is a ctl-btn', () => {
+  test('items from top to bottom: 도감, 하늘 비교, 미션, separator, four toggles, 닫기; every button is a ctl-btn', () => {
     menu.open();
     const kids = [...root().querySelectorAll('.ms-scroll > *, .ms-actions > *')];
-    expect(kids.map((k) => (k.tagName === 'BUTTON' ? k.textContent : k.tagName === 'HR' ? '---' : k.tagName))).toEqual(['도감', '하늘 비교', '미션', '---', '별자리 선', '별자리 이름', '올려다보면 하늘 보기', '닫기']);
+    expect(kids.map((k) => (k.tagName === 'BUTTON' ? k.textContent : k.tagName === 'HR' ? '---' : k.tagName))).toEqual(['도감', '하늘 비교', '미션', '---', '별자리 선', '별자리 이름', '별자리 그림', '올려다보면 하늘 보기', '닫기']);
     for (const b of root().querySelectorAll('button')) expect(b.classList.contains('ctl-btn')).toBe(true);
     expect(btn('닫기').closest('.ms-scroll')).toBeNull(); // 닫기는 스크롤 바깥
   });
@@ -62,7 +62,7 @@ describe('menu sheet', () => {
     expect(btn('별자리 이름').getAttribute('aria-pressed')).toBe('false');
     expect(btn('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('true');
     menu.close();
-    opts = { lines: false, names: true }; // 다른 곳에서 setOptions
+    opts = { lines: false, names: true, art: false }; // 다른 곳에서 setOptions
     auto = false;
     menu.open();
     expect(btn('별자리 선').getAttribute('aria-pressed')).toBe('false');
@@ -73,10 +73,10 @@ describe('menu sheet', () => {
   test('the three toggles act like before, update their pressed state and do not close the menu', () => {
     menu.open();
     click(btn('별자리 이름'));
-    expect(controls.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true });
+    expect(controls.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true, art: false });
     expect(btn('별자리 이름').getAttribute('aria-pressed')).toBe('true');
     click(btn('별자리 선'));
-    expect(controls.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true });
+    expect(controls.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true, art: false });
     expect(btn('별자리 선').getAttribute('aria-pressed')).toBe('false');
     click(btn('올려다보면 하늘 보기'));
     expect(autoSkyView.set).toHaveBeenLastCalledWith(false);
@@ -157,5 +157,35 @@ describe('menu sheet', () => {
     menu.destroy();
     expect(document.querySelector('.menu-sheet')).toBeNull();
     expect(overlays.isOpen('menu-sheet')).toBe(false);
+  });
+});
+
+describe('menu sheet: 별자리 그림', () => {
+  test('"별자리 이름" 바로 다음에 있는 눌림 버튼이다', () => {
+    menu.open();
+    const texts = [...root().querySelectorAll('.ms-scroll > button')].map((b) => b.textContent);
+    expect(texts.indexOf('별자리 그림')).toBe(texts.indexOf('별자리 이름') + 1);
+    const b = btn('별자리 그림');
+    expect(b.classList.contains('ctl-btn')).toBe(true);
+    expect(b.classList.contains('ctl-toggle')).toBe(true);
+    expect(b.getAttribute('aria-pressed')).toBe('false');
+  });
+  test('누르면 art 만 바뀌고 aria-pressed 가 따르며 메뉴는 닫히지 않는다', () => {
+    opts = { lines: false, names: true, art: false };
+    menu.open();
+    click(btn('별자리 그림'));
+    expect(controls.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true, art: true });
+    expect(btn('별자리 그림').getAttribute('aria-pressed')).toBe('true');
+    expect(menu.isOpen()).toBe(true);
+    click(btn('별자리 그림'));
+    expect(controls.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true, art: false });
+    expect(btn('별자리 그림').getAttribute('aria-pressed')).toBe('false');
+    expect(controls.setOptions).toHaveBeenCalledTimes(2);
+    expect(autoSkyView.set).not.toHaveBeenCalled();
+  });
+  test('다른 곳에서 켠 그림을 열 때 맞춘다', () => {
+    opts = { lines: true, names: true, art: true };
+    menu.open();
+    expect(btn('별자리 그림').getAttribute('aria-pressed')).toBe('true');
   });
 });

@@ -72,6 +72,7 @@ export function createMenuSheet(deps: MenuSheetDeps): MenuSheet {
     rule,
     toggle('별자리 선', () => deps.controls.options().lines, () => deps.controls.setOptions({ ...deps.controls.options(), lines: !deps.controls.options().lines })),
     toggle('별자리 이름', () => deps.controls.options().names, () => deps.controls.setOptions({ ...deps.controls.options(), names: !deps.controls.options().names })),
+    toggle('별자리 그림', () => deps.controls.options().art, () => deps.controls.setOptions({ ...deps.controls.options(), art: !deps.controls.options().art })),
     toggle('올려다보면 하늘 보기', () => deps.autoSkyView.get(), () => deps.autoSkyView.set(!deps.autoSkyView.get())),
   );
   const actions = div('ms-actions');

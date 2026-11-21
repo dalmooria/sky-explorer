@@ -384,3 +384,36 @@ describe('하늘 비교의 시점(view.mode)', () => {
     expect(made).toBeGreaterThan(4);
   });
 });
+
+describe('표시 설정의 그림(art)', () => {
+  const t0 = '2026-11-21T12:00:00.000Z';
+  const t1 = '2026-11-22T12:00:00.000Z';
+  const on = { lines: true, names: true, art: true as const };
+  const off = { lines: true, names: true };
+  it('normalizePair 는 a 의 art 를 b 에 맞춘다(있으면 넣고 없으면 뺀다)', () => {
+    const n = normalizePair('sky', 'sameDirection', state({ options: on }), state({ instantIso: t1, options: off }));
+    expect(n.b.options).toStrictEqual(on);
+    const m = normalizePair('eyepiece', null, state({ options: off }), state({ equipment: scope, options: on }));
+    expect(m.b.options).toStrictEqual(off);
+    expect('art' in m.b.options).toBe(false);
+  });
+  const rec = (a: SavedState['options'], b: SavedState['options']) => ({
+    kind: 'comparison' as const, id: 'r', savedAt: t0, subject: { type: 'sky' as const }, varies: 'instant' as const, aim: 'sameDirection' as const,
+    a: state({ options: a }), b: state({ instantIso: t1, options: b }),
+  });
+  it('isValidComparison: 둘 다 없거나 둘 다 art: true 이면 받는다', () => {
+    expect(isValidComparison(rec(off, off))).toBe(true);
+    expect(isValidComparison(rec(on, on))).toBe(true);
+  });
+  it('isValidComparison: 한쪽에만 art: true 가 있으면 거절한다', () => {
+    expect(isValidComparison(rec(on, off))).toBe(false);
+    expect(isValidComparison(rec(off, on))).toBe(false);
+  });
+  it('parseRecord 를 거친 비교도 같다', () => {
+    const r = parseRecord(JSON.parse(JSON.stringify(rec(on, on))));
+    expect(r).not.toBeNull();
+    expect(isValidComparison(r as never)).toBe(true);
+    const bad = parseRecord(JSON.parse(JSON.stringify(rec(on, off))));
+    expect(isValidComparison(bad as never)).toBe(false);
+  });
+});

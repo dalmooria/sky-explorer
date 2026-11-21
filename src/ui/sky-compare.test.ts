@@ -121,7 +121,7 @@ function setup(opts: {
       return () => void restored.delete(l);
     },
   };
-  let options: SkyOptions = { lines: true, names: false };
+  let options: SkyOptions = { lines: true, names: false, art: false };
   const controls = {
     options: () => ({ ...options }),
     setPlaybackLocked(on: boolean) {
@@ -269,7 +269,7 @@ describe('sky compare: start', () => {
     expect(req.place).toEqual(SEOUL);
     expect(req.when.toISOString()).toBe(T0.toISOString());
     expect(req.view).toEqual({ azDeg: 180, altDeg: 30, fovDeg: 70 });
-    expect(req.options).toEqual({ lines: true, names: false });
+    expect(req.options).toEqual({ lines: true, names: false, art: false });
   });
 
   test('from walking: switches to the sky viewpoint before freezing, then locks the mode (order)', () => {
@@ -556,7 +556,7 @@ describe('sky compare: normalising (equipment, target, options changed during a 
     const a0 = s.sc.snapshot()!.a;
     s.store.setEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' });
     s.store.setTarget('moon');
-    s.setOptions({ lines: false, names: true });
+    s.setOptions({ lines: false, names: true, art: false });
     s.store.setPlace(SYDNEY);
     expect(s.sc.snapshot()!.varies).toBe('place');
     s.button('도감에 기록')!.click();
@@ -1028,20 +1028,20 @@ describe('sky compare: live display options on both sides', () => {
     s.advance(1000);
     let n = 0;
     s.sc.subscribe(() => n++);
-    const live = { lines: false, names: true };
+    const live = { lines: false, names: true, art: false };
     s.setOptions(live);
     s.sc.optionsChanged();
     expect(n).toBe(1);
     s.settle();
     expect(s.captures).toHaveLength(2);
     expect(s.captures[1].options).toEqual(live);
-    expect(s.sc.snapshot()!.a.options).toEqual(live);
+    expect(s.sc.snapshot()!.a.options).toEqual({ lines: false, names: true });
     s.store.setPlace(SYDNEY);
     s.settle();
     s.button('도감에 기록')!.click();
     const r = s.added[0] as ComparisonRecord;
-    expect(r.a.options).toEqual(live);
-    expect(r.b.options).toEqual(live);
+    expect(r.a.options).toEqual({ lines: false, names: true });
+    expect(r.b.options).toEqual({ lines: false, names: true });
     expect(isValidComparison(r)).toBe(true);
     expect(s.captures[s.captures.length - 1].options).toEqual(live);
   });
@@ -1051,21 +1051,21 @@ describe('sky compare: live display options on both sides', () => {
     s.sc.start('sameSubject', ORION);
     s.advance(1000);
     s.setScreen(true);
-    s.setOptions({ lines: false, names: false });
+    s.setOptions({ lines: false, names: false, art: false });
     s.sc.optionsChanged();
     s.settle();
     expect(s.captures).toHaveLength(1);
     s.setScreen(false);
     s.settle();
     expect(s.captures).toHaveLength(2);
-    expect(s.captures[1].options).toEqual({ lines: false, names: false });
+    expect(s.captures[1].options).toEqual({ lines: false, names: false, art: false });
   });
 
   test('a replay shows the live options on both sides', () => {
     const s = make();
     const frozen: SavedState = { ...liveState(s), options: { lines: false, names: true } };
     s.sc.start('sameSubject', ORION, frozen);
-    expect(s.captures[0].options).toEqual({ lines: true, names: false });
+    expect(s.captures[0].options).toEqual({ lines: true, names: false, art: false });
     expect(s.sc.snapshot()!.a.options).toEqual({ lines: true, names: false });
   });
 
@@ -1316,5 +1316,43 @@ describe('sky compare: a throw during start releases every lock (고칠 차례 B
     expect(s.sc.active()).toBe(true);
     s.sc.stop();
     released(s.log);
+  });
+});
+
+describe('sky compare: 그림(art) 은 저장할 때 두 쪽에 같게', () => {
+  test('그림을 켜고 저장하면 두 쪽 모두 art: true, 찍는 요청은 art: true', () => {
+    const s = make();
+    s.setOptions({ lines: true, names: true, art: true });
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    expect(s.captures[s.captures.length - 1].options).toStrictEqual({ lines: true, names: true, art: true });
+    s.button('도감에 기록')!.click();
+    const r = s.added[0] as ComparisonRecord;
+    expect(r.a.options).toStrictEqual({ lines: true, names: true, art: true });
+    expect(r.b.options).toStrictEqual({ lines: true, names: true, art: true });
+    expect(isValidComparison(r)).toBe(true);
+    expect(parseRecord(JSON.parse(JSON.stringify(r)))).toStrictEqual(r);
+  });
+  test('그림을 끄고 저장하면 어느 쪽에도 art 키가 없다', () => {
+    const s = make();
+    s.setOptions({ lines: true, names: true, art: false });
+    s.sc.start('sameSubject', ORION);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    s.button('도감에 기록')!.click();
+    const r = s.added[0] as ComparisonRecord;
+    expect(r.a.options).toStrictEqual({ lines: true, names: true });
+    expect(r.b.options).toStrictEqual({ lines: true, names: true });
+    expect('art' in r.a.options || 'art' in r.b.options).toBe(false);
+    expect(isValidComparison(r)).toBe(true);
+  });
+  test('art: true 로 얼린 기록을 다시 볼 때도 지금의 표시 설정을 쓴다', () => {
+    const s = make();
+    s.setOptions({ lines: true, names: true, art: false });
+    const frozen: SavedState = { ...liveState(s), options: { lines: true, names: true, art: true } };
+    s.sc.start('sameSubject', ORION, frozen);
+    expect(s.captures[0].options).toStrictEqual({ lines: true, names: true, art: false });
+    expect(s.sc.snapshot()!.a.options).toStrictEqual({ lines: true, names: true });
   });
 });

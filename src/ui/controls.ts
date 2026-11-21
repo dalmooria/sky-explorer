@@ -172,7 +172,7 @@ export function createControls(deps: ControlsDeps): Controls {
   const topRight = div('ctl-panel ctl-top-right idle-fade');
   const compass = div('ctl-compass');
   const options: SkyOptions = { ...DEFAULT_SKY_OPTIONS };
-  // "별자리 선"·"별자리 이름" 켜고 끄기는 메뉴(menu-sheet)로 옮겼다. 설정값은 여기서 계속 쥐고 있다(options/setOptions).
+  // "별자리 선"·"별자리 이름"·"별자리 그림" 켜고 끄기는 메뉴(menu-sheet)로 옮겼다. 설정값은 여기서 계속 쥐고 있다(options/setOptions).
   topRight.append(compass);
 
   // ---- 아래: 날짜 넘기기, 시각, 흘려보내기
@@ -416,6 +416,7 @@ export function createControls(deps: ControlsDeps): Controls {
     setOptions(next) {
       options.lines = next.lines;
       options.names = next.names;
+      options.art = next.art;
       scene.setOptions({ ...options });
     },
     setPlaybackLocked(on) {
