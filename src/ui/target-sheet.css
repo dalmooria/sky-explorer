@@ -28,3 +28,4 @@
 .ts-warn { color: #ffb4a8; font-weight: 600; }
 .ts-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .ts-observe { background: #e8ecf4; color: #0b1020; border-color: #e8ecf4; font-weight: 600; }
+.ts-name:focus { outline: none; }

@@ -10,6 +10,7 @@
  * - 그리기(setSceneActive)는 화면이 하나라도 열려 있으면 멈춘다.
  *   걷기 입력(setInputActive)은 입력을 멈추는 것이 하나라도 열려 있으면 멈춘다:
  *   화면과 modal 은 늘, sheet 는 pausesInput 이 false 가 아닐 때. 두 콜백은 값이 실제로 바뀔 때만 불린다.
+ * - 앱의 쓰임: sheet 는 걷기(키보드와 가상 스틱)만 멈춘다. 포인터 시선 끌기와 하늘 누르기는 sheet 아래에서도 이어지고, 화면과 modal 은 포인터 입력도 모두 막는다.
  * - 조율자가 닫을 때(Escape, 갈아 끼움, 부모가 닫힘, destroy)는 close 콜백을 부른 뒤 스스로도 닫힌 것으로 센다:
  *   콜백이 handle.closed() 를 잊어도, 던져도 상태는 맞다. 던진 오류는 console.error 로 남기고 나머지를 계속 닫는다.
  * - Escape 는 modal → sheet → screen 순으로 하나만 닫는다. 이미 처리된(defaultPrevented) Escape 와 한글 조합 중인 Escape 는 무시한다.

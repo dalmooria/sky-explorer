@@ -4,6 +4,7 @@ import type { ObservabilityInfo } from '../astro/observability';
 import type { Suggestion } from '../astro/suggest';
 import { PLACES } from '../data/places';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
+import { targetById } from '../targets/targets';
 import { DESCRIPTIONS, SUN_WARNING } from '../targets/descriptions.ko';
 import { createOverlays, type Overlays } from './overlays';
 import { createTargetSheet, NOT_NAKED_EYE, STATE_TEXT, suggestionText, URANUS_NOTICE, type TargetSheet } from './target-sheet';
@@ -52,6 +53,7 @@ let sheet: TargetSheet;
 let observed: string[];
 let goTos: Date[];
 let maps: number;
+let canvasEl: HTMLElement;
 let sceneActive: boolean[];
 let inputActive: boolean[];
 
@@ -74,8 +76,12 @@ beforeEach(() => {
   observed = [];
   goTos = [];
   maps = 0;
+  canvasEl = document.createElement('canvas');
+  canvasEl.tabIndex = -1;
+  document.body.append(canvasEl);
   sheet = createTargetSheet({
     container: document.body,
+    returnFocus: () => canvasEl,
     store,
     overlays,
     onObserve: (id) => observed.push(id),
@@ -237,6 +243,12 @@ describe('not for the naked eye (design 8)', () => {
     sheet.show([id]);
     expect(visibleText()).not.toContain('맨눈으로는');
   });
+  test('a target whose magnitude is null (Hyades) gets no notice', () => {
+    expect(targetById('hyades')!.mag).toBeNull();
+    sheet.show(['hyades']);
+    expect(visibleText()).toContain('히아데스');
+    expect(visibleText()).not.toContain('맨눈으로는');
+  });
 });
 
 describe('the sun (design 6)', () => {
@@ -308,18 +320,21 @@ describe('following the instant (Review Focus 2)', () => {
     expect(mocks.suggestCalls).toHaveLength(4);
   });
 
-  test('switching between two below targets recomputes the suggestion even though the state is the same', () => {
-    mocks.obs = () => info({ state: 'below' });
-    const a = new Date(T0.getTime() + 3_600_000);
-    const b = new Date(T0.getTime() + 7_200_000);
-    mocks.suggest = (id) => ({ kind: 'goTo', instant: id === 'saturn' ? a : b, quality: 'good', withinDay: true });
+  test('a never-rising target switched to another below target changes the suggestion although both states are below', () => {
+    mocks.obs = () => info({ state: 'below', altDeg: -30 });
+    mocks.suggest = null; // 47 Tucanae from Seoul: the real suggestion is neverRises
+    sheet.show(['47-tucanae']);
+    expect(visibleText()).toContain('여기서는 볼 수 없어. 다른 도시로 가 볼까?');
+    expect(visibleBtn('다른 도시 살펴보기')).toBeDefined();
+    expect(visibleBtn('보기 좋은 시간으로 이동')).toBeUndefined();
+    const at = new Date(T0.getTime() + 3_600_000);
+    mocks.suggest = () => ({ kind: 'goTo', instant: at, quality: 'good', withinDay: true });
     sheet.show(['saturn']);
+    expect(visibleText()).not.toContain('여기서는 볼 수 없어');
+    expect(visibleBtn('다른 도시 살펴보기')).toBeUndefined();
     click(visibleBtn('보기 좋은 시간으로 이동'));
-    expect(goTos).toEqual([a]);
-    sheet.show(['m13']);
-    click(visibleBtn('보기 좋은 시간으로 이동'));
-    expect(goTos).toEqual([a, b]);
-    expect(mocks.suggestCalls).toEqual(['saturn', 'm13']);
+    expect(goTos).toEqual([at]);
+    expect(mocks.suggestCalls).toEqual(['47-tucanae', 'saturn']);
   });
 
   test('showing the same target again recomputes (the sheet was opened again)', () => {
@@ -373,5 +388,52 @@ describe('overlay coordinator', () => {
     expect(scroll.contains(btn('닫기')!)).toBe(false);
     for (const b of root().querySelectorAll('button')) expect(b.classList.contains('ctl-btn')).toBe(true);
     expect(root().classList.contains('ctl-panel')).toBe(true);
+  });
+});
+
+describe('accessibility and focus', () => {
+  beforeEach(() => {
+    mocks.obs = () => info();
+  });
+  test('it is a non-modal dialog named by the target; opening moves focus to the heading', () => {
+    sheet.show(['saturn']);
+    expect(root().getAttribute('role')).toBe('dialog');
+    expect(root().getAttribute('aria-label')).toBe('토성');
+    expect(root().hasAttribute('aria-modal')).toBe(false);
+    const h = root().querySelector<HTMLElement>('.ts-name')!;
+    expect(h.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(h);
+    sheet.show(['sun']);
+    expect(root().getAttribute('aria-label')).toBe('해');
+  });
+  test('a list focuses its first button; picking one focuses the new heading and renames the dialog', () => {
+    sheet.show(['mizar', 'saturn']);
+    expect(document.activeElement).toBe(root().querySelector('.ts-pick'));
+    click(visibleBtn('토성'));
+    expect(document.activeElement).toBe(root().querySelector('.ts-name'));
+    expect(root().getAttribute('aria-label')).toBe('토성');
+  });
+  test('closing with 닫기 or Escape returns focus to the canvas', () => {
+    sheet.show(['saturn']);
+    click(btn('닫기'));
+    expect(document.activeElement).toBe(canvasEl);
+    sheet.show(['saturn']);
+    expect(document.activeElement).not.toBe(canvasEl);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(canvasEl);
+  });
+  test('hide() after 관측 returns focus to the canvas', () => {
+    sheet.show(['saturn']);
+    sheet.hide();
+    expect(document.activeElement).toBe(canvasEl);
+  });
+  test('a close by the parent does not move focus', () => {
+    sheet.show(['saturn']);
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    overlays.register('map', 'screen', () => {}).opened();
+    expect(sheet.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(other);
   });
 });

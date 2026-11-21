@@ -28,6 +28,7 @@ export const URANUS_NOTICE = '맨눈으로는 아주 찾기 어려워. 망원경
 const CLEAR_OF_SUN_BUTTON = '해에서 멀어진 때로 이동';
 const CITY_BUTTON = '다른 도시 살펴보기';
 const SUN_NAME = '해';
+const LIST_LABEL = '하늘에서 고른 것';
 
 export function suggestionText(s: Suggestion): { text: string; button: string | null } {
   switch (s.kind) {
@@ -59,6 +60,8 @@ export interface TargetSheetDeps {
   /** 앱이 재생을 멈추고 순간을 옮긴다. */
   onGoTo: (instant: Date) => void;
   onOpenMap: () => void;
+  /** 사용자가 닫거나 관측을 눌렀을 때 초점을 돌려줄 곳(보통 캔버스). 부모가 닫은 때는 초점을 옮기지 않는다. */
+  returnFocus?: () => HTMLElement | null;
 }
 
 interface Memo {
@@ -89,8 +92,9 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   // ---- 뼈대
   const root = div('ctl-panel target-sheet');
   root.hidden = true;
-  root.setAttribute('role', 'region');
-  root.setAttribute('aria-label', '하늘에서 고른 것');
+  // 비모달 대화 상자: 열리면 이름을 읽어 준다(aria-modal 은 달지 않는다. 뒤의 하늘도 눌린다).
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', LIST_LABEL);
   // 넘치면 이 안에서만 스크롤한다. "관측"과 닫기는 바깥(아래)이라 늘 보인다.
   const scroll = div('ts-scroll');
   const list = div('ts-list');
@@ -99,6 +103,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   const detail = div('ts-detail');
   const nameEl = document.createElement('h2');
   nameEl.className = 'ts-name';
+  nameEl.tabIndex = -1;
   const noticeEl = document.createElement('p');
   noticeEl.className = 'ts-notice';
   const descEl = document.createElement('p');
@@ -126,7 +131,14 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   let memo: Memo | null = null;
   let goInstant: Date | null = null;
 
-  const handle = deps.overlays.register('target-sheet', 'sheet', () => reset());
+  const handle = deps.overlays.register('target-sheet', 'sheet', (reason) => {
+    reset();
+    if (reason === 'user') giveFocusBack(); // Escape. 'parent' 와 'replaced' 는 초점을 옮기지 않는다.
+  });
+
+  function giveFocusBack(): void {
+    deps.returnFocus?.()?.focus();
+  }
 
   function reset(): void {
     open = false;
@@ -140,6 +152,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     if (!open) return;
     reset();
     handle.closed();
+    giveFocusBack();
   }
 
   /** 지금 조건의 제안. 키가 같고 기억한 순간이 아직 미래면 다시 계산하지 않는다. */
@@ -156,6 +169,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     if (currentId === 'sun') {
       // 해는 관측 대상이 아니다: 관측도 계산도 없이 경고만.
       setText(nameEl, SUN_NAME);
+      root.setAttribute('aria-label', SUN_NAME);
       setHidden(noticeEl, true);
       setHidden(descEl, true);
       setHidden(stateEl, true);
@@ -204,6 +218,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
 
     const notice = nakedEyeNotice(t, c.place, c.instant);
     setText(nameEl, t.nameKo);
+    root.setAttribute('aria-label', t.nameKo);
     setText(noticeEl, notice);
     setHidden(noticeEl, notice === '');
     setText(descEl, DESCRIPTIONS[t.id] ?? '');
@@ -226,6 +241,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     setHidden(list, true);
     setHidden(detail, false);
     refresh();
+    nameEl.focus(); // 열리면 이름으로 초점을 옮겨 화면 읽기 프로그램이 알려 준다
   }
 
   goBtn.addEventListener('click', () => {
@@ -271,11 +287,13 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       setHidden(list, false);
       setHidden(detail, true);
       setHidden(observeBtn, true);
+      root.setAttribute('aria-label', LIST_LABEL);
       if (!open) {
         open = true;
         root.hidden = false;
         handle.opened();
       }
+      list.querySelector<HTMLElement>('button')?.focus();
     },
     hide,
     isOpen: () => open,

@@ -723,3 +723,26 @@ describe('createApp: telescope prompt and target list (task 9)', () => {
     expect(app.store.get().instant.getTime()).toBeGreaterThan(before);
   });
 });
+
+describe('createApp: target sheet focus (task 7 fix)', () => {
+  beforeEach(() => start());
+  test('the canvas can take focus, and after 관측 focus goes back to it', () => {
+    expect(canvas.getAttribute('tabindex')).toBe('-1');
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById('saturn')!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) =>
+      Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null,
+    );
+    const e = (type: string) => {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(ev, 'pointerId', { value: 7 });
+      Object.defineProperty(ev, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(ev);
+    };
+    e('pointerdown');
+    e('pointerup');
+    expect(document.activeElement).toBe(q('.target-sheet .ts-name'));
+    click(byText('관측', q('.target-sheet')));
+    expect(document.activeElement).toBe(canvas);
+  });
+});

@@ -949,11 +949,24 @@ describe('target markers layer', () => {
   test('updates while rendering is paused apply once on resume', () => {
     scene.update(PLACES[0], night);
     scene.setRendering(false);
+    const spy = vi.spyOn(internals().layers.markers as unknown as { update: () => void }, 'update');
     const before = markerPositions();
-    scene.update(PLACES[0], new Date(night.getTime() + 3 * 3_600_000));
+    for (let i = 1; i <= 5; i++) scene.update(PLACES[0], new Date(night.getTime() + i * 3_600_000));
+    expect(spy).toHaveBeenCalledTimes(0);
     expect(markerPositions()).toEqual(before);
     scene.setRendering(true);
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(markerPositions()).not.toEqual(before);
+  });
+
+  test('the horizon rule is pinned: world height comes from the identity-placed object, and the fragment drops negative heights', () => {
+    const { markers } = internals().layers;
+    internals().scene.updateMatrixWorld(true);
+    expect(markers.object.matrixWorld.toArray()).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); // 장면 y 가 곧 세계 y
+    const mat = uniforms(markers.object);
+    expect(mat.vertexShader).toMatch(/vUp = world\.y;/);
+    expect(mat.fragmentShader).toMatch(/if \(vUp < 0\.0\) discard;/);
+    expect(mat.fragmentShader).not.toMatch(/vUp\s*[<>]=?\s*[1-9-]/);
   });
 });
 

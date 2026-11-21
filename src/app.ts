@@ -69,6 +69,7 @@ const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
 /** 장면 위에 조작 도구, 걷기, 지도, 저장을 엮는다. 데이터를 읽고 장면을 만드는 일은 main.ts 가 한다. */
 export function createApp(deps: AppDeps): App {
   const { scene, canvas } = deps;
+  if (!canvas.hasAttribute('tabindex')) canvas.setAttribute('tabindex', '-1'); // 대상 시트가 닫힐 때 초점을 받는다(탭 순서에는 들지 않는다)
   const container = deps.container ?? document.body;
   const win = deps.win ?? window;
   const now = deps.now ?? (() => new Date());
@@ -198,7 +199,7 @@ export function createApp(deps: AppDeps): App {
   // 화면 조율자: 어느 화면이 열려 있는지, 3D 그리기와 걷기·시점 입력을 멈추는 때, inert, Escape 를 한 곳에서 맡는다.
   const ov = createOverlays({
     container,
-    setSceneActive: (active) => scene.setRendering(active), // 그리기만. 입력은 모두 setInputActive 가 정한다.
+    setSceneActive: (active) => scene.setRendering(active), // 그리기만. 키보드 걷기는 setInputActive, 포인터는 아래 구독이 정한다.
     // 키보드 걷기만 여기서 끈다. 포인터는 아래 구독이 맡는다: sheet 가 열려 있어도 하늘을 눌러 다른 대상을 고르거나 시트를 닫을 수 있어야 한다.
     setInputActive: (active) => keyboard.setEnabled(active),
     coveredByScreen: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-right, .explore-hint')],
@@ -257,6 +258,7 @@ export function createApp(deps: AppDeps): App {
     onObserve: (targetId) => observe(targetId),
     onGoTo: (instant) => goTo(instant),
     onOpenMap: () => map.open(),
+    returnFocus: () => canvas, // 닫으면 초점이 <body> 로 떨어지지 않게 캔버스로
   });
   disposers.push(() => sheet.destroy());
   observe = (targetId) => {

@@ -57,7 +57,6 @@ export function createPointerZones(deps: Deps): PointerZones {
   let downX = 0;
   let downY = 0;
   let downAt = 0;
-  let tapOk = false;
   let crossed = false;
   const clock = deps.now ?? (() => performance.now());
   let value: MoveInput = { forward: 0, strafe: 0 };
@@ -111,8 +110,7 @@ export function createPointerZones(deps: Deps): PointerZones {
       lastY = downY = p.clientY;
       downAt = clock();
       crossed = false;
-      // 스틱이 될 뻔한 터치(걷기 시점의 왼쪽 구역)는 탭이 아니다. 스틱이 이미 다른 손가락에 있어 끌기로 온 것은 탭이 될 수 있다.
-      tapOk = !(p.pointerType !== 'mouse' && inZone && deps.stickEnabled() && stickId === null);
+      // 스틱이 될 터치(걷기 시점의 왼쪽 구역)는 위 첫 가지로 가므로 여기에 오지 못한다: 여기까지 온 눌림은 탭이 될 수 있다.
       capture(p.pointerId);
     }
   };
@@ -149,7 +147,7 @@ export function createPointerZones(deps: Deps): PointerZones {
     if (id === stickId) endStick();
     else if (id === lookId) {
       const p = e as PointerEvent;
-      const isTap = e.type === 'pointerup' && enabled && tapOk && !crossed && clock() - downAt <= TAP_MS;
+      const isTap = e.type === 'pointerup' && enabled && !crossed && clock() - downAt <= TAP_MS;
       endLook();
       if (isTap) {
         const box = canvas.getBoundingClientRect?.();
