@@ -50,6 +50,8 @@ npm run measure:size # 빌드한 앱이 처음 불러오는 용량(gzip)
 node tools/build-constellations.mjs --fetch  # 별자리 선과 한국어 이름 -> constellations.v1.json
 node tools/build-stars.mjs --fetch           # 별 목록(6.5등급 이하) -> stars.v1.json
 node tools/fetch-horizons.mjs                # 시험 기준값(JPL Horizons) -> tests/fixtures/horizons.v1.json
+node tools/fetch-horizons-phase3.mjs         # 토성 북극·목성 위성·천왕성/해왕성 기준값(JPL Horizons) -> tests/fixtures/horizons-phase3.v1.json
+node tools/build-moon-map.mjs --fetch        # 달 표면 밝기 격자(NASA SVS CGI Moon Kit) -> src/observe/moon-map.v1.json
 ```
 
 - `--fetch`를 빼면 이미 `data-src/`에 있는 원본으로만 다시 만든다.

@@ -88,3 +88,27 @@ Sources, pinned:
 
 Each OpenNGC / WDS request sends the same generic User-Agent as the other tools.
 
+## Moon surface grid (`tools/build-moon-map.mjs`)
+
+Re-download and rebuild:
+
+    node tools/build-moon-map.mjs --fetch
+
+Source, pinned:
+
+- NASA Scientific Visualization Studio, "CGI Moon Kit", https://svs.gsfc.nasa.gov/4720 (page last updated 2026-01-09, read 2026-11-21)
+  - https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_1k.jpg -> `lroc_color_poles_1k.jpg` (1024 x 512, 135.8 KB, not committed), sha256 `b246064f217f8d479df78c49c7c8595a8f5fbda008a72fd539978d2e121e0109` (the script refuses any other file). It is the smallest colour map on the page (the page's 2025 colour map starts at 2k). Equirectangular, "centered on 0 degrees longitude".
+  - Terms: SVS help page (https://svs.gsfc.nasa.gov/help/, read 2026-11-21): "All of our content is in the public domain (unless otherwise noted), meaning that it is free to download, use, and redistribute for whatever purposes you see fit." Page 4720 notes nothing else. Credit line on the page: "Please give credit for this item to: NASA's Scientific Visualization Studio". Recorded in ATTRIBUTION.md.
+- The script decodes the JPEG with `jpeg-js` (dev dependency, already in package.json for earlier phases).
+- Output `src/observe/moon-map.v1.json`: 180 x 90 cells of 2 degrees; column 0 starts at longitude -180, row 0 at latitude +90; values 0-255 as hex text, one row per string.
+
+## Horizons reference values, phase 3 (`tools/fetch-horizons-phase3.mjs`)
+
+    node tools/fetch-horizons-phase3.mjs               # fetch 32 responses, save raw, parse
+    node tools/fetch-horizons-phase3.mjs --parse-only  # re-parse tests/fixtures/raw/phase3/
+
+Same endpoint, places and instants as `tools/fetch-horizons.mjs`; nothing is kept in this folder (raw responses go to `tests/fixtures/raw/phase3/`).
+
+## Saturn ring dimensions
+
+No download: the five numbers were read from https://nssdc.gsfc.nasa.gov/planetary/factsheet/satringfact.html on 2026-11-21 (page sha256 `95d44c887d4fa6f235ec0ba0cce2352c6c542243c05cf66e20cdf86ceeddd957`) and written into `src/observe/reference-data.ts`.
