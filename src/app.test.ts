@@ -205,6 +205,14 @@ describe('createApp: travelling and saving', () => {
     expect(JSON.parse(storage.data.get(LAST_PLACE_KEY)!)).toMatchObject({ kind: 'mine', latDeg: 37.6, lonDeg: 127, timeZone: 'Asia/Seoul' });
     expect(app.mapScreen.isOpen()).toBe(false);
   });
+
+  test('the same rounded coordinates in another time zone are saved again', async () => {
+    await giveLocation({ ok: true, place: myPlace(37.6, 127, 'Asia/Seoul'), timeZoneFallback: false });
+
+    await giveLocation({ ok: true, place: myPlace(37.6, 127, 'Asia/Tokyo'), timeZoneFallback: false });
+    expect(app.store.get().place.timeZone).toBe('Asia/Tokyo');
+    expect(JSON.parse(storage.data.get(LAST_PLACE_KEY)!)).toMatchObject({ kind: 'mine', timeZone: 'Asia/Tokyo' });
+  });
 });
 
 describe('createApp: startup with a stored my-location place', () => {

@@ -51,8 +51,8 @@ export interface App {
   destroy(): void;
 }
 
-/** 장소가 바뀌었는지는 id 와 좌표로 본다: 내 위치는 id 가 같아도 좌표가 다를 수 있다. */
-const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}`;
+/** 장소가 바뀌었는지는 id·좌표·시간대로 본다: 내 위치는 id 와 좌표가 같아도 시간대가 다를 수 있고, 저장되는 값에 시간대가 든다. */
+const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
 
 /** 장면 위에 조작 도구, 걷기, 지도, 저장을 엮는다. 데이터를 읽고 장면을 만드는 일은 main.ts 가 한다. */
 export function createApp(deps: AppDeps): App {
