@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildArt,
   hygPositions,
+  licenceText,
   parseWebpSize,
   sha256File,
   verifyHashes,
@@ -43,7 +44,7 @@ const smallReview = () =>
   review([
     { file: 'aquila.webp', iau: 'Aql', include: true, reason: '' },
     { file: 'triangulum-australe.webp', iau: 'TrA', include: true, reason: '' },
-    { file: 'antlia.webp', iau: 'Ant', include: false, reason: 'because' },
+    { file: 'antlia.webp', iau: 'Ant', include: false, reason: 'because', basis: 'other' },
   ]);
 const HYG = [
   'id,hip,ra,dec,mag',
@@ -111,13 +112,21 @@ describe('buildArt with small fixed input', () => {
   it('fails when the review abbreviation does not belong to the file', () => {
     const r = smallReview();
     r.items[0].iau = 'Ant';
-    expect(() => buildArt(smallIndex(), r, smallPositions(), opts)).toThrow(/Aql|Ant/);
+    expect(() => buildArt(smallIndex(), r, smallPositions(), opts)).toThrow('Review says aquila.webp belongs to Ant, the index says Aql');
   });
 
   it('fails when an illustration has other than three anchors', () => {
     const idx = smallIndex();
     idx.constellations[0].image.anchors.pop();
     expect(() => buildArt(idx, smallReview(), smallPositions(), opts)).toThrow(/anchor/);
+  });
+
+  it('requires a basis on every excluded item', () => {
+    const r = smallReview();
+    delete r.items[2].basis;
+    expect(() => buildArt(smallIndex(), r, smallPositions(), opts)).toThrow('Excluded Ant needs basis');
+    r.items[2].basis = 'because';
+    expect(() => buildArt(smallIndex(), r, smallPositions(), opts)).toThrow('Excluded Ant needs basis');
   });
 
   it('keeps excluded pictures out of items and records only iau and reason', () => {
@@ -207,6 +216,14 @@ describe('writeArtDir', () => {
 });
 
 describe('verifyHashes', () => {
+  it('fails when a file to be copied has no pinned hash', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'art-hash-'));
+    fs.writeFileSync(path.join(dir, 'a.webp'), 'aaa');
+    const h = { files: { 'a.webp': crypto.createHash('sha256').update('aaa').digest('hex') } };
+    expect(() => verifyHashes(dir, h, ['a.webp'])).not.toThrow();
+    expect(() => verifyHashes(dir, h, ['a.webp', 'z.webp'])).toThrow('z.webp: no pinned hash');
+  });
+
   it('passes when the files match and fails on a changed or missing file', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'art-hash-'));
     fs.writeFileSync(path.join(dir, 'a.webp'), 'aaa');
@@ -326,6 +343,24 @@ describe.skipIf(!have)('generated constellation art matches the real sources', (
       { checked: art.source.checked, pixelOf: (f) => parseWebpSize(fs.readFileSync(path.join(srcDir, f))) },
     );
     expect(out).toEqual(art);
+  });
+
+  it('review basis counts are 7 criterion and 2 other, and LICENSE.md says so', () => {
+    const out = reviewFile.items.filter((i) => !i.include);
+    const nCrit = out.filter((i) => i.basis === 'criterion').length;
+    const nOther = out.filter((i) => i.basis === 'other').length;
+    expect([nCrit, nOther]).toEqual([7, 2]);
+    expect(out.filter((i) => i.basis === undefined)).toHaveLength(0);
+    expect(reviewFile.items.filter((i) => i.include && 'basis' in i)).toHaveLength(0);
+    const t = fs.readFileSync(path.join(artDir, 'LICENSE.md'), 'utf8');
+    expect(t).toContain(`${out.length} of the 85 illustrations are not included. ${nCrit} were left out under this criterion (Korean): ${reviewFile.criterion} ${nOther} were left out for other reasons recorded in the review file`);
+    expect(t).toContain('pending a decision by the project owner.');
+  });
+
+  it('LICENSE.md is what licenceText writes and names no excluded file', () => {
+    const t = fs.readFileSync(path.join(artDir, 'LICENSE.md'), 'utf8');
+    expect(t).toBe(licenceText(art, reviewFile));
+    for (const r of reviewFile.items.filter((i) => !i.include)) expect(t).not.toContain(r.file);
   });
 
   it('LICENSE.md quotes the source statements and states no licence version', () => {

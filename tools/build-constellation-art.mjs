@@ -130,6 +130,7 @@ export function buildArt(index, review, positions, opts) {
     seenFiles.add(file);
     if (!r.include) {
       if (typeof r.reason !== 'string' || !r.reason.trim()) throw new Error(`Excluded ${iau} has no reason`);
+      if (r.basis !== 'criterion' && r.basis !== 'other') throw new Error(`Excluded ${iau} needs basis "criterion" or "other" in the review`);
       excluded.push({ iau, reason: r.reason });
       continue;
     }
@@ -180,6 +181,9 @@ export function buildArt(index, review, positions, opts) {
 export function licenceText(art, review) {
   const s = art.source;
   const criterion = review.criterion;
+  const out = review.items.filter((i) => !i.include);
+  const byCriterion = out.filter((i) => i.basis === 'criterion').length;
+  const other = out.filter((i) => i.basis === 'other').length;
   return [
     '# Constellation illustrations: source and licence',
     '',
@@ -190,7 +194,7 @@ export function licenceText(art, review) {
     `- Files at the root of the repository at that commit (listed through the GitHub API on ${s.checked}): ${ROOT_FILES.map((f) => `\`${f}\``).join(', ')}. In \`western/\`: ${WESTERN_FILES.map((f) => `\`${f}\``).join(', ')}.`,
     '- No file in that list states a version of the Free Art License.',
     `- The ${art.items.length} illustration files in this folder are copies of the originals, byte for byte. Nothing was edited, cropped, recoloured or recompressed (SHA-256 of each original: \`tools/constellation-art-hashes.json\`).`,
-    `- ${art.excluded.length} of the ${art.items.length + art.excluded.length} illustrations in the source are not included. Reason: the review in this repository (\`tools/constellation-art-review.json\`) applied this criterion (Korean): ${criterion}`,
+    `- ${art.excluded.length} of the ${art.items.length + art.excluded.length} illustrations are not included. ${byCriterion} were left out under this criterion (Korean): ${criterion} ${other} were left out for other reasons recorded in the review file (\`tools/constellation-art-review.json\`), pending a decision by the project owner.`,
     '- The alignment data (`../constellation-art.v1.json`) uses the picture positions of the three anchor stars from the source `index.json` and the J2000 positions of those stars from HYG v4.4 (CC BY-SA 4.0).',
     '',
   ].join('\n');
@@ -204,9 +208,13 @@ export function writeArtDir({ srcDir, outDir, files, licence }) {
   fs.writeFileSync(path.join(outDir, 'LICENSE.md'), licence);
 }
 
-/** Throw unless every file listed in hashes.files exists in dir with that SHA-256 (and nothing else is there). */
-export function verifyHashes(dir, hashes) {
+/**
+ * Throw unless every file listed in hashes.files exists in dir with that SHA-256, and every file in
+ * `toCopy` (the files about to be copied) has a pinned hash. Files in dir that are not listed are not checked.
+ */
+export function verifyHashes(dir, hashes, toCopy = []) {
   const bad = [];
+  for (const name of toCopy) if (!(name in hashes.files)) bad.push(`${name}: no pinned hash`);
   for (const [name, want] of Object.entries(hashes.files)) {
     const p = path.join(dir, name);
     if (!fs.existsSync(p)) bad.push(`${name}: missing`);
@@ -252,8 +260,6 @@ if (isMain) {
   if (process.argv.includes('--hash')) {
     console.log(`${writeHashes(ART_SRC_DIR, index)} hashes -> ${path.relative(ROOT, HASHES_FILE)}`);
   }
-  verifyHashes(ART_SRC_DIR, JSON.parse(fs.readFileSync(HASHES_FILE, 'utf8')));
-
   const gz = fs.readFileSync(path.join(SRC_DIR, 'hyg_v44.csv.gz'));
   const digest = sha256(gz);
   if (digest !== HYG_SHA256) throw new Error(`hyg_v44.csv.gz sha256 ${digest} != pinned ${HYG_SHA256}`);
@@ -263,6 +269,7 @@ if (isMain) {
   const art = buildArt(index, review, positions, {
     pixelOf: (f) => parseWebpSize(fs.readFileSync(path.join(ART_SRC_DIR, f))),
   });
+  verifyHashes(ART_SRC_DIR, JSON.parse(fs.readFileSync(HASHES_FILE, 'utf8')), art.items.map((i) => i.file));
   writeArtDir({ srcDir: ART_SRC_DIR, outDir: OUT_DIR, files: art.items.map((i) => i.file), licence: licenceText(art, review) });
   fs.writeFileSync(OUT_JSON, JSON.stringify(art) + '\n');
   console.log(`${art.items.length} illustrations, ${art.excluded.length} excluded, ${art.noImage.length} without image -> ${path.relative(ROOT, OUT_DIR)}, ${path.relative(ROOT, OUT_JSON)}`);

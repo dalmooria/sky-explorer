@@ -6,7 +6,8 @@
    "file": "andromeda.webp",
    "iau": "And",
    "include": false,
-   "reason": "설계의 조사가 상반신 노출을 확인했다고 적어 이 검토와 다르다. 사용자 확인 전에는 뺀다"
+   "reason": "설계의 조사가 상반신 노출을 확인했다고 적어 이 검토와 다르다. 사용자 확인 전에는 뺀다",
+   "basis": "other"
   },
   {
    "file": "antlia.webp",
@@ -24,7 +25,8 @@
    "file": "aquarius.webp",
    "iau": "Aqr",
    "include": false,
-   "reason": "남자의 맨 가슴이 드러나 있다"
+   "reason": "남자의 맨 가슴이 드러나 있다",
+   "basis": "criterion"
   },
   {
    "file": "aquila.webp",
@@ -60,7 +62,8 @@
    "file": "bootes.webp",
    "iau": "Boo",
    "include": false,
-   "reason": "남자의 맨 가슴이 드러나 있다"
+   "reason": "남자의 맨 가슴이 드러나 있다",
+   "basis": "criterion"
   },
   {
    "file": "caelum.webp",
@@ -114,7 +117,8 @@
    "file": "centaurus.webp",
    "iau": "Cen",
    "include": false,
-   "reason": "사람 모습의 윗몸이 옷 없이 드러나 있다"
+   "reason": "사람 모습의 윗몸이 옷 없이 드러나 있다",
+   "basis": "criterion"
   },
   {
    "file": "cepheus.webp",
@@ -240,7 +244,8 @@
    "file": "hercules.webp",
    "iau": "Her",
    "include": false,
-   "reason": "남자의 맨 가슴이 드러나 있다"
+   "reason": "남자의 맨 가슴이 드러나 있다",
+   "basis": "criterion"
   },
   {
    "file": "horlogium.webp",
@@ -354,13 +359,15 @@
    "file": "ophiuchus.webp",
    "iau": "Oph",
    "include": false,
-   "reason": "남자의 맨 가슴이 드러나 있다"
+   "reason": "남자의 맨 가슴이 드러나 있다",
+   "basis": "criterion"
   },
   {
    "file": "orion.webp",
    "iau": "Ori",
    "include": false,
-   "reason": "남자의 맨 가슴이 드러나 있다"
+   "reason": "남자의 맨 가슴이 드러나 있다",
+   "basis": "criterion"
   },
   {
    "file": "pavo.webp",
@@ -378,7 +385,8 @@
    "file": "perseus.webp",
    "iau": "Per",
    "include": false,
-   "reason": "노출 기준 밖: 잘린 머리를 들고 있어 어린이에게 맞지 않을 수 있다. 사용자 확인 전에는 뺀다"
+   "reason": "노출 기준 밖: 잘린 머리를 들고 있어 어린이에게 맞지 않을 수 있다. 사용자 확인 전에는 뺀다",
+   "basis": "other"
   },
   {
    "file": "phoenix.webp",
@@ -426,7 +434,8 @@
    "file": "sagittarius.webp",
    "iau": "Sgr",
    "include": false,
-   "reason": "사람 모습의 윗몸이 옷 없이 드러나 있다"
+   "reason": "사람 모습의 윗몸이 옷 없이 드러나 있다",
+   "basis": "criterion"
   },
   {
    "file": "scorpius.webp",
