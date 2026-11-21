@@ -219,7 +219,9 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     }
   }
 
+  let shown: Place[] = [];
   function showCandidates(list: readonly Place[]): void {
+    shown = [...list];
     candidatesEl.replaceChildren();
     for (const p of list) {
       const b = button('ctl-btn ctl-item map-candidate', p.nameKo);
@@ -322,8 +324,16 @@ export function createMapScreen(deps: MapScreenDeps): MapScreen {
     close,
     isOpen: () => isOpen,
     setMyPlace(p) {
+      const old = mine;
       mine = p;
+      // 내 위치를 새로 받으면 같은 id 의 옛 객체를 새 것으로 갈아 끼운다(카드의 좌표·시각, 이동 대상이 새 값을 따른다).
+      const rebind = (x: Place): Place | null => (old && x === old ? p : x);
+      if (selected) selected = rebind(selected);
       if (selected && !allPlaces().some((x) => x.id === selected!.id)) selected = null;
+      if (shown.length) {
+        const next = shown.map(rebind).filter((x): x is Place => x !== null);
+        if (next.some((x, i) => x !== shown[i]) || next.length !== shown.length) showCandidates(next);
+      }
       renderList();
       if (isOpen) {
         renderCard();

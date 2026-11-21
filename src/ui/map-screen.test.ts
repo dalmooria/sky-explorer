@@ -286,6 +286,34 @@ describe('map screen', () => {
     expect(lastMarkers().some((m) => m.mine)).toBe(false);
   });
 
+  test('refreshing my location while it is selected rebinds the card to the new place', () => {
+    screen.open();
+    const first: Place = { id: 'my-location', nameKo: '내 위치', latDeg: 36.5, lonDeg: 127.5, elevationM: 0, timeZone: 'Asia/Seoul' };
+    screen.setMyPlace(first);
+    click(inList('내 위치'));
+    expect(card().querySelector('.map-card-lat')?.textContent).toBe('북위 36.5°');
+    const second: Place = { id: 'my-location', nameKo: '내 위치', latDeg: -33.9, lonDeg: 151.2, elevationM: 0, timeZone: 'Australia/Sydney' };
+    screen.setMyPlace(second);
+    expect(card().querySelector('.map-card-lat')?.textContent).toBe('남위 33.9°');
+    click(byText('여기로 이동', card()));
+    expect(onTravel).toHaveBeenCalledWith(second);
+    expect(lastMarkers().filter((m) => m.selected).map((m) => m.place)).toEqual([second]);
+  });
+
+  test('refreshing my location replaces it among the shown candidates', () => {
+    screen.open();
+    const first: Place = { id: 'my-location', nameKo: '내 위치', latDeg: 51.5, lonDeg: 0, elevationM: 0, timeZone: 'Europe/London' };
+    screen.setMyPlace(first);
+    const at = spot(first);
+    tap(at.x, at.y);
+    const candidates = () => [...document.querySelectorAll<HTMLButtonElement>('.map-candidate')];
+    expect(candidates().length).toBeGreaterThan(1);
+    const second: Place = { ...first, latDeg: 51.6, timeZone: 'Europe/Dublin' };
+    screen.setMyPlace(second);
+    click(candidates().find((b) => b.textContent === '내 위치')!);
+    expect(card().querySelector('.map-card-lat')?.textContent).toBe('북위 51.6°');
+  });
+
   test('resize rereads the area and redraws', () => {
     screen.open();
     drawMapMock.mockClear();
