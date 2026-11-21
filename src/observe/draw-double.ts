@@ -187,10 +187,16 @@ export function drawDouble(ctx: CanvasRenderingContext2D, frame: ObserveFrame, i
   const order = [...placed.values()].filter((g) => g.inField && !g.mergedAway && g.mag <= frame.limitingMag).sort((a, b) => b.mag - a.mag);
   for (const g of order) fillDot(ctx, g.x, g.y, g.r, starColor(g.ci));
   // 단계 문장(합친 짝은 뺀다), 그다음 이 그림이 덧붙인 안내
+  // 시야 밖의 짝별도 뺀다: 그 짝별에 대해서는 "시야 밖에 있어." 한 문장만 말한다.
+  const quiet = new Set<string>(mergedLabels);
+  for (const c of comps) if (!placed.get(find(c.label))?.inField) quiet.add(c.label);
   const hidden = new Set<string>();
-  for (const l of mergedLabels) hidden.add(`double-${l}`);
-  if (mergedLabels.has('Alcor')) hidden.add('double-alcor-cited');
-  if (mergedLabels.has('ε² C')) hidden.add('double-epsilon-cited');
+  for (const l of quiet) {
+    hidden.add(`double-${l}`);
+    hidden.add(`double-${l}-nasa`);
+  }
+  if (quiet.has('Alcor')) hidden.add('double-alcor-cited');
+  if (quiet.has('ε² C')) hidden.add('double-epsilon-cited');
   const notes: Note[] = [];
   for (const st of detail.steps) {
     if (hidden.has(st.id) || notes.some((m) => m.text === st.textKo)) continue;

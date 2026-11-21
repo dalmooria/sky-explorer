@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Observability, ObservabilityInfo } from '../astro/observability';
 import type { Suggestion } from '../astro/suggest';
 import type { Star } from '../data/load';
+import { bodyState } from '../astro/bodies';
+import type { BodyId } from '../astro/types';
 import { PLACES } from '../data/places';
 import { createFakeContext } from '../observe/fake-context';
 import { DRAWERS, type DrawInput, type DrawResult, type ObserveFrame } from '../observe/frame';
@@ -367,7 +369,9 @@ describe('수치', () => {
     buildWith(NAKED_EYE, 'pleiades');
     expect(rows()['대상의 밝기']).toMatchObject({ value: '1.2등급', basis: '출처 있음' });
     buildWith(NAKED_EYE, 'albireo');
-    expect(rows()['대상의 밝기']).toMatchObject({ value: '3.2등급', basis: '출처 있음' });
+    expect(rows()['대상의 밝기']).toMatchObject({ value: '주별 3.2등급', basis: '출처 있음' });
+    buildWith(NAKED_EYE, 'epsilon-lyrae');
+    expect(rows()['대상의 밝기']).toMatchObject({ value: '주별 5.2등급', basis: '출처 있음' });
     for (const id of ['hyades', 'jewel-box', 'double-cluster']) {
       buildWith(NAKED_EYE, id);
       expect(TARGETS.find((t) => t.id === id)!.mag, id).toBeNull();
@@ -375,9 +379,17 @@ describe('수치', () => {
     }
     buildWith(NAKED_EYE, 'carina-nebula');
     expect(rows()['대상의 밝기']).toMatchObject({ value: '3.0등급 (B 대역)', basis: '출처 있음' }); // B 등급을 V 등급처럼 보이지 않는다
-    buildWith(NAKED_EYE, 'saturn');
-    expect(rows()['대상의 밝기'].basis).toBe('계산');
-    expect(rows()['대상의 밝기'].value).toMatch(/^[−0-9.]+등급$/);
+    // 달과 행성: 그 순간의 계산값(서울 2026-11-20 21:00), 음수는 가운데 줄표(−)
+    const shown = (id: string) => {
+      const m = bodyState(id as BodyId, SEOUL, T0).magnitude;
+      return `${m < 0 ? '−' : ''}${Math.abs(m).toFixed(1)}등급`;
+    };
+    for (const id of ['saturn', 'moon', 'venus', 'jupiter']) {
+      buildWith(NAKED_EYE, id);
+      expect(rows()['대상의 밝기'], id).toMatchObject({ value: shown(id), basis: '계산' });
+    }
+    expect(shown('jupiter').startsWith('−')).toBe(true); // 음수를 실제로 지나간다
+    expect(shown('moon').startsWith('−')).toBe(true);
     // 줄 순서: 상의 방향 → 대상의 밝기 → 대상의 겉보기 크기(이중성은 별 사이 간격)
     for (const id of ['pleiades', 'albireo']) {
       buildWith(NAKED_EYE, id);

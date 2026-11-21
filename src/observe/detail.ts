@@ -245,7 +245,7 @@ export function doubleDetail(t: Target, o: OpticsResult, shownFieldDeg: number):
 
 function countText(n: number, dataLimited: boolean): string {
   if (n === 0) return dataLimited ? '자료 안에서는 보이는 별이 없어.' : '이 장비로는 성단의 별이 보이지 않아.';
-  return dataLimited ? `자료 안에서 별 ${n}개 이상이 보여.` : `별 ${n}개가 보여.`;
+  return dataLimited ? `자료 안에서 성단의 별 ${n}개 이상이 보여.` : `성단 안에서 별 ${n}개가 보여.`;
 }
 
 export function clusterDetail(

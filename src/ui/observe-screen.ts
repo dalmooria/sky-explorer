@@ -151,7 +151,8 @@ type RowLabel = (typeof ROW_LABELS)[number];
 function apparentMagnitude(t: Target, place: Place, when: Date): { value: string; basis: Basis | null } {
   if (t.body) return { value: `${minus(bodyState(t.body, place, when).magnitude.toFixed(1))}등급`, basis: 'calculated' };
   if (t.mag === null) return { value: NO_MAG_TEXT, basis: null };
-  return { value: `${minus(t.mag.toFixed(1))}등급${t.magBand === 'B' ? ' (B 대역)' : ''}`, basis: 'cited' };
+  // 이중성의 자료 등급은 주별 하나의 값이다(짝별과 합친 빛이 아니다)
+  return { value: `${t.double ? '주별 ' : ''}${minus(t.mag.toFixed(1))}등급${t.magBand === 'B' ? ' (B 대역)' : ''}`, basis: 'cited' };
 }
 
 /** 대상의 겉보기 크기와 그 근거. 크기 자료가 없으면 null. */
