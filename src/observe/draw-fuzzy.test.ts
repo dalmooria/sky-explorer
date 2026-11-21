@@ -7,7 +7,7 @@ import { allEquipment, equipmentLabel, type Equipment } from '../optics/equipmen
 import { opticsOf } from '../optics/optics';
 import { TARGETS, targetById, type Target } from '../targets/targets';
 import { drawCluster } from './draw-cluster';
-import { drawFuzzy, EXTENDED_PROFILE, GLOBULAR_PROFILE, layerAlphas } from './draw-fuzzy';
+import { drawFuzzy, layerAlphas, profileFor } from './draw-fuzzy';
 import { DOT_ENLARGED_NOTE } from './draw-saturn';
 import { createFakeContext, type Call } from './fake-context';
 import { starsInView } from './field-stars';
@@ -116,9 +116,13 @@ const near180 = (a: number, b: number) => Math.min(mod180(a - b), 180 - mod180(a
 /**
  * 겹의 표(이 파일에서 따로 적은 식). 겹 수 N, 지수 p. i = 0 이 가장 바깥.
  * 반지름 비율 r_i = (N − i) ÷ N, 그 겹까지 쌓인 진하기(opacity 에 대한 비율) = (1 − r_(i+1))^p, r_N = 0 이라 가장 안쪽이 1.
- * (1 − r_(i+1)) = (i + 1) ÷ N 이다.
+ * (1 − r_(i+1)) = (i + 1) ÷ N 이다. N 은 화면에서 긴 반지름(CSS px) ÷ 2 를 반올림해 [최소, 64] 로 자른 값이다(최소: 구상성단 40, 성운·은하 24).
+ * 프레임이 dpr 을 알려 주지 않아 기기 픽셀 ÷ 3 대신 CSS px ÷ 2 를 쓴다.
  */
-const PROFILE_SPEC = { globular: { n: 24, p: 1.4 }, extended: { n: 20, p: 1.15 } } as const;
+const PROFILE_P = { globular: 2.2, extended: 1.3 } as const;
+const N_MIN = { globular: 40, extended: 24 } as const;
+const N_MAX = 64;
+const layerCount = (kind: 'globular' | 'extended', semiMajorPx: number) => Math.min(N_MAX, Math.max(N_MIN[kind], Math.round(semiMajorPx / 2)));
 const radiusFraction = (n: number, i: number) => (n - i) / n;
 const cumulativeShare = (n: number, p: number, i: number) => ((i + 1) / n) ** p;
 
@@ -210,7 +214,8 @@ function expectScene(t: Target, f: ObserveFrame, tag: string): { drawnMajorPx: n
   }
 
   // 얼룩: 회색, 같은 중심, 같은 비율과 방향
-  const spec = t.kind === 'globular' ? PROFILE_SPEC.globular : PROFILE_SPEC.extended;
+  const kind = t.kind === 'globular' ? 'globular' : 'extended';
+  const spec = { n: layerCount(kind, want.majorPx / 2), p: PROFILE_P[kind] };
   const R = f.radiusPx;
   const sz0 = t.sizeArcmin!;
   // 관측창을 통째로 덮는 겹(짧은 반지름 ≥ 관측창 반지름)은 한 번의 원으로 접어 그린다: 마지막으로 덮는 겹 m 까지.
@@ -345,7 +350,7 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const f16 = frameOf(BINO, 16);
     const r16 = run(ring, f16);
     const l16 = layersOf(r16.calls);
-    expect(l16.length).toBe(20); // 지름 10px 의 얼룩이라 겹으로 그린다
+    expect(l16.length).toBe(24); // 지름 10px 의 얼룩: 최소 24겹
     expect(2 * l16[0].rx).toBeCloseTo(f16.px(76.2 / 3600), 6);
     expect(r16.texts).not.toContain(ZOOM_HINT);
   });
@@ -387,7 +392,8 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const r = run(t, f);
     expect(r.texts[0]).toBe(T.unknown);
     const l = layersOf(r.calls);
-    expect(l.length).toBe(20);
+    expect(l.length).toBeGreaterThan(1);
+    expect(l.length).toBeLessThanOrEqual(64);
     let keep = 1;
     for (const x of l) keep *= 1 - x.alpha;
     expect(1 - keep).toBeCloseTo(opacityOf('unknown', f), 3);
@@ -451,40 +457,71 @@ describe('구상성단, 성운, 은하 그리기', () => {
 
   describe('겹의 표: 부드러운 윤곽(고리가 보이지 않는다)', () => {
     const OPACITIES = [0.6, 0.4456, 0.2948, 0.1, 0.02];
-    for (const [name, profile, spec] of [['구상성단', GLOBULAR_PROFILE, PROFILE_SPEC.globular], ['성운·은하', EXTENDED_PROFILE, PROFILE_SPEC.extended]] as const) {
-      it(`${name}: ${spec.n}겹, 반지름 (N−i)/N, 쌓인 진하기 ((i+1)/N)^${spec.p}`, () => {
-        expect(profile.radius.length).toBe(spec.n);
-        expect(profile.cumulative.length).toBe(spec.n);
-        profile.radius.forEach((r, i) => expect(r).toBeCloseTo(radiusFraction(spec.n, i), 12));
-        profile.cumulative.forEach((c, i) => expect(c).toBeCloseTo(cumulativeShare(spec.n, spec.p, i), 12));
-        expect(profile.cumulative[spec.n - 1]).toBe(1);
-      });
-      it(`${name}: opacity 0.6 에서 이웃한 겹의 쌓인 진하기 차이(바깥 가장자리 0 → 첫 겹 포함)는 모두 0.035 이하, 단조 증가`, () => {
-        const a = layerAlphas(profile, 0.6);
-        let keep = 1;
-        let before = 0;
-        let worst = 0;
-        for (const x of a) {
-          keep *= 1 - x;
-          const acc = 1 - keep;
-          expect(acc).toBeGreaterThan(before);
-          worst = Math.max(worst, acc - before);
-          before = acc;
-        }
-        expect(worst).toBeLessThanOrEqual(0.035);
-        expect(worst).toBeGreaterThan(0.02); // 차이를 줄이려고 겹이 필요 이상으로 옅어지지 않았다
-      });
-      it(`${name}: 가운데의 진하기가 opacity ${OPACITIES.join(', ')} 에서 ±0.002 안, 쌓인 진하기는 식 그대로`, () => {
-        for (const op of OPACITIES) {
+    for (const [name, kind] of [['구상성단', 'globular'], ['성운·은하', 'extended']] as const) {
+      const p = PROFILE_P[kind];
+      for (const n of [N_MIN[kind], 48, 64]) {
+        const profile = profileFor(kind, 2 * n);
+        it(`${name}, N = ${n}: ${n}겹, 반지름 (N−i)/N, 쌓인 진하기 ((i+1)/N)^${p}`, () => {
+          expect(profile.radius.length).toBe(n);
+          expect(profile.cumulative.length).toBe(n);
+          profile.radius.forEach((r, i) => expect(r).toBeCloseTo(radiusFraction(n, i), 12));
+          profile.cumulative.forEach((c, i) => expect(c).toBeCloseTo(cumulativeShare(n, p, i), 12));
+          expect(profile.cumulative[n - 1]).toBe(1);
+        });
+        it(`${name}, N = ${n}: opacity 0.6 에서 식으로 구한 가장 큰 차이와 그린 차이(바깥 가장자리 포함)가 0.035 이하, 단조 증가`, () => {
+          // 식: 가운데의 차이가 가장 크다(p > 1 이라 볼록)
+          const byFormula = 0.6 * Math.max(...Array.from({ length: n }, (_, i) => cumulativeShare(n, p, i) - (i === 0 ? 0 : cumulativeShare(n, p, i - 1))));
+          expect(byFormula).toBeLessThanOrEqual(0.035);
           let keep = 1;
-          layerAlphas(profile, op).forEach((x, i) => {
+          let before = 0;
+          let worst = 0;
+          for (const x of layerAlphas(profile, 0.6)) {
             keep *= 1 - x;
-            expect(1 - keep, `${op} 겹 ${i}`).toBeCloseTo(cumulativeShare(spec.n, spec.p, i) * op, 9);
-          });
-          expect(Math.abs(1 - keep - op)).toBeLessThanOrEqual(0.002);
-        }
-      });
+            const acc = 1 - keep;
+            expect(acc).toBeGreaterThan(before);
+            worst = Math.max(worst, acc - before);
+            before = acc;
+          }
+          expect(worst).toBeCloseTo(byFormula, 9);
+          expect(worst).toBeLessThanOrEqual(0.035);
+        });
+        it(`${name}, N = ${n}: 가운데의 진하기가 opacity ${OPACITIES.join(', ')} 에서 ±0.002 안, 쌓인 진하기는 식 그대로`, () => {
+          for (const op of OPACITIES) {
+            let keep = 1;
+            layerAlphas(profile, op).forEach((x, i) => {
+              keep *= 1 - x;
+              expect(1 - keep, `${op} 겹 ${i}`).toBeCloseTo(cumulativeShare(n, p, i) * op, 9);
+            });
+            expect(Math.abs(1 - keep - op)).toBeLessThanOrEqual(0.002);
+          }
+        });
+      }
     }
+    it('겹 수는 화면 크기를 따른다: 구상성단 40 이상, 성운·은하 24 이상, 긴 반지름 ÷ 2 (64 까지)', () => {
+      expect(profileFor('globular', 10).radius.length).toBe(40);
+      expect(profileFor('globular', 100).radius.length).toBe(50);
+      expect(profileFor('globular', 5000).radius.length).toBe(64);
+      expect(profileFor('extended', 20).radius.length).toBe(24);
+      expect(profileFor('extended', 60).radius.length).toBe(30);
+      expect(profileFor('extended', 500).radius.length).toBe(64);
+    });
+    it('구상성단이 은하보다 뚜렷이 가운데로 모인다: 쌓인 진하기가 절반이 되는 반지름이 구상성단 0.30 이하, 은하 0.40 이상', () => {
+      const half = (kind: 'globular' | 'extended') => {
+        const pr = profileFor(kind, 128); // N = 64
+        const n = pr.radius.length;
+        // 점 (반지름 r_(i+1), 쌓인 진하기 cum_i) 사이를 직선으로 이어 0.5 가 되는 반지름
+        for (let i = 0; i < n - 1; i++) {
+          const x0 = radiusFraction(n, i + 1);
+          const x1 = radiusFraction(n, i + 2);
+          const y0 = cumulativeShare(n, PROFILE_P[kind], i);
+          const y1 = cumulativeShare(n, PROFILE_P[kind], i + 1);
+          if (y0 <= 0.5 && y1 >= 0.5) return x0 + ((x1 - x0) * (0.5 - y0)) / (y1 - y0);
+        }
+        return NaN;
+      };
+      expect(half('globular')).toBeLessThanOrEqual(0.3);
+      expect(half('extended')).toBeGreaterThanOrEqual(0.4);
+    });
   });
 
   it('겹이 관측창을 통째로 덮을 때(대마젤란은하, 125mm·X-Cel, 확대 16, 572px)는 큰 타원을 캔버스에 보내지 않고 같은 진하기를 한 번의 원으로 그린다', () => {
@@ -495,11 +532,28 @@ describe('구상성단, 성운, 은하 그리기', () => {
     const r = run(lmc, f);
     const l = layersOf(r.calls);
     for (const x of l) expect(Math.max(x.rx, x.ry)).toBeLessThanOrEqual(8 * f.radiusPx);
-    expect(l.length).toBeLessThan(20);
+    expect(l.length).toBeLessThan(64);
     let keep = 1;
     for (const x of l) keep *= 1 - x.alpha;
     expect(Math.abs(1 - keep - opacityOf('clear', f))).toBeLessThanOrEqual(0.002);
     expect(r.log.drawnOutside(f.cx, f.cy, f.radiusPx)).toEqual([]);
+  });
+
+  it('비용: 시야보다 큰 얼룩(572px 관측창)에서 캔버스 호출 수가 적다 — 안드로메다 8"·25mm 확대 1, 대마젤란은하 맨눈 확대 1', () => {
+    const counts: Record<string, number> = {};
+    for (const [id, e] of [['andromeda', T8_25], ['lmc', EYE]] as const) {
+      const f = frameOf(e, 1, 37, BIG);
+      const { ctx, log } = createFakeContext();
+      ctx.save();
+      drawFrameBackground(ctx, f);
+      const before = log.calls.length;
+      drawFuzzy(ctx, f, { ...input(need(id)), skyStars: [] }); // 별을 빼고 얼룩만 센다
+      const calls = log.calls.slice(before);
+      counts[id] = calls.length;
+      expect(calls.length, id).toBeLessThanOrEqual(3 * 64 + 8); // 겹마다 beginPath, ellipse, fill
+      expect(layersOf(calls).length, id).toBeLessThanOrEqual(64);
+    }
+    console.info('캔버스 호출 수(별 빼고)', JSON.stringify(counts));
   });
 
   it('큰 망원경의 낱별 안내(R19)가 나오는 조합은 203mm·X-Cel 과 125mm·X-Cel 뿐이다', () => {

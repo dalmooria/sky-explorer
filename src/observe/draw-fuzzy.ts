@@ -1,6 +1,6 @@
 // 구상성단, 성운, 은하 그리기: 눈으로 본 모습의 정직한 근사. 회색 하나, 같은 중심의 타원 여러 겹, 난수 없음, 지어낸 별 없음.
-//   - 구상성단: 가운데가 진하고 가장자리로 옅어지는 회색 원(스물네 겹). 낱별은 자료가 없어서 그리지 않는다.
-//   - 성운과 은하: 회색 타원(스무 겹, 구상성단보다 평평하다). 긴 축의 방향은 자료의 방향각(J2000)을 screenAngleDeg 로 화면에 옮긴 것이다.
+//   - 구상성단: 가운데가 진하고 가장자리로 옅어지는 회색 원(40~64겹). 낱별은 자료가 없어서 그리지 않는다.
+//   - 성운과 은하: 회색 타원(24~64겹, 구상성단보다 평평하다). 긴 축의 방향은 자료의 방향각(J2000)을 screenAngleDeg 로 화면에 옮긴 것이다.
 //     방향각이 없으면 가로, 짧은 축이 없으면 원이다.
 //   - 보이는지, 얼마나 진한지는 fuzzyDetail(가정한 규칙. 사진이 아니라 눈으로 본 것)이 정한다.
 //   - 크기는 frame.px 한 식에서만: 바깥 타원의 긴 지름 = px(긴 축), 짧은 지름 = px(짧은 축). 시야보다 크면 관측창 자르기가 자른다.
@@ -21,16 +21,21 @@ export const MIN_PATCH_PX = 2;
 
 /**
  * 겹의 표(가정). 겹이 적으면 윤곽이 고리처럼 보여서(대상에 없는 구조) 겹을 많이 쌓아 부드러운 번짐으로 그린다.
- *   - 겹 수 N: 구상성단 24, 성운과 은하 20. i = 0 이 가장 바깥이고 반지름 비율은 r_i = (N − i) ÷ N (카탈로그 반지름에 대한 비율).
+ *   - 겹 수 N: 화면에서 긴 반지름(CSS px) ÷ 2 를 반올림해 [최소, 64] 로 자른다(큰 얼룩일수록 겹이 많아야 띠가 안 보인다).
+ *     최소는 구상성단 40, 성운과 은하 24. 프레임이 dpr 을 알려 주지 않아 "기기 픽셀 ÷ 3" 대신 CSS px ÷ 2 를 쓴다.
+ *   - i = 0 이 가장 바깥이고 반지름 비율은 r_i = (N − i) ÷ N (카탈로그 반지름에 대한 비율).
  *   - 쌓인 진하기(opacity 에 대한 비율) = (1 − r_(i+1))^p, r_N = 0. 곧 ((i + 1) ÷ N)^p 이고 가장 안쪽 겹에서 1 이다.
  *   - 한 겹의 alpha 는 "덮어 그리기" 규칙(쌓인 진하기 = 1 − Π(1 − aᵢ))에서 거꾸로 구한다: aᵢ = 1 − (1 − Aᵢ) ÷ (1 − Aᵢ₋₁), Aᵢ = cumulative[i] × opacity.
  *     그래서 가운데의 진하기가 opacity 와 정확히 같다. 겹마다의 alpha 는 opacity 에 따라 달라서 고정 표로 둘 수 없다.
- *   - 지수 p: 구상성단 1.4, 성운과 은하 1.15(더 평평하다). 처음 정한 2.2 와 1.3 은 opacity 0.6 에서 가운데의 이웃한 겹의 쌓인 진하기 차이가
- *     0.054, 0.039 라서 0.035 를 넘었다. 가운데의 차이는 1 − (1 − 1/N)^p 의 0.6 배이므로 0.035 이하가 되는 가장 큰 간단한 값으로 낮췄다(1.4 → 0.0347, 1.15 → 0.0344).
- *     바깥 가장자리의 첫 겹은 (1 ÷ N)^p × 0.6 이 0.007(구상성단), 0.019(성운·은하)다.
+ *   - 지수 p: 구상성단 2.2(가운데로 많이 모인다: 쌓인 진하기가 절반이 되는 반지름 0.27), 성운과 은하 1.3(0.41, 더 평평하다).
+ *   - opacity 0.6 에서 이웃한 겹의 쌓인 진하기 차이는 가운데가 가장 크고 0.6 × (1 − (1 − 1/N)^p) 다. 구상성단 N = 40 에서 0.0325, 64 에서 0.0204,
+ *     성운과 은하 N = 24 에서 0.0323, 64 에서 0.0121 로 모두 0.035 이하다(그래서 N 의 최소가 40, 24 다).
  * 이 값(겹 수, 지수)은 출처가 없는 화면용 가정이다(문서 docs/observing-reference.md 의 확인할 것).
  */
 export interface LayerProfile { radius: readonly number[]; cumulative: readonly number[] }
+export const MAX_LAYERS = 64;
+const MIN_LAYERS = { globular: 40, extended: 24 } as const;
+const EXPONENT = { globular: 2.2, extended: 1.3 } as const;
 function makeProfile(layers: number, exponent: number): LayerProfile {
   const radius: number[] = [];
   const cumulative: number[] = [];
@@ -40,8 +45,18 @@ function makeProfile(layers: number, exponent: number): LayerProfile {
   }
   return { radius, cumulative };
 }
-export const GLOBULAR_PROFILE: LayerProfile = makeProfile(24, 1.4);
-export const EXTENDED_PROFILE: LayerProfile = makeProfile(20, 1.15);
+const profiles = new Map<string, LayerProfile>();
+/** 종류('globular' 또는 그 밖)와 화면에서 긴 반지름(CSS px)에 따른 겹의 표. */
+export function profileFor(kind: 'globular' | 'extended', semiMajorPx: number): LayerProfile {
+  const n = Math.min(MAX_LAYERS, Math.max(MIN_LAYERS[kind], Number.isFinite(semiMajorPx) ? Math.round(semiMajorPx / 2) : 0));
+  const key = `${kind}:${n}`;
+  let p = profiles.get(key);
+  if (!p) {
+    p = makeProfile(n, EXPONENT[kind]);
+    profiles.set(key, p);
+  }
+  return p;
+}
 
 /** 겹마다의 globalAlpha. 쌓인 진하기가 cumulative × opacity 가 되도록 한다. */
 export function layerAlphas(profile: LayerProfile, opacity: number): number[] {
@@ -89,7 +104,7 @@ export function drawFuzzy(ctx: CanvasRenderingContext2D, frame: ObserveFrame, in
       // 긴 축의 화면 각도(위에서 시계 방향). 방향각(J2000)이 없으면 가로(90°). 캔버스의 rotation 은 가로에서 시계 방향이라 90° 를 뺀다.
       const theta = size!.paDeg === null || circle ? 90 : screenAngleDeg(size!.paDeg, frame.zenithAngleDeg, frame.optics.orientation);
       const rotation = (theta - 90) * DEG;
-      const profile = t.kind === 'globular' ? GLOBULAR_PROFILE : EXTENDED_PROFILE;
+      const profile = profileFor(t.kind === 'globular' ? 'globular' : 'extended', majorPx / 2);
       const alphas = layerAlphas(profile, detail.opacity);
       // 짧은 반지름이 관측창 반지름 이상인 겹은 관측창을 통째로 덮는다. 그런 겹은 마지막(가장 안쪽으로 덮는) 겹까지 쌓인 진하기를
       // 한 번의 관측창 크기 원으로 접는다(화면은 같고, 반지름 10만 px 이 넘는 타원을 캔버스에 보내지 않는다).
