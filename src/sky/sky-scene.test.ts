@@ -1,10 +1,55 @@
 // @vitest-environment jsdom
 import type * as THREE from 'three';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { type Mock, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SkyData, Star } from '../data/load';
 import { starHorizontal } from '../astro/stars';
 import { PLACES } from '../data/places';
+import { EYE_HEIGHT_M } from '../world/character-model';
+import { heightAt } from '../world/terrain';
 import { SkyScene } from './sky-scene';
+import type { CharacterPose, WorldLayer } from '../world/world-layer';
+import type { Climate } from '../astro/types';
+
+/** 세계 층을 진짜로 만들되, 장면이 넣어 준 값을 기록한다(층 자체는 기후대와 밝기를 읽는 길이 없다). */
+interface WorldRecord {
+  layer: WorldLayer;
+  climate: Climate;
+  light: number | null;
+  character: CharacterPose | null;
+  dispose: Mock<() => void>;
+}
+const noop = () => {};
+const worlds = vi.hoisted(() => [] as unknown[]);
+vi.mock('../world/world-layer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../world/world-layer')>();
+  return {
+    ...actual,
+    createWorldLayer: (options: { climate: Climate; quality: 'low' | 'high' }) => {
+      const layer = actual.createWorldLayer(options);
+      const record: WorldRecord = { layer, climate: options.climate, light: null, character: null, dispose: vi.fn(noop) };
+      const { setClimate, setLight, setCharacter, dispose } = layer;
+      layer.setClimate = (c) => {
+        record.climate = c;
+        setClimate(c);
+      };
+      layer.setLight = (l) => {
+        record.light = l;
+        setLight(l);
+      };
+      layer.setCharacter = (p) => {
+        record.character = { ...p };
+        setCharacter(p);
+      };
+      layer.dispose = () => {
+        record.dispose();
+        dispose();
+      };
+      worlds.push(record);
+      return layer;
+    },
+  };
+});
+const lastWorld = () => (worlds as WorldRecord[])[worlds.length - 1];
 
 const star = (hip: number, raHours: number, decDeg: number, mag: number): Star => ({
   id: hip,
@@ -66,6 +111,7 @@ function flushFrame(time = performance.now()) {
 
 beforeEach(() => {
   frames = [];
+  worlds.length = 0;
   renderer = fakeRenderer();
   canvas = document.createElement('canvas');
   document.body.appendChild(canvas);
@@ -480,5 +526,275 @@ describe('constellation names follow the star gain', () => {
     lookAtOrion(new Date('2026-01-20T13:00:00Z')); // 서울 22:00
     expect(nameEl().style.display).toBe('block');
     expect(Number(nameEl().style.opacity || '1')).toBe(1);
+  });
+});
+
+// --- 세계 층 (2단계 작업 8) ---
+describe('world layer', () => {
+  type Internals = {
+    scene: THREE.Scene;
+    labels: { layout: (...a: unknown[]) => void };
+    layers: Record<string, { object: THREE.Object3D }> & { world: WorldLayer };
+  };
+  const internals = () => scene as unknown as Internals;
+  const view = { azDeg: 200, altDeg: 20, fovDeg: 60 };
+  const skyKeys = ['stars', 'milkyWay', 'lines', 'bodies', 'dome', 'meteors'];
+  const skyMatrices = () => {
+    internals().scene.updateMatrixWorld(true);
+    return skyKeys.map((k) => internals().layers[k].object.matrixWorld.toArray());
+  };
+  const labelPositions = () =>
+    [...document.querySelectorAll<HTMLElement>('.sky-labels > div')]
+      .filter((el) => ['북', '오리온자리'].includes(el.textContent!))
+      .map((el) => [el.textContent, el.style.display, el.style.transform]);
+  const placeNamed = (id: string) => PLACES.find((p) => p.id === id)!;
+  const when = new Date('2026-11-20T12:00:00Z');
+
+  test('the camera stays at the origin and the world group moves by -position', () => {
+    scene.setView(view);
+    const want = scene.camera.quaternion.clone();
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    expect(scene.camera.position.toArray()).toEqual([0, 0, 0]);
+    expect(lastWorld().layer.object.position.toArray()).toEqual([-5, -3, 7]);
+    expect(scene.camera.quaternion.toArray()).toEqual(want.toArray());
+    expect(scene.camera.fov).toBe(60);
+  });
+
+  test('setView keeps the position and changes only the view', () => {
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    scene.setView({ ...view, azDeg: 10 });
+    expect(lastWorld().layer.object.position.toArray()).toEqual([-5, -3, 7]);
+  });
+
+  test('before any pose the world stands at the site centre at eye height', () => {
+    const p = lastWorld().layer.object.position;
+    expect(p.x).toBe(-0);
+    expect(-p.y).toBeCloseTo(heightAt(0, 0) + EYE_HEIGHT_M, 10);
+    expect(p.z).toBe(-0);
+  });
+
+  test('sky layers keep their world matrices', () => {
+    scene.update(PLACES[0], when);
+    const before = skyMatrices();
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    expect(skyMatrices()).toEqual(before);
+  });
+
+  test('labels stay where they were', () => {
+    scene.resize(800, 400, 1);
+    scene.setOptions({ lines: true, names: true });
+    scene.setView(view);
+    flushFrame();
+    const before = labelPositions();
+    expect(before.length).toBeGreaterThan(0);
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    flushFrame();
+    expect(labelPositions()).toEqual(before);
+  });
+
+  test('a position-only change does not lay the labels out again', () => {
+    scene.setCameraPose({ position: [0, 3, 0], view });
+    flushFrame();
+    const layout = vi.spyOn(internals().labels, 'layout');
+    for (let i = 1; i <= 100; i++) scene.setCameraPose({ position: [i, 3, -i], view });
+    flushFrame();
+    expect(layout.mock.calls.length).toBeLessThanOrEqual(1);
+    layout.mockClear();
+    scene.setCameraPose({ position: [101, 3, -101], view: { ...view, azDeg: 10 } });
+    flushFrame();
+    expect(layout).toHaveBeenCalledTimes(1);
+  });
+
+  test('depth: world is opaque and writes depth; transparent sky layers test but do not write', () => {
+    const world = lastWorld().layer.object;
+    const meshes = world.children as THREE.Mesh[];
+    expect(meshes.length).toBeGreaterThan(0);
+    for (const m of meshes) {
+      const mat = m.material as THREE.Material;
+      expect(mat.transparent).toBe(false);
+      expect(mat.depthTest).toBe(true);
+      expect(mat.depthWrite).toBe(true);
+    }
+    let transparent = 0;
+    internals().scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (!mat || world.children.includes(o)) return;
+      if (mat.transparent) {
+        transparent++;
+        expect(mat.depthTest).toBe(true);
+        expect(mat.depthWrite).toBe(false);
+      }
+    });
+    expect(transparent).toBeGreaterThan(0);
+    const dome = internals().layers.dome.object;
+    for (const m of meshes) expect(dome.renderOrder).toBeLessThan(m.renderOrder);
+  });
+
+  test('climate follows the place', () => {
+    scene.update(placeNamed('tromso'), when);
+    expect(lastWorld().climate).toBe('polar');
+    scene.update(placeNamed('cairo'), when);
+    expect(lastWorld().climate).toBe('arid');
+  });
+
+  test('ground light follows the sun altitude', () => {
+    scene.update(PLACES[0], when);
+    const sunAlt = (at: Date) => {
+      scene.update(PLACES[0], at);
+      return (scene as unknown as { sunAltDeg: number }).sunAltDeg;
+    };
+    expect(sunAlt(new Date('2026-11-20T12:00:00Z'))).toBeLessThan(-6);
+    expect(lastWorld().light).toBe(0.08);
+    expect(sunAlt(new Date('2026-06-20T03:00:00Z'))).toBeGreaterThan(6);
+    expect(lastWorld().light).toBe(1);
+  });
+
+  test('a context restore keeps character, climate, light, pose and view', () => {
+    scene.update(placeNamed('cairo'), new Date('2026-06-20T10:00:00Z'));
+    const pose = { x: 3, z: -2, headingDeg: 90, bobM: 0.05, visible: true };
+    scene.setCharacter(pose);
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    const old = lastWorld();
+    const count = worlds.length;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(worlds.length).toBe(count + 1);
+    const now = lastWorld();
+    expect(now).not.toBe(old);
+    expect(now.character).toEqual(pose);
+    expect(now.climate).toBe('arid');
+    expect(now.light).toBe(old.light);
+    expect(now.layer.object.position.toArray()).toEqual([-5, -3, 7]);
+    expect(scene.camera.fov).toBe(60);
+    expect(scene.camera.position.toArray()).toEqual([0, 0, 0]);
+  });
+
+  test('a restore keeps the view of the pose', () => {
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    const ref = scene.camera.quaternion.clone();
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(scene.camera.quaternion.toArray()).toEqual(ref.toArray());
+  });
+
+  test('the low quality survives a restore', () => {
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), quality: 'low' });
+    const names = () => lastWorld().layer.object.children.map((c) => c.name);
+    const before = names();
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(names()).toEqual(before);
+    expect(before).not.toContain('decor');
+  });
+
+  test('resize keeps the world position and the character', () => {
+    const pose = { x: 3, z: -2, headingDeg: 90, bobM: 0, visible: true };
+    scene.setCharacter(pose);
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    scene.resize(640, 480, 2);
+    expect(lastWorld().layer.object.position.toArray()).toEqual([-5, -3, 7]);
+    expect(lastWorld().character).toEqual(pose);
+  });
+
+  test('before-render listeners run once per frame, before drawing, with dt capped at 250 ms', () => {
+    const calls: number[] = [];
+    const order: string[] = [];
+    const off = scene.onBeforeRender((dt) => {
+      calls.push(dt);
+      order.push('listener');
+    });
+    renderer.render.mockImplementation(() => order.push('render'));
+    flushFrame(0);
+    flushFrame(16);
+    flushFrame(5016);
+    expect(calls).toEqual([0, 16, 250]);
+    expect(order).toEqual(['listener', 'render', 'listener', 'render', 'listener', 'render']);
+    off();
+    flushFrame(5032);
+    expect(calls.length).toBe(3);
+  });
+
+  test('listeners are not called while the context is lost nor for one-off draws', () => {
+    const listener = vi.fn();
+    scene.onBeforeRender(listener);
+    scene.resize(800, 400, 1);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(listener).not.toHaveBeenCalled();
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    flushFrame(100);
+    expect(listener).not.toHaveBeenCalled();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(listener).not.toHaveBeenCalled();
+    flushFrame(200);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  test('setRendering(false) stops frames and listeners; true draws once and resumes', () => {
+    const listener = vi.fn();
+    scene.onBeforeRender(listener);
+    flushFrame(0);
+    expect(listener).toHaveBeenCalledTimes(1);
+    scene.setRendering(false);
+    expect(frames.length).toBe(0);
+    scene.update(placeNamed('cairo'), new Date('2026-06-20T10:00:00Z'));
+    scene.resize(800, 400, 1);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(frames.length).toBe(0);
+    const drawn = renderer.render.mock.calls.length;
+    scene.setRendering(true);
+    expect(renderer.render.mock.calls.length).toBe(drawn + 1);
+    expect(lastWorld().climate).toBe('arid');
+    expect(lastWorld().light).toBe(1);
+    expect(frames.length).toBe(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+    flushFrame(1000);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith(0);
+  });
+
+  test('setRendering(true) does not resume while the context is lost or after dispose', () => {
+    scene.setRendering(false);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    const drawn = renderer.render.mock.calls.length;
+    scene.setRendering(true);
+    expect(renderer.render.mock.calls.length).toBe(drawn);
+    expect(frames.length).toBe(0);
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(frames.length).toBe(1);
+    scene.setRendering(false);
+    scene.dispose();
+    scene.setRendering(true);
+    expect(frames.length).toBe(0);
+  });
+
+  test('a restore while paused does not schedule frames', () => {
+    scene.setRendering(false);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(frames.length).toBe(0);
+    scene.setRendering(true);
+    expect(frames.length).toBe(1);
+  });
+
+  test('walking pose draws at most 50 objects', () => {
+    scene.setCameraPose({ position: [5, 3, -7], view });
+    scene.setCharacter({ x: 3, z: -2, headingDeg: 90, bobM: 0, visible: true });
+    let count = 0;
+    const visit = (o: THREE.Object3D) => {
+      if (!o.visible) return;
+      const t = o as THREE.Mesh;
+      if (t.isMesh || (o as THREE.Points).isPoints || (o as THREE.LineSegments).isLineSegments) count++;
+      o.children.forEach(visit);
+    };
+    visit(internals().scene);
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(50);
+  });
+
+  test('dispose disposes the world layer', () => {
+    const w = lastWorld();
+    scene.dispose();
+    expect(w.dispose).toHaveBeenCalled();
   });
 });
