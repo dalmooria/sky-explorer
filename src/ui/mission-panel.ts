@@ -10,6 +10,7 @@ import type { JournalStore } from '../journal/journal-store';
 import type { JournalRecord, Subject } from '../journal/record';
 import { judge, nextMission, orderForMission, shortfallText, type Known, type Mission, type Shortfall } from '../missions/missions';
 import type { ConditionStore } from '../state/conditions';
+import { opticsOf } from '../optics/optics';
 import { targetById } from '../targets/targets';
 import { button, div } from './dom';
 import { BASIS_TEXT } from './observe-screen';
@@ -51,6 +52,11 @@ export interface MissionPanelDeps {
   returnFocus?: () => void;
   /** 패널이 열릴 때마다(스스로 연 결과도): 앱이 다른 시트를 닫는다. */
   onOpen?: () => void;
+  /**
+   * 미션을 끝내는 기록이 들어왔고 화면(장비 비교, 관측 화면)이 열려 있다: 앱이 그 화면을 닫는다('parent', 돌아가기 없이).
+   * 닫히면 결과가 바로 열린다. 없거나 화면이 남아 있으면 화면이 닫힐 때까지 기다린다.
+   */
+  onFound?: () => void;
 }
 
 export const MISSION_TEXT = {
@@ -58,7 +64,8 @@ export const MISSION_TEXT = {
   start: '시작',
   other: '다른 미션',
   close: '닫기',
-  quit: '그만두기',
+  /** 하늘 비교의 "그만두기"와 헷갈리지 않게. 새 문구, 사용자 확인 필요. */
+  quit: '미션 그만두기',
   showExplain: '설명 보기',
   end: '끝',
   openPanel: '미션 열기',
@@ -84,6 +91,19 @@ export const MISSION_TEXT = {
   observeFirst: (name: string) => `먼저 ${name}${objectParticle(name)} 관측하자.`,
   goObserve: '관측하러 가기',
   pickEquipment: "'장비 비교'를 눌러 다른 장비를 골라 봐.",
+  // ---- 재확인 뒤의 판정에서 더한 문장(새 문구, 사용자 확인 필요)
+  /** 새 문구, 사용자 확인 필요: 하늘 비교 막대(글만)에 보이는 장소 줄. 그 막대에는 "지도 열기"가 없다. */
+  farCityTextOnly: '위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.',
+  /** 새 문구, 사용자 확인 필요: 하늘 비교에서 장소와 시각을 모두 바꿨다. */
+  bothChanged: "한 가지만 바꿔야 해. '장소 되돌리기'나 '시간 되돌리기'를 눌러 봐.",
+  /** 새 문구, 사용자 확인 필요: 미션과 다른 주제·방식의 하늘 비교(또는 다시 보기)가 돌고 있다(비교 막대의 글). */
+  foreignCompare: "이 미션은 새 하늘 비교가 필요해. '그만두기'를 누르고 다시 시작해 봐.",
+  /** 새 문구, 사용자 확인 필요: 장비 미션, 관측 화면이 그 대상으로 열려 있을 때 지금 장비에 따라. */
+  saturnPickScope: '먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.',
+  saturnCompare: "'장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐.",
+  pleiadesPickBinocular: '먼저 위쪽의 장비 버튼으로 쌍안경을 골라 봐.',
+  pleiadesCompareScope: "'장비 비교'를 눌러 망원경을 골라 봐.",
+  pleiadesCompareBinocular: "'장비 비교'를 눌러 쌍안경을 골라 봐.",
   // 제안의 한 줄(종류별)
   offerPlace: (name: string) => `두 곳에서 ${name}${objectParticle(name)} 견줘 보자.`,
   offerInstant: (name: string) => `두 때의 ${name}${objectParticle(name)} 견줘 보자.`,
@@ -99,7 +119,8 @@ const HOUR_MS = 3_600_000;
 
 type Phase = 'idle' | 'offer' | 'predict' | 'doing' | 'found' | 'explain' | 'allDone';
 interface Action { label: string; run: () => void }
-interface Step { text: string; action: Action | null }
+/** compareText: 하늘 비교 막대(글만, 단추 없음)에 보일 때의 글. 없으면 text. */
+interface Step { text: string; action: Action | null; compareText?: string }
 interface Result { lines: DifferenceLine[]; verdict: string }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -210,6 +231,16 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     return { text: MISSION_TEXT.hard, action: map };
   }
 
+  /** 장비 미션, 관측 화면이 그 대상으로 열려 있다: 지금 장비로 미션에 맞는 짝을 고르게 한다. */
+  function equipmentLine(m: Mission): string {
+    const kind = opticsOf(store.get().equipment).kind;
+    if (m.id === 'saturnTwoScopes') return kind === 'telescope' ? MISSION_TEXT.saturnCompare : MISSION_TEXT.saturnPickScope;
+    if (m.id === 'pleiadesTwoViews') {
+      return kind === 'eye' ? MISSION_TEXT.pleiadesPickBinocular : kind === 'binocular' ? MISSION_TEXT.pleiadesCompareScope : MISSION_TEXT.pleiadesCompareBinocular;
+    }
+    return MISSION_TEXT.pickEquipment;
+  }
+
   /** 지금 상태에서 계산한 "다음에 할 일". null 이면 보일 것이 없다(하늘 비교에서 두 조건을 모두 바꿨을 때: 비교 막대가 스스로 말한다). */
   function nextStep(m: Mission): Step | null {
     const { place, instant, targetId } = store.get();
@@ -217,7 +248,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     if (m.kind === 'equipment') {
       const id = m.subject.type === 'target' ? m.subject.id : '';
       const first: Step = { text: MISSION_TEXT.observeFirst(name), action: { label: MISSION_TEXT.goObserve, run: () => deps.observe(id) } };
-      if (deps.observeScreen.isOpen()) return targetId === id ? { text: MISSION_TEXT.pickEquipment, action: null } : first;
+      if (deps.observeScreen.isOpen()) return targetId === id ? { text: equipmentLine(m), action: null } : first;
       if (!subjectSeen(m, place, instant)) return visibleStep(m, place, instant) ?? first;
       return first;
     }
@@ -228,11 +259,12 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
         text: MISSION_TEXT.remember,
         action: { label: MISSION_TEXT.startCompare, run: () => { if (m.aim) deps.skyCompare.start(m.aim, m.subject); } },
       };
-      if (!subjectSeen(m, place, instant)) return visibleStep(m, place, instant) ?? start;
-      return start;
+      const step = !subjectSeen(m, place, instant) ? (visibleStep(m, place, instant) ?? start) : start;
+      // 다른 비교가 돌고 있으면 비교 막대에는 "하늘 비교 시작" 단추가 없다: 그 비교를 그만두게 한다
+      return snap ? { ...step, compareText: MISSION_TEXT.foreignCompare } : step;
     }
     const change: Step = m.kind === 'place'
-      ? { text: MISSION_TEXT.farCity, action: { label: MISSION_TEXT.openMap, run: () => deps.onOpenMap() } }
+      ? { text: MISSION_TEXT.farCity, action: { label: MISSION_TEXT.openMap, run: () => deps.onOpenMap() }, compareText: MISSION_TEXT.farCityTextOnly }
       : { text: m.id === 'halfYearOrion' ? MISSION_TEXT.halfYear : MISSION_TEXT.night, action: null };
     if (snap.varies === m.kind) {
       // 방금 저장한 쌍이 미션에 못 미쳤다(그대로 있으면 found 로 갔다): 다시 바꾸게 한다
@@ -241,7 +273,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     }
     const d = diffStates(snap.a, snap.b);
     const mineChanged = m.kind === 'place' ? d.place : d.instant;
-    return mineChanged ? null : change;
+    return mineChanged ? { text: MISSION_TEXT.bothChanged, action: null } : change;
   }
 
   // ---- 한 줄을 한 곳에
@@ -251,8 +283,9 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     try {
       const m = mission;
       const step = phase === 'doing' && m ? nextStep(m) : null;
-      const text = step && m ? `${m.title}: ${step.text}` : null;
-      const where = text === null ? 'none' : deps.observeScreen.isOpen() ? 'observe' : deps.skyCompare.active() ? 'compare' : 'bar';
+      const where = step === null || !m ? 'none' : deps.observeScreen.isOpen() ? 'observe' : deps.skyCompare.active() ? 'compare' : 'bar';
+      const line = step ? (where === 'compare' ? (step.compareText ?? step.text) : step.text) : '';
+      const text = step && m ? `${m.title}: ${line}` : null;
       deps.observeScreen.setHint(where === 'observe' ? text : null);
       deps.skyCompare.setHint(where === 'compare' ? text : null);
       const showBar = where === 'bar' && !opened;
@@ -418,6 +451,8 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     drawnSig = '';
     pendingOpen = true;
     route();
+    // 장비 비교·관측 화면에서 기록했다: 앱이 그 화면을 닫고 결과를 바로 보인다
+    if (deps.overlays.anyScreenOpen() || deps.overlays.anyModalOpen()) deps.onFound?.();
     tryOpenPending();
   }
   function tryOpenPending(): void {
@@ -511,7 +546,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
   }
   const offs = [
     store.subscribe((_c, changed) => {
-      if (phase === 'doing' && (changed.place || changed.instant || changed.target)) route();
+      if (phase === 'doing' && (changed.place || changed.instant || changed.target || changed.equipment)) route();
     }),
     deps.skyCompare.subscribe(() => {
       if (phase === 'doing') route();

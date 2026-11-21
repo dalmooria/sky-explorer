@@ -743,6 +743,11 @@ export function createApp(deps: AppDeps): App {
         sheet?.hide();
         info?.hide();
       },
+      // 미션을 끝내는 비교를 장비 비교·관측 화면에서 기록했다: 두 화면을 'parent' 로 닫는다(접안경 화면으로 돌아가지 않는다). 결과가 바로 열린다.
+      onFound: () => {
+        if (compareMode === 'equipment' && compareScreen.isOpen()) compareScreen.close('parent');
+        if (observeScreen.isOpen()) observeScreen.close('parent');
+      },
     });
     missionPanel = mp;
     disposers.push(() => mp.destroy());

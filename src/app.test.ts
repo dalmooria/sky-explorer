@@ -2841,7 +2841,6 @@ describe('createApp: 미션 (task 18)', () => {
   const barShown = () => !q('.activity-bar').hidden && !q('.activity-mission').hidden;
   const name = () => panel().querySelector('.mp-name')!.textContent;
   const stampOfMissions = () => [...document.querySelectorAll('.js-stamp')].find((li) => li.querySelector('.js-stamp-name')!.textContent === '미션 여섯 개')!.querySelector('.js-stamp-state')!.textContent;
-  const flushAll = () => new Promise((r) => setTimeout(r, 0));
 
   test('the app never opens the panel by itself: start, walking, condition changes', () => {
     expect(app.missionPanel).not.toBeNull();
@@ -2872,7 +2871,7 @@ describe('createApp: 미션 (task 18)', () => {
     // 2) 비교 막대의 첫 줄(미션 막대는 비교 뒤에 숨는다)
     expect(app.skyCompare!.snapshot()).toMatchObject({ aim: 'sameSubject', subject: { type: 'constellation', iau: 'Ori' } });
     expect(q('.activity-mission').hidden).toBe(true);
-    expect(q('.sky-compare-bar .sc-hint').textContent).toBe('지구 반대편의 오리온자리: 지도에서 먼 도시를 골라 봐.');
+    expect(q('.sky-compare-bar .sc-hint').textContent).toBe('지구 반대편의 오리온자리: 위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.');
     // 지도에서 시드니로
     click(q('.ctl-place'));
     click(byText('시드니', q('.map-screen')));
@@ -2912,55 +2911,136 @@ describe('createApp: 미션 (task 18)', () => {
     expect(stampOfMissions()).toBe('1/6');
   });
 
-  test('equipment mission end to end: eyepiece → 장비 비교 → save → found after the screens close → explanation → stamp', async () => {
-    app.store.setInstant(new Date('2026-01-15T10:00:00Z')); // 서울 19:00: 토성이 떠 있고 어둡다
+  /** 도구: 활동 막대·관측 화면·비교 막대 가운데 지금 "다음에 할 일"이 보이는 곳과 글. */
+  const hintNow = (): [string, string] | null => {
+    const vis = (sel: string) => {
+      const e = document.querySelector<HTMLElement>(sel);
+      return e && !e.hidden && !e.closest('[hidden]') && e.textContent ? e.textContent : null;
+    };
+    const bar = vis('.activity-mission .mb-line');
+    const os = vis('.observe-screen .os-hint');
+    const sc = vis('.sky-compare-bar .sc-hint');
+    const shown = [bar && ['bar', bar], os && ['eyepiece', os], sc && ['compare', sc]].filter(Boolean) as [string, string][];
+    expect(shown.length).toBeLessThanOrEqual(1);
+    return shown[0] ?? null;
+  };
+  const bagItem = (name: string) => [...q('.equipment-bag').querySelectorAll<HTMLElement>('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === name)!;
+
+  test.each([
+    ['saturnTwoScopes', '배율이 다른 두 장비로 본 토성', '더 크게', '토성'],
+    ['pleiadesTwoViews', '쌍안경과 망원경의 플레이아데스', '쌍안경', '플레이아데스'],
+  ] as const)('equipment mission %s from the naked eye: following the lines literally completes it without a shortfall; right after saving the screens close and the result opens', (id, title, guess, name) => {
+    app.store.setEquipment({ kind: 'eye' });
+    app.store.setInstant(new Date('2026-01-15T10:00:00Z')); // 서울 19:00: 토성과 플레이아데스가 떠 있고 어둡다
     openMissions();
-    for (let i = 0; i < 6 && name() !== '배율이 다른 두 장비로 본 토성'; i++) click(inPanel('다른 미션'));
-    expect(name()).toBe('배율이 다른 두 장비로 본 토성');
-    expect(panel().querySelector('.mp-line')!.textContent).toBe('두 장비로 토성을 견줘 보자.');
+    for (let i = 0; i < 6 && name !== undefined && panel().querySelector('.mp-name')!.textContent !== title; i++) click(inPanel('다른 미션'));
+    expect(panel().querySelector('.mp-name')!.textContent).toBe(title);
     click(inPanel('시작'));
-    expect(panel().querySelector('.mp-line')!.textContent).toBe('배율이 높은 쪽에서는 토성이 어떻게 보일까?');
-    click(inPanel('더 크게'));
-    expect(barLine()).toBe('배율이 다른 두 장비로 본 토성: 먼저 토성을 관측하자.');
+    click(inPanel(guess));
+    const seen: [string, string][] = [];
+    const note = () => {
+      const h = hintNow();
+      if (h && (seen.length === 0 || seen.at(-1)![1] !== h[1])) seen.push(h);
+      return h;
+    };
+    // 1) 관측하러 가기
+    expect(note()).toEqual(['bar', `${title}: 먼저 ${name}${name === '토성' ? '을' : '를'} 관측하자.`]);
     click(byText('관측하러 가기', q('.activity-mission')));
     expect(app.observeScreen.isOpen()).toBe(true);
-    expect(app.store.get().targetId).toBe('saturn');
-    expect(q('.observe-screen .os-hint').textContent).toBe("배율이 다른 두 장비로 본 토성: '장비 비교'를 눌러 다른 장비를 골라 봐.");
-    expect(q('.sky-compare-bar .sc-hint')).toBeNull();
+    // 2) 위쪽의 장비 버튼(관측 화면이 열린 채로 쓴다)
+    const want = id === 'saturnTwoScopes' ? '망원경' : '쌍안경';
+    expect(note()).toEqual(['eyepiece', `${title}: 먼저 위쪽의 장비 버튼으로 ${want}${want === '망원경' ? '을' : '을'} 골라 봐.`]);
+    const eqBtn = q('.ctl-equipment');
+    expect(eqBtn.closest('[inert]')).toBeNull();
+    click(eqBtn);
+    if (id === 'saturnTwoScopes') {
+      click(bagItem('70mm 굴절 망원경'));
+      click(byText('20mm · 35배', q('.equipment-bag')) ?? [...q('.equipment-bag').querySelectorAll('button')].find((b) => b.textContent!.startsWith('20mm'))!);
+    } else {
+      click(bagItem('쌍안경'));
+    }
+    if (app.overlays.isOpen('equipment-bag')) click(eqBtn);
+    expect(app.observeScreen.isOpen()).toBe(true);
+    // 3) 장비 비교
+    const line3 = id === 'saturnTwoScopes' ? "'장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐." : "'장비 비교'를 눌러 망원경을 골라 봐.";
+    expect(note()).toEqual(['eyepiece', `${title}: ${line3}`]);
     for (const cb of rafQueue.splice(0)) cb(0);
     click(byText('장비 비교', q('.observe-screen')));
-    const bag = q('.equipment-bag');
-    click([...bag.querySelectorAll<HTMLElement>('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === '203mm 반사 망원경')!);
-    click(byText('X-Cel LX 9mm · 133배', bag));
+    click(bagItem('203mm 반사 망원경'));
+    click(byText('X-Cel LX 9mm · 133배', q('.equipment-bag')));
     click(q('.equipment-bag .eb-confirm'));
     expect(app.compareScreen.isOpen()).toBe(true);
+    // 4) 도감에 기록 → 화면이 닫히고 결과가 바로 열린다
     click(byText('도감에 기록', q('.compare-screen')));
-    await flushAll();
-    expect(app.missionPanel!.isOpen()).toBe(false); // 화면이 열려 있다: 닫힌 뒤에
-    click(byText('닫기', q('.compare-screen')));
-    expect(app.observeScreen.isOpen()).toBe(true); // 사용자가 닫으면 접안경 화면으로 돌아간다
-    await flushAll();
-    expect(app.missionPanel!.isOpen()).toBe(false);
-    expect(q('.observe-screen .os-hint').hidden).toBe(true);
-    click(byText('닫기', q('.observe-screen')));
-    await flushAll();
+    expect(app.compareScreen.isOpen()).toBe(false);
+    expect(app.observeScreen.isOpen()).toBe(false); // 'parent' 로 닫혀 접안경 화면으로 돌아가지 않는다
     expect(app.missionPanel!.isOpen()).toBe(true);
+    expect(q('.toast-box').hidden).toBe(true); // 모자람 알림이 없다
+    expect(seen.map((x) => x[0])).toEqual(['bar', 'eyepiece', 'eyepiece']);
     const rec = app.journal.all().find((r) => r.kind === 'comparison')!;
     if (rec.kind !== 'comparison') throw new Error('no comparison');
-    const m = MISSIONS.find((x) => x.id === 'saturnTwoScopes')!;
+    const m = MISSIONS.find((x) => x.id === id)!;
     const d = describeDifference(orderForMission(m, rec), realSky);
-    expect(d.findings.size).toBe('biggerInB');
-    expect(panel().querySelector('.mp-verdict')!.textContent).toBe('예상이 맞았어!');
-    expect(panel().querySelector('.mp-guess')!.textContent).toBe('네 예상: 더 크게');
     expect([...panel().querySelectorAll('.mp-result li')].map((li) => li.textContent)).toEqual(
       d.lines.map((l) => `${l.text} ${{ calculated: '계산', cited: '출처 있음', derived: '근사', assumed: '가정' }[l.basis]}`));
+    const f = d.findings[m.dimension];
+    const choice = m.choices.find((c) => c.text === guess)!;
+    const verdict = f === undefined ? '이번에는 답을 확인할 수 없었어. 두 쪽 모두에서 잘 보일 때 다시 해 보면 알 수 있어.' : choice.findings.includes(f) ? '예상이 맞았어!' : '예상과 달랐네!';
+    expect(panel().querySelector('.mp-verdict')!.textContent).toBe(verdict);
+    expect(panel().querySelector('.mp-guess')!.textContent).toBe(`네 예상: ${guess}`);
     click(inPanel('설명 보기'));
     expect(panel().querySelector('.mp-explain-text')!.textContent).toBe(m.explain);
     click(inPanel('끝'));
-    expect(missionsDone(app.journal.all(), known())).toEqual(['saturnTwoScopes']);
+    expect(missionsDone(app.journal.all(), known())).toEqual([id]);
     openMenu();
     click(byText('도감', q('.menu-sheet')));
     expect(stampOfMissions()).toBe('1/6');
+  });
+
+  test('both equipment missions in a row from the naked eye: no shortfall toast at any step', () => {
+    const toastSpy = vi.spyOn(app.toast, 'show');
+    const lines: string[] = [];
+    app.store.setEquipment({ kind: 'eye' });
+    app.store.setInstant(new Date('2026-01-15T10:00:00Z'));
+    for (const [title, guess, pick] of [['배율이 다른 두 장비로 본 토성', '더 크게', 'scope'], ['쌍안경과 망원경의 플레이아데스', '쌍안경', 'bino']] as const) {
+      openMissions();
+      for (let i = 0; i < 6 && panel().querySelector('.mp-name')!.textContent !== title; i++) click(inPanel('다른 미션'));
+      click(inPanel('시작'));
+      click(inPanel(guess));
+      click(byText('관측하러 가기', q('.activity-mission')));
+      const line = q('.observe-screen .os-hint').textContent!;
+      if (line.includes('장비 버튼')) {
+        click(q('.ctl-equipment'));
+        if (pick === 'scope') {
+          click(bagItem('70mm 굴절 망원경'));
+          click([...q('.equipment-bag').querySelectorAll('button')].find((b) => b.textContent!.startsWith('20mm'))!);
+        } else click(bagItem('쌍안경'));
+        if (app.overlays.isOpen('equipment-bag')) click(q('.ctl-equipment'));
+      }
+      for (const cb of rafQueue.splice(0)) cb(0);
+      const compareLine = q('.observe-screen .os-hint').textContent!;
+      lines.push(line, compareLine);
+      click(byText('장비 비교', q('.observe-screen')));
+      if (compareLine.endsWith("'장비 비교'를 눌러 쌍안경을 골라 봐.")) click(bagItem('쌍안경'));
+      else {
+        click(bagItem('203mm 반사 망원경'));
+        click(byText('X-Cel LX 9mm · 133배', q('.equipment-bag')));
+      }
+      click(q('.equipment-bag .eb-confirm'));
+      click(byText('도감에 기록', q('.compare-screen')));
+      expect(app.missionPanel!.isOpen()).toBe(true);
+      click(inPanel('설명 보기'));
+      click(inPanel('끝'));
+    }
+    expect(missionsDone(app.journal.all(), known()).sort()).toEqual(['pleiadesTwoViews', 'saturnTwoScopes']);
+    expect(toastSpy.mock.calls.filter(([t]) => t !== '')).toEqual([]);
+    // 둘째 미션은 첫 미션의 망원경(70mm·20mm)을 들고 시작한다: 쌍안경과 비교하라는 줄을 따른다
+    expect(lines).toEqual([
+      '배율이 다른 두 장비로 본 토성: 먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.',
+      "배율이 다른 두 장비로 본 토성: '장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐.",
+      "쌍안경과 망원경의 플레이아데스: '장비 비교'를 눌러 쌍안경을 골라 봐.",
+      "쌍안경과 망원경의 플레이아데스: '장비 비교'를 눌러 쌍안경을 골라 봐.",
+    ]);
   });
 
   test('a place comparison less than 50° apart: the shortfall toast, the mission stays in progress', () => {
@@ -2972,7 +3052,7 @@ describe('createApp: 미션 (task 18)', () => {
     click(byText('도감에 기록', q('.sky-compare-bar')));
     expect(q('.toast-box').textContent).toBe('적도 건너편의 도시와 비교해 봐.');
     expect(app.missionPanel!.isOpen()).toBe(false);
-    expect(q('.sky-compare-bar .sc-hint').textContent).toBe('지구 반대편의 오리온자리: 지도에서 먼 도시를 골라 봐.');
+    expect(q('.sky-compare-bar .sc-hint').textContent).toBe('지구 반대편의 오리온자리: 위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.');
   });
 
   test('the panel and the other sheets are one at a time; Escape closes it and keeps the mission', () => {
@@ -2996,7 +3076,8 @@ describe('createApp: 미션 (task 18)', () => {
     click(byText('하늘 비교 시작', q('.activity-mission')));
     expect(q('.sky-compare-bar .sc-hint').hidden).toBe(false);
     openMissions();
-    click(inPanel('그만두기'));
+    expect(byText('그만두기', panel())).toBeUndefined();
+    click(inPanel('미션 그만두기'));
     expect(q('.sky-compare-bar .sc-hint').hidden).toBe(true);
     expect(app.skyCompare!.active()).toBe(true);
     app.skyCompare!.stop();

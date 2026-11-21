@@ -146,7 +146,7 @@ function memory() {
   return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k), data };
 }
 
-function make(at: { place?: Place; instant?: Date } = {}): void {
+function make(at: { place?: Place; instant?: Date } = {}, extra: { onFound?: () => void } = {}): void {
   panel?.destroy();
   overlays?.destroy();
   overlays = createOverlays({ container, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
@@ -176,6 +176,7 @@ function make(at: { place?: Place; instant?: Date } = {}): void {
     toast: { show: (t: string) => void toasts.push(t), destroy: () => {} },
     returnFocus,
     onOpen,
+    ...extra,
   });
 }
 
@@ -361,11 +362,11 @@ describe('the panel does not open by itself (D14)', () => {
 });
 
 describe('predict', () => {
-  test('the question and one button per choice, no right/wrong marks, and 그만두기', () => {
+  test('the question and one button per choice, no right/wrong marks, and 미션 그만두기', () => {
     openOffer('saturnTwoScopes');
     click(btn('시작'));
     expect(root().querySelector('.mp-line')!.textContent).toBe('배율이 높은 쪽에서는 토성이 어떻게 보일까?');
-    expect(buttons().map((b) => b.textContent)).toEqual(['더 크게', '똑같이', '더 작게', '그만두기']);
+    expect(buttons().map((b) => b.textContent)).toEqual(['더 크게', '똑같이', '더 작게', '미션 그만두기']);
     for (const b of buttons()) {
       expect(b.getAttribute('aria-pressed')).toBeNull();
       expect(b.className).not.toMatch(/correct|right|wrong|answer/);
@@ -385,7 +386,7 @@ describe('predict', () => {
   test('그만두기 in predict clears progress', () => {
     openOffer('placeOrion');
     click(btn('시작'));
-    click(btn('그만두기'));
+    click(btn('미션 그만두기'));
     expect(panel.isOpen()).toBe(false);
     expect(barActive).toBe(false);
     panel.open();
@@ -463,10 +464,14 @@ describe('"다음에 할 일": every row of the table, verbatim', () => {
     expect(hints().bar).toBe(`${T('nightGreatBear')}: 지금은 큰곰자리가 안 보여.`);
   });
 
-  test('place: comparing, place unchanged → "지도에서 먼 도시를 골라 봐." in the comparison bar only (text only)', () => {
+  test('place: comparing, place unchanged → in the comparison bar (text only) "위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐."; the reopened panel keeps "지도에서 먼 도시를 골라 봐." + "지도 열기"', () => {
     begin('placeOrion');
     sc.begin(ORI, seoulState(), seoulState());
-    expect(hints()).toEqual({ bar: null, compare: `${T('placeOrion')}: 지도에서 먼 도시를 골라 봐.`, observe: null });
+    expect(hints()).toEqual({ bar: null, compare: `${T('placeOrion')}: 위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.`, observe: null });
+    panel.open();
+    expect(root().querySelector('.mp-line')!.textContent).toBe('지도에서 먼 도시를 골라 봐.');
+    expect(hasBtn('지도 열기')).toBe(true);
+    panel.close();
     expect(barActive).toBe(false);
   });
 
@@ -476,7 +481,7 @@ describe('"다음에 할 일": every row of the table, verbatim', () => {
     expect(sc.hint).toBe(`${T('halfYearOrion')}: 날짜를 여섯 달 뒤로, 시각은 그대로 두고 바꿔 봐.`);
     sc.end();
     panel.open();
-    click(btn('그만두기'));
+    click(btn('미션 그만두기'));
     begin('nightGreatBear');
     sc.begin(UMA, seoulState(), seoulState());
     expect(sc.hint).toBe(`${T('nightGreatBear')}: 시간을 네 시간에서 열 시간쯤 뒤로 바꿔 봐. 날짜를 넘겨도 돼.`);
@@ -499,15 +504,35 @@ describe('"다음에 할 일": every row of the table, verbatim', () => {
     expect(suggestSpy).not.toHaveBeenCalled();
   });
 
-  test('a comparison of another subject or a replay is not this mission’s comparison: "먼저 이 하늘을 기억하자." (in the comparison bar)', () => {
+  test('a comparison of another subject or a replay is not this mission’s: the comparison bar says to stop it and start again; the reopened panel keeps "먼저 이 하늘을 기억하자." + "하늘 비교 시작"', () => {
     begin('placeOrion');
     sc.begin({ type: 'sky' }, seoulState(), seoulState(), { aim: 'sameDirection' });
-    expect(sc.hint).toBe(`${T('placeOrion')}: 먼저 이 하늘을 기억하자.`);
+    expect(sc.hint).toBe(`${T('placeOrion')}: 이 미션은 새 하늘 비교가 필요해. '그만두기'를 누르고 다시 시작해 봐.`);
     sc.begin(ORI, seoulState(), seoulState(), { replay: true });
-    expect(sc.hint).toBe(`${T('placeOrion')}: 먼저 이 하늘을 기억하자.`);
+    expect(sc.hint).toBe(`${T('placeOrion')}: 이 미션은 새 하늘 비교가 필요해. '그만두기'를 누르고 다시 시작해 봐.`);
+    sc.begin(UMA, seoulState(), seoulState());
+    expect(sc.hint).toBe(`${T('placeOrion')}: 이 미션은 새 하늘 비교가 필요해. '그만두기'를 누르고 다시 시작해 봐.`);
+    panel.open();
+    expect(root().querySelector('.mp-line')!.textContent).toBe('먼저 이 하늘을 기억하자.');
+    click(btn('하늘 비교 시작'));
+    expect(sc.start).toHaveBeenCalledWith('sameSubject', ORI);
   });
 
-  test('equipment: eyepiece closed → "먼저 토성을 관측하자." + "관측하러 가기" (→ observe(saturn)); open → "\'장비 비교\'를 눌러 다른 장비를 골라 봐." inside the eyepiece screen', () => {
+  test('comparing with BOTH place and time changed → "한 가지만 바꿔야 해. \'장소 되돌리기\'나 \'시간 되돌리기\'를 눌러 봐." (never empty)', () => {
+    begin('placeOrion');
+    sc.begin(ORI, seoulState(), state({ place: saved('sydney'), instantIso: plusIso(JAN, 2 * H) }));
+    expect(sc.snapshot()!.varies).toBeNull();
+    expect(sc.hint).toBe(`${T('placeOrion')}: 한 가지만 바꿔야 해. '장소 되돌리기'나 '시간 되돌리기'를 눌러 봐.`);
+    panel.close();
+    sc.end();
+    panel.open();
+    click(btn('미션 그만두기'));
+    begin('nightGreatBear');
+    sc.begin(UMA, seoulState(), state({ place: saved('sydney'), instantIso: plusIso(JAN, 6 * H) }));
+    expect(sc.hint).toBe(`${T('nightGreatBear')}: 한 가지만 바꿔야 해. '장소 되돌리기'나 '시간 되돌리기'를 눌러 봐.`);
+  });
+
+  test('equipment: eyepiece closed → "먼저 토성을 관측하자." + "관측하러 가기" (→ observe(saturn)); open (naked eye) → "먼저 위쪽의 장비 버튼으로 망원경을 골라 봐." inside the eyepiece screen', () => {
     const info = observability(targetById('saturn')!, SEOUL, new Date('2026-01-15T10:00:00Z'));
     expect(['ok', 'good']).toContain(info.state);
     make({ instant: new Date('2026-01-15T10:00:00Z') });
@@ -517,7 +542,7 @@ describe('"다음에 할 일": every row of the table, verbatim', () => {
     expect(observe).toHaveBeenCalledWith('saturn');
     store.setTarget('saturn');
     openObserve();
-    expect(hints()).toEqual({ bar: null, compare: null, observe: `${T('saturnTwoScopes')}: '장비 비교'를 눌러 다른 장비를 골라 봐.` });
+    expect(hints()).toEqual({ bar: null, compare: null, observe: `${T('saturnTwoScopes')}: 먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.` });
     closeObserve();
     expect(hints()).toEqual({ bar: `${T('saturnTwoScopes')}: 먼저 토성을 관측하자.`, compare: null, observe: null });
   });
@@ -576,9 +601,10 @@ describe('where the line shows: exactly one place, nulled at the end', () => {
     panel.open();
     expect(root().querySelector('.mp-name')!.textContent).toBe('지구 반대편의 오리온자리');
     expect(root().querySelector('.mp-line')!.textContent).toBe('지도에서 먼 도시를 골라 봐.');
-    expect(hasBtn('그만두기')).toBe(true);
+    expect(hasBtn('미션 그만두기')).toBe(true);
+    expect(hasBtn('그만두기')).toBe(false);
     expect(hasBtn('닫기')).toBe(true);
-    click(btn('그만두기'));
+    click(btn('미션 그만두기'));
     expect(hints()).toEqual({ bar: null, compare: null, observe: null });
     expect(sc.setHint).toHaveBeenLastCalledWith(null);
     expect(sc.on).toBe(true); // 하늘 비교는 멈추지 않는다
@@ -633,7 +659,7 @@ describe('completion, result and explanation', () => {
     expect(lines).toEqual(d.lines.map((l) => `${l.text} ${{ calculated: '계산', cited: '출처 있음', derived: '근사', assumed: '가정' }[l.basis]}`));
     expect(root().querySelector('.mp-verdict')!.textContent).toBe('예상이 맞았어!');
     expect(root().querySelector('.mp-guess')!.textContent).toBe(`네 예상: ${mission('placeOrion').choices[choice].text}`);
-    expect(buttons().map((b) => b.textContent)).toEqual(['설명 보기', '그만두기']);
+    expect(buttons().map((b) => b.textContent)).toEqual(['설명 보기', '미션 그만두기']);
     expect(hints()).toEqual({ bar: null, compare: null, observe: null });
   });
 
@@ -703,7 +729,7 @@ describe('completion, result and explanation', () => {
     expect(sc.hint).toBe("지구 반대편의 오리온자리: 이제 '도감에 기록'을 눌러 봐.");
     sc.snap = { ...sc.snap!, saved: true };
     journal.add(placePair(ORI, saved('seoul'), south));
-    expect(sc.hint).toBe('지구 반대편의 오리온자리: 지도에서 먼 도시를 골라 봐.');
+    expect(sc.hint).toBe('지구 반대편의 오리온자리: 위쪽의 장소 버튼을 눌러 먼 도시를 골라 봐.');
   });
 
   test('found while a screen is open waits for it to close (then opens by itself once)', async () => {
@@ -725,7 +751,7 @@ describe('completion, result and explanation', () => {
     await flush();
     expect(panel.isOpen()).toBe(true);
     expect(root().querySelector('.mp-verdict')!.textContent).toBe('예상이 맞았어!');
-    click(btn('그만두기'));
+    click(btn('미션 그만두기'));
     expect(panel.isOpen()).toBe(false);
     panel.open();
     expect(root().querySelector('.mp-name')!.textContent).not.toBe('배율이 다른 두 장비로 본 토성');
@@ -756,5 +782,61 @@ describe('completion, result and explanation', () => {
     openOffer('placeOrion');
     for (const el of root().querySelectorAll('*')) expect(el.children.length === 0 || el.tagName !== 'P' || el.querySelector('script') === null).toBe(true);
     expect(root().innerHTML).not.toContain('<script');
+  });
+});
+
+describe('equipment missions follow the current equipment (rulings)', () => {
+  const T = (id: MissionId) => mission(id).title;
+  const at = new Date('2026-01-15T10:00:00Z');
+  test.each([
+    ['saturnTwoScopes', 'saturn', EYE, '먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.'],
+    ['saturnTwoScopes', 'saturn', BINO, '먼저 위쪽의 장비 버튼으로 망원경을 골라 봐.'],
+    ['saturnTwoScopes', 'saturn', S70_20, "'장비 비교'를 눌러 배율이 두 배 넘게 다른 망원경이나 접안렌즈를 골라 봐."],
+    ['pleiadesTwoViews', 'pleiades', EYE, '먼저 위쪽의 장비 버튼으로 쌍안경을 골라 봐.'],
+    ['pleiadesTwoViews', 'pleiades', BINO, "'장비 비교'를 눌러 망원경을 골라 봐."],
+    ['pleiadesTwoViews', 'pleiades', S130_25, "'장비 비교'를 눌러 쌍안경을 골라 봐."],
+  ] as const)('%s with %s, equipment %j → "%s" inside the eyepiece screen', (id, target, eq, text) => {
+    make({ instant: at });
+    store.setEquipment(eq);
+    begin(id);
+    store.setTarget(target);
+    openObserve();
+    expect(hints()).toEqual({ bar: null, compare: null, observe: `${T(id)}: ${text}` });
+  });
+
+  test('changing the equipment while the eyepiece screen is open updates the line', () => {
+    make({ instant: at });
+    begin('pleiadesTwoViews');
+    store.setTarget('pleiades');
+    openObserve();
+    expect(observeHint).toBe(`${T('pleiadesTwoViews')}: 먼저 위쪽의 장비 버튼으로 쌍안경을 골라 봐.`);
+    store.setEquipment(BINO);
+    expect(observeHint).toBe(`${T('pleiadesTwoViews')}: '장비 비교'를 눌러 망원경을 골라 봐.`);
+  });
+});
+
+describe('onFound: the result shows right after saving (rulings)', () => {
+  test('found with a screen open calls onFound once; when it closes the screens the panel opens at once', async () => {
+    const onFound = vi.fn(() => {
+      otherScreen.closed();
+      if (observeOpen) closeObserve();
+    });
+    make({ instant: new Date('2026-01-15T10:00:00Z') }, { onFound });
+    begin('saturnTwoScopes', 0);
+    otherScreen.opened();
+    journal.add(DONE.saturnTwoScopes());
+    await flush();
+    expect(onFound).toHaveBeenCalledTimes(1);
+    expect(overlays.anyScreenOpen()).toBe(false);
+    expect(panel.isOpen()).toBe(true);
+    expect(root().querySelector('.mp-verdict')!.textContent).toBe('예상이 맞았어!');
+  });
+
+  test('found with no screen open (sky comparison) opens at once and does not need onFound to close anything', () => {
+    begin('placeOrion');
+    sc.begin(ORI, seoulState(), state({ place: saved('sydney') }));
+    journal.add(DONE.placeOrion());
+    expect(panel.isOpen()).toBe(true);
+    expect(sc.on).toBe(true);
   });
 });
