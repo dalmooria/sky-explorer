@@ -8,6 +8,7 @@ import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
 import { createKeyboardInput } from './input/keyboard';
 import { normalizePair } from './compare/compare';
+import { aimAtSubject, subjectSky } from './compare/subject';
 import { captureState, createRecordFactory, type RecordFactory } from './journal/capture';
 import { createJournalStore, type JournalStore, type SaveResult } from './journal/journal-store';
 import { checkReferences, type JournalRecord, type ObservationRecord, type SavedState } from './journal/record';
@@ -47,7 +48,7 @@ import { createTargetSheet } from './ui/target-sheet';
 import { createTelescopePrompt } from './ui/telescope-prompt';
 import { createToast, type Toast } from './ui/toast';
 import { visiblePanelRects, watchPanelRects } from './ui/panel-rects';
-import { createSkyCompare, objectParticle, SKY_COMPARE_TEXT, type SkyCompare } from './ui/sky-compare';
+import { createSkyCompare, objectParticle, SKY_COMPARE_TEXT, topicParticle, type SkyCompare } from './ui/sky-compare';
 import { createSkyCompareView } from './ui/sky-compare-view';
 import { travelTo } from './ui/travel';
 
@@ -145,6 +146,10 @@ export const SAME_EQUIPMENT_TEXT = '다른 장비를 골라야 비교할 수 있
 export const NOT_READY_TEXT = '아직 준비 중이야.';
 export const COMPARE_CLOSED_TEXT = '조건이 바뀌어서 비교를 닫았어.';
 export const SKY_COMPARE_BUSY_TEXT = '이미 비교하고 있어.';
+/** 도감의 "하늘에서 찾기"(별자리)가 하늘로 가지 않는 까닭. 새 문구, 사용자 확인 필요(세 문장 모두). */
+export const FIND_BELOW_TEXT = (name: string): string => `${name}${topicParticle(name)} 지금 여기서 땅 아래에 있어.`;
+export const FIND_BRIGHT_TEXT = '지금은 하늘이 밝아서 별자리를 찾기 어려워.';
+export const FIND_LOCKED_TEXT = '하늘 비교를 그만둔 뒤에 찾아볼 수 있어.';
 /** "이전 기록과 나란히"는 같은 대상의 두 관측 기록만(도감은 그 짝만 내민다). */
 export const NOT_SAME_TARGET_TEXT = '같은 대상의 기록끼리만 나란히 볼 수 있어.';
 
@@ -547,6 +552,8 @@ export function createApp(deps: AppDeps): App {
     returnFocus: () => hud.menuButton.focus(),
     onReplay: (record) => replay(record),
     onCompareRecords: (older, newer) => compareRecords(older, newer),
+    // 별자리를 키보드로 찾는 길(정보 시트는 아래에서 만든다: 누를 때에야 쓴다). 하늘 자료가 없으면 칸은 눌리지 않는다.
+    ...(deps.sky ? { onFindConstellation: (iau: string) => findConstellation(iau) } : {}),
   });
   disposers.push(() => journalScreen.destroy());
   const openJournal = () => journalScreen.open();
@@ -750,6 +757,39 @@ export function createApp(deps: AppDeps): App {
     sheet?.hide();
     info?.hide();
     skyCompare.start(aim, subject);
+  }
+  /**
+   * 도감의 "하늘에서 찾기": 지금 장소·순간에 그 별자리가 보이면 도감을 닫고 하늘 보기로 그 별자리를 가운데에 두고(시야각은 그대로)
+   * 그 별자리의 정보 시트를 연다(초점은 시트 안). 땅 아래, 밝은 하늘, 시선이 잠긴 하늘 비교면 알리고 도감에 머문다.
+   */
+  function findConstellation(iau: string): void {
+    if (!skyData || !infoSheet) return;
+    const c = skyData.constellations.find((x) => x.iau === iau);
+    if (!c) return;
+    const { place, instant } = store.get();
+    const subject = { type: 'constellation' as const, iau };
+    const s = subjectSky(subject, place, instant, skyData);
+    if (s.visibility === 'below') {
+      toast.show(FIND_BELOW_TEXT(c.nameKo));
+      return;
+    }
+    if (starVisibility(s.sunAltDeg) < SKY_TAP_MIN_VISIBILITY) {
+      toast.show(FIND_BRIGHT_TEXT);
+      return;
+    }
+    // 같은 주제의 하늘 비교는 시선을 잠근다: 시선을 옮기지 않는다
+    if (skyCompare?.active() && skyCompare.snapshot()?.aim === 'sameSubject') {
+      toast.show(FIND_LOCKED_TEXT);
+      return;
+    }
+    journalScreen.close();
+    const { view } = aimAtSubject(subject, place, instant, skyData, exp.state().view.fovDeg);
+    exp.setView(view, 'sky');
+    // 화면이 바뀌면 조율자가 시트를 닫으므로 시트는 마지막에 연다(메뉴·대상 시트·미션 패널과는 한 번에 하나)
+    menu?.close();
+    targetSheet.hide();
+    missionPanel?.close();
+    infoSheet.show([{ type: 'constellation', iau }]);
   }
   // ---- 다시 보기와 두 기록 나란히(작업 17)
   const knownConstellations = { constellations: new Set((deps.sky?.constellations ?? []).map((c) => c.iau)) as ReadonlySet<string> };

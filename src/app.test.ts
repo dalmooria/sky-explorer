@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
+import { createApp, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
 import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
@@ -27,6 +27,7 @@ import shippedStars from '../public/data/stars.v1.json';
 import { loadSkyData } from './data/load';
 import { placeById } from './data/places';
 import { aimAtSubject } from './compare/subject';
+import { constellationSky } from './sky/constellation-geometry';
 import { firstTarget } from './ui/first-guide';
 import { DATA_VERSION, type ComparisonRecord, type FoundRecord, type JournalRecord, type ObservationRecord, type SavedState } from './journal/record';
 import { renderEyepiece } from './observe/render-eyepiece';
@@ -3261,6 +3262,124 @@ describe('createApp: 미션 (task 18)', () => {
     expect(app.skyCompare!.active()).toBe(true);
     app.skyCompare!.stop();
     expect(barShown()).toBe(false);
+  });
+});
+
+describe('createApp: 도감의 "하늘에서 찾기" (fix wave C, 14)', () => {
+  let realSky: SkyData;
+  const SEOUL = placeById('seoul')!;
+  const NIGHT = new Date('2026-01-15T12:00:00Z'); // 서울 21:00
+  const NOON = new Date('2026-01-15T03:00:00Z'); // 서울 12:00
+
+  beforeEach(async () => {
+    realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+    fake = fakeScene();
+    storage = memoryStorage();
+    rafQueue = [];
+    app = createApp({
+      scene: fake.scene,
+      canvas: canvas as HTMLCanvasElement,
+      skyStars: STARS,
+      sky: realSky,
+      storage,
+      matchMedia: null,
+      now: () => NOW,
+      requestFrame: (cb) => rafQueue.push(cb),
+      cancelFrame: () => void (rafQueue = []),
+      observe: { createContext: () => createFakeContext().ctx, canvasSize: () => ({ width: 300, height: 300 }) },
+      map: { createContext: () => ({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() }) as unknown as CanvasRenderingContext2D, mapArea: () => ({ width: 360, height: 180 }) },
+    });
+    app.store.setPlace(SEOUL);
+    app.store.setInstant(NIGHT);
+  });
+
+  const nameOf = (iau: string) => realSky.constellations.find((c) => c.iau === iau)!.nameKo;
+  /** 메뉴 → 도감 → 별자리 → 그 별자리 칸(기록이 없어 "하늘에서 찾기" 단추). */
+  function findFromJournal(iau: string): void {
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('도감', q('.menu-sheet')));
+    expect(app.journalScreen.isOpen()).toBe(true);
+    click(byText('별자리', q('.journal-screen')));
+    const cell = byText(`${nameOf(iau)} 하늘에서 찾기`, q('.journal-screen'));
+    expect(cell).toBeDefined();
+    cell.focus();
+    click(cell);
+  }
+  const toastText = () => (q('.toast-box').hidden ? '' : q('.toast-box').textContent);
+  const sheet = () => q('.info-sheet');
+
+  test('success: the journal closes, the sky view turns to the constellation\'s centre (within 1°) keeping the field of view, and its sheet is open with focus inside', () => {
+    const fov = app.explorer.state().view.fovDeg;
+    expect(app.explorer.state().mode).toBe('walk');
+    findFromJournal('Ori');
+    expect(app.journalScreen.isOpen()).toBe(false);
+    const st = app.explorer.state();
+    expect(st.mode).toBe('sky');
+    expect(st.view.fovDeg).toBe(fov);
+    const c = constellationSky(realSky.constellations.find((x) => x.iau === 'Ori')!, realSky, SEOUL, NIGHT).centre;
+    expect(c.altDeg).toBeGreaterThan(0);
+    expect(c.altDeg).toBeLessThan(85);
+    const DEG = Math.PI / 180;
+    const cosD = Math.sin(st.view.altDeg * DEG) * Math.sin(c.altDeg * DEG) + Math.cos(st.view.altDeg * DEG) * Math.cos(c.altDeg * DEG) * Math.cos((st.view.azDeg - c.azDeg) * DEG);
+    expect(Math.acos(Math.min(1, cosD)) / DEG).toBeLessThan(1);
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    expect(sheet().hidden).toBe(false);
+    expect(sheet().querySelector('.is-name')!.textContent).toBe('오리온자리');
+    const record = byText('도감에 기록', sheet());
+    expect(record).toBeDefined();
+    expect(record.hidden).toBe(false);
+    expect(sheet().contains(document.activeElement)).toBe(true);
+  });
+
+  test('Crux from Seoul is below the horizon: "남십자자리는 지금 여기서 땅 아래에 있어." and the journal stays open', () => {
+    const view = { ...app.explorer.state().view };
+    findFromJournal('Cru');
+    expect(nameOf('Cru')).toBe('남십자자리');
+    expect(toastText()).toBe('남십자자리는 지금 여기서 땅 아래에 있어.');
+    expect(app.journalScreen.isOpen()).toBe(true);
+    expect(app.explorer.state().view).toEqual(view);
+    expect(app.overlays.isOpen('info-sheet')).toBe(false);
+  });
+
+  test('the topic particle follows the name (은 after a final consonant, 는 otherwise)', () => {
+    expect(FIND_BELOW_TEXT('남십자자리')).toBe('남십자자리는 지금 여기서 땅 아래에 있어.');
+    expect(FIND_BELOW_TEXT('북극성')).toBe('북극성은 지금 여기서 땅 아래에 있어.');
+  });
+
+  test('a daytime instant: "지금은 하늘이 밝아서 별자리를 찾기 어려워." and the journal stays open (Ursa Minor is up but the sky is bright)', () => {
+    app.store.setInstant(NOON);
+    expect(starVisibility(bodyState('sun', SEOUL, NOON).horizontal.altDeg)).toBeLessThan(SKY_TAP_MIN_VISIBILITY);
+    findFromJournal('UMi');
+    expect(toastText()).toBe('지금은 하늘이 밝아서 별자리를 찾기 어려워.');
+    expect(app.journalScreen.isOpen()).toBe(true);
+    expect(app.overlays.isOpen('info-sheet')).toBe(false);
+  });
+
+  test('an active same-subject sky comparison (look locked): "하늘 비교를 그만둔 뒤에 찾아볼 수 있어." and nothing turns', () => {
+    app.skyCompare!.start('sameSubject', { type: 'constellation', iau: 'Ori' });
+    expect(app.skyCompare!.active()).toBe(true);
+    const view = { ...app.explorer.state().view };
+    findFromJournal('UMi');
+    expect(toastText()).toBe('하늘 비교를 그만둔 뒤에 찾아볼 수 있어.');
+    expect(app.journalScreen.isOpen()).toBe(true);
+    expect(app.explorer.state().view).toEqual(view);
+    expect(app.overlays.isOpen('info-sheet')).toBe(false);
+  });
+
+  test('a constellation with records: the expanded list\'s "하늘에서 찾기" does the same', () => {
+    expect(app.journal.add(app.records.found('Ori')).ok).toBe(true);
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('도감', q('.menu-sheet')));
+    click(byText('별자리', q('.journal-screen')));
+    click(byText('오리온자리 기록 1개', q('.journal-screen')));
+    click(byText('하늘에서 찾기', q('.journal-screen .js-records-head')));
+    expect(app.journalScreen.isOpen()).toBe(false);
+    expect(sheet().querySelector('.is-name')!.textContent).toBe('오리온자리');
   });
 });
 

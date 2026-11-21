@@ -127,6 +127,8 @@ function hasFinalConsonant(word: string): boolean {
 export const objectParticle = (word: string): '을' | '를' => (hasFinalConsonant(word) ? '을' : '를');
 /** 주격 조사 "이/가". */
 export const subjectParticle = (word: string): '이' | '가' => (hasFinalConsonant(word) ? '이' : '가');
+/** 보조사 "은/는". */
+export const topicParticle = (word: string): '은' | '는' => (hasFinalConsonant(word) ? '은' : '는');
 
 /** 현지 일시 YYYY-MM-DD HH:mm (compare-screen 의 것과 같은 모양). */
 function localText(s: SavedState): string {

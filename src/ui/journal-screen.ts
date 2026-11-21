@@ -26,6 +26,11 @@ export interface JournalScreenDeps {
   onReplay?(record: JournalRecord): void;
   /** 없으면 "이전 기록과 나란히"를 만들지 않는다. (바로 앞의 관측, 이 관측) */
   onCompareRecords?(older: ObservationRecord, newer: ObservationRecord): void;
+  /**
+   * "별자리"의 "하늘에서 찾기"(키보드로 별자리에 닿는 길): 기록이 없는 칸은 이 단추가 되고, 기록이 있는 칸은 펼친 목록의 머리에 이 단추가 있다.
+   * 없으면 기록이 없는 칸은 지금처럼 눌리지 않는다.
+   */
+  onFindConstellation?(iau: string): void;
   /** 눌린 그 호출 안에서 한 번 부른다(브라우저가 내려받기를 허락하도록). 기본: downloadTextFile. */
   download?(fileName: string, text: string): void;
   /** 기본: file.text(). */
@@ -45,6 +50,8 @@ export const FULL_NOTICE = '저장 공간이 가득 찼어. 기록을 지우거�
 export const unreadableNotice = (n: number): string => `읽을 수 없는 기록 ${n}개가 저장돼 있어. 내보내기 파일에는 들어 있지 않아.`;
 export const BROKEN_NOTICE = '저장된 도감을 읽지 못했어. 새로 시작할게.';
 export const MY_LOCATION_NOTICE = '내 위치로 남긴 기록에는 대략의 위치와 시간대가 들어 있어.';
+/** 별자리 칸의 둘째 줄과 펼친 목록의 단추. */
+export const FIND_IN_SKY_TEXT = '하늘에서 찾기';
 const PAGE = 50;
 
 /** Blob 과 임시 a[download] 로 내려받는다. 주소는 30초 뒤에 해제한다. 네트워크는 쓰지 않는다. */
@@ -315,14 +322,33 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     return wrap;
   }
 
+  /** "하늘에서 찾기" 단추(별자리 칸에서만, 앱이 길을 줄 때만). */
+  function findButton(id: string): HTMLButtonElement | null {
+    const find = deps.onFindConstellation;
+    if (!find) return null;
+    const b = fk(button('ctl-btn js-find-btn', FIND_IN_SKY_TEXT), `find:${id}`);
+    b.addEventListener('click', () => find(id));
+    return b;
+  }
+
   function gridEl(prefix: string, cells: { id: string; nameKo: string; records: JournalRecord[] }[]): HTMLElement {
     const wrap = div('js-section');
     const grid = div('js-grid');
-    let open: { nameKo: string; key: string; records: JournalRecord[] } | null = null;
+    const findable = prefix === 'constellations' ? deps.onFindConstellation : undefined;
+    let open: { id: string; nameKo: string; key: string; records: JournalRecord[] } | null = null;
     for (const c of cells) {
       const key = `${prefix}:${c.id}`;
       const name = text('span', 'js-cell-name', c.nameKo);
       if (c.records.length === 0) {
+        if (findable) {
+          // 기록이 없는 별자리: 이름과 작은 둘째 줄 "하늘에서 찾기"의 단추
+          const id = c.id;
+          const b = fk(button('ctl-btn js-cell js-find', ''), `cell:${key}`);
+          b.append(name, document.createTextNode(' '), text('span', 'js-cell-find', FIND_IN_SKY_TEXT));
+          b.addEventListener('click', () => findable(id));
+          grid.append(b);
+          continue;
+        }
         const el = div('js-cell js-empty');
         el.append(name);
         grid.append(el);
@@ -332,7 +358,7 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
       b.append(name, document.createTextNode(' '), text('span', 'js-cell-count', `기록 ${c.records.length}개`));
       const isExpanded = expanded === key;
       b.setAttribute('aria-expanded', String(isExpanded));
-      if (isExpanded) open = { nameKo: c.nameKo, key, records: c.records };
+      if (isExpanded) open = { id: c.id, nameKo: c.nameKo, key, records: c.records };
       b.addEventListener('click', () => {
         expanded = expanded === key ? null : key;
         shown.delete(key);
@@ -345,7 +371,11 @@ export function createJournalScreen(deps: JournalScreenDeps): JournalScreen {
     wrap.append(grid);
     if (open) {
       const panel = div('js-records');
-      panel.append(text('h3', 'js-records-title', open.nameKo), listEl(open.key, open.records));
+      const findBtn = prefix === 'constellations' ? findButton(open.id) : null;
+      const head = div('js-records-head');
+      head.append(text('h3', 'js-records-title', open.nameKo));
+      if (findBtn) head.append(findBtn);
+      panel.append(head, listEl(open.key, open.records));
       wrap.append(panel);
     }
     return wrap;

@@ -75,9 +75,10 @@ let win: Window;
 let sceneActive: boolean[];
 const onReplay = vi.fn();
 const onCompareRecords = vi.fn();
+const onFindConstellation = vi.fn((_iau: string) => {});
 const NOW = new Date('2026-11-22T03:00:00.000Z');
 
-function build(opts: { records?: JournalRecord[]; failWrites?: boolean; storageInit?: Record<string, string>; replay?: boolean; compare?: boolean } = {}): void {
+function build(opts: { records?: JournalRecord[]; failWrites?: boolean; storageInit?: Record<string, string>; replay?: boolean; compare?: boolean; find?: boolean } = {}): void {
   storage = memoryStorage({ failWrites: opts.failWrites });
   for (const [k, v] of Object.entries(opts.storageInit ?? {})) storage.data.set(k, v);
   if (opts.records) storage.data.set(JOURNAL_KEY, JSON.stringify({ v: 1, records: opts.records }));
@@ -91,6 +92,7 @@ function build(opts: { records?: JournalRecord[]; failWrites?: boolean; storageI
   screen = createJournalScreen({
     container: document.body, journal, overlays, constellations: CONSTS, toast, download, readFile, now: () => NOW, win,
     onReplay: opts.replay === false ? undefined : onReplay, onCompareRecords: opts.compare === false ? undefined : onCompareRecords,
+    ...(opts.find ? { onFindConstellation } : {}),
     returnFocus: () => trigger.focus(),
   });
 }
@@ -980,3 +982,86 @@ describe('short screens (CSS)', () => {
     expect(first.textContent).toBe(root().querySelector('.js-notice')!.textContent);
   });
 });
+
+describe('"하늘에서 찾기": a keyboard way to a constellation in the sky (fix wave C, 14)', () => {
+  const findCell = (name: string) => cells().find((c) => c.querySelector('.js-cell-name')?.textContent === name)!;
+
+  test('with the dep, every constellation cell without records is a button: the name and a small second line "하늘에서 찾기"; pressing it calls the dep with that iau', () => {
+    build({ find: true, records: [found('Ori')] });
+    screen.open('constellations');
+    const empty = cells().filter((c) => !c.textContent!.includes('기록'));
+    expect(empty).toHaveLength(87);
+    for (const c of empty) {
+      expect(c.tagName).toBe('BUTTON');
+      expect(c.classList.contains('ctl-btn')).toBe(true);
+      expect(c.getAttribute('aria-expanded')).toBeNull();
+      expect(c.querySelector('.js-cell-find')!.textContent).toBe('하늘에서 찾기');
+    }
+    const umi = findCell('작은곰자리');
+    expect(umi.textContent).toBe('작은곰자리 하늘에서 찾기');
+    click(umi);
+    expect(onFindConstellation).toHaveBeenCalledTimes(1);
+    expect(onFindConstellation).toHaveBeenCalledWith('UMi');
+    // 기록이 있는 칸은 그대로(펼치기)
+    const ori = findCell('오리온자리');
+    expect(ori.textContent).toBe('오리온자리 기록 1개');
+    expect(ori.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('a cell with records keeps expanding; its open list has a "하늘에서 찾기" button in the header that calls the dep', () => {
+    build({ find: true, records: [found('Ori')] });
+    screen.open('constellations');
+    click(findCell('오리온자리'));
+    expect(onFindConstellation).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(1);
+    const head = root().querySelector('.js-records-head')!;
+    expect(head.querySelector('.js-records-title')!.textContent).toBe('오리온자리');
+    const b = btn('하늘에서 찾기', head)!;
+    expect(b.classList.contains('ctl-btn')).toBe(true);
+    click(b);
+    expect(onFindConstellation).toHaveBeenCalledWith('Ori');
+  });
+
+  test('keyboard: the empty cell is a real <button type="button"> in the tab order, so Enter and Space activate it', () => {
+    build({ find: true });
+    screen.open('constellations');
+    const c = findCell('오리온자리') as HTMLButtonElement;
+    expect(c.type).toBe('button');
+    expect(c.disabled).toBe(false);
+    expect(c.tabIndex).toBe(0);
+    c.focus();
+    expect(document.activeElement).toBe(c);
+    // jsdom 은 Enter 로 click 을 만들지 않는다: 버튼의 기본 동작(click)을 부른다
+    c.click();
+    expect(onFindConstellation).toHaveBeenCalledWith('Ori');
+  });
+
+  test('without the dep the empty cells stay inert (not buttons) and the expanded list has no find button', () => {
+    build({ records: [found('Ori')] });
+    screen.open('constellations');
+    const umi = findCell('작은곰자리');
+    expect(umi.tagName).not.toBe('BUTTON');
+    expect(umi.textContent).toBe('작은곰자리');
+    click(findCell('오리온자리'));
+    expect(btn('하늘에서 찾기')).toBeUndefined();
+  });
+
+  test('the targets section is unchanged: empty target cells are never find buttons', () => {
+    build({ find: true });
+    screen.open('targets');
+    for (const c of cells()) expect(c.tagName).not.toBe('BUTTON');
+    expect(btn('하늘에서 찾기')).toBeUndefined();
+  });
+
+  test('names are text: a constellation name with markup is not parsed', () => {
+    const hostile: Constellation[] = [{ iau: 'Xxx', nameKo: '<b id="evil">나쁜자리</b>', lines: [] }];
+    storage = memoryStorage();
+    journal = createJournalStore({ storage });
+    overlays = createOverlays({ container: document.body, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+    screen = createJournalScreen({ container: document.body, journal, overlays, constellations: hostile, toast: { show: vi.fn(), destroy: vi.fn() }, win: window, onFindConstellation });
+    screen.open('constellations');
+    expect(root().querySelector('#evil')).toBeNull();
+    expect(cells()[0].querySelector('.js-cell-name')!.textContent).toBe('<b id="evil">나쁜자리</b>');
+  });
+});
+
