@@ -81,6 +81,17 @@ describe('실제 시야', () => {
   });
 });
 
+describe('맨눈의 관례값', () => {
+  test('구경 7, 사출동공 7, 집광력 1, 분해능과 가장 작은 세부 120', () => {
+    const r = o(NAKED_EYE);
+    expect(r.apertureMm).toBe(7);
+    expect(r.exitPupilMm).toBe(7);
+    expect(r.lightGrasp).toBe(1);
+    expect(r.resolutionArcsec).toBe(120);
+    expect(r.smallestDetailArcsec).toBe(120);
+  });
+});
+
 describe('가장 작은 세부 (R4)', () => {
   test('값', () => {
     expect(o(NAKED_EYE).smallestDetailArcsec).toBeCloseTo(120, 6);

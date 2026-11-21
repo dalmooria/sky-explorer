@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import type { Equipment } from './equipment';
 import {
   BINOCULARS, EYEPIECES, NAKED_EYE, SCOPES, allEquipment, defaultEquipmentFor, equipmentLabel,
   equipmentShortLabel, eyepiecesFor, isValidEquipment,
@@ -84,6 +85,20 @@ describe('이름표 (R11)', () => {
     expect(equipmentShortLabel(NAKED_EYE)).toBe('맨눈');
     expect(equipmentShortLabel({ kind: 'binocular', binocularId: 'cometron-7x50' })).toBe('쌍안경');
     expect(equipmentShortLabel(defaultEquipmentFor('starsense-130'))).toBe('130mm');
+  });
+});
+
+describe('깨진 장비의 이름표', () => {
+  test('isValidEquipment가 거르는 값은 맨눈으로 표시한다', () => {
+    const bad = [
+      { kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'astromaster-10mm' },
+      { kind: 'scope', scopeId: '없음', eyepieceId: 'x' },
+      { kind: 'binocular', binocularId: '없음' },
+    ] as unknown as Equipment[];
+    for (const e of bad) {
+      expect(equipmentLabel(e)).toBe('맨눈');
+      expect(equipmentShortLabel(e)).toBe('맨눈');
+    }
   });
 });
 

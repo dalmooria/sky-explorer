@@ -136,7 +136,7 @@ export function allEquipment(): Equipment[] {
 }
 
 export function equipmentLabel(e: Equipment): string {
-  if (e.kind === 'eye') return '맨눈';
+  if (e.kind === 'eye' || !isValidEquipment(e)) return '맨눈';
   if (e.kind === 'binocular') return binocularById(e.binocularId)?.nameKo ?? '쌍안경';
   const s = scopeById(e.scopeId);
   const ep = eyepieceById(e.eyepieceId);
@@ -144,7 +144,7 @@ export function equipmentLabel(e: Equipment): string {
 }
 
 export function equipmentShortLabel(e: Equipment): string {
-  if (e.kind === 'eye') return '맨눈';
+  if (e.kind === 'eye' || !isValidEquipment(e)) return '맨눈';
   if (e.kind === 'binocular') return binocularById(e.binocularId)?.shortKo ?? '쌍안경';
   return scopeById(e.scopeId)?.shortKo ?? '망원경';
 }

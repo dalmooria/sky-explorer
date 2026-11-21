@@ -54,7 +54,8 @@ export function opticsOf(e: Equipment): OpticsResult {
     return {
       ...fromAperture(EYE_PUPIL_MM, 1),
       trueFovDeg: EYE_FIELD_DEG, trueFovBasis: 'assumed',
-      // 맨눈의 값은 규칙(R3)으로 고정한다.
+      // 맨눈의 값은 관례값이다: 구경 = 동공 7 mm, 사출동공 7, 집광력 1, 배율 1, 분해능 = 눈의 시력 120″.
+      resolutionArcsec: EYE_ACUITY_ARCSEC,
       limitingMag: EYE_LIMIT_MAG, maxUsefulMagnification: 1, overMagnified: false,
       orientation: 'upright',
     };
