@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderReferenceTable } from '../src/observe/reference-table.ts';
 
@@ -29,10 +30,17 @@ describe('observing reference document', () => {
     expect(block.match(/^\| 맨눈 \|/gm)).toHaveLength(4);
   });
 
+  it('has the owner check list and the cited Epsilon Lyrae override, without the unsourced remark', () => {
+    expect(doc).toContain('## 확인할 것');
+    expect(doc).toContain('출처에 맞춰 고침');
+    expect(doc).toContain('virtually disappear');
+    expect(doc).not.toContain('눈이 좋으면');
+  });
+
   it('is what the printing tool prints', () => {
-    const out = execFileSync(process.execPath, [new URL('./print-reference-table.mjs', import.meta.url).pathname], {
+    const out = execFileSync(process.execPath, [fileURLToPath(new URL('./print-reference-table.mjs', import.meta.url))], {
       encoding: 'utf8',
-      cwd: new URL('..', import.meta.url).pathname,
+      cwd: fileURLToPath(new URL('..', import.meta.url)),
     });
     expect(out.trim()).toBe(tableBlock().trim());
   }, 60000);

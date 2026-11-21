@@ -19,24 +19,24 @@ d는 "그 장비로 가까이 붙은 두 점을 따로 알아볼 수 있는 가�
 
 | 대상 | 단계 | 규칙 | 근거 |
 | --- | --- | --- | --- |
-| 달 | 원판의 크기 | 각지름 ÷ 보이는 시야 | 계산 |
+| 달 | 원판의 크기 | 각지름 ÷ 보이는 시야 | 계산(시야를 시야 조리개 식으로 구했거나 제조사가 적은 장비) 또는 근사(겉보기 시야를 가정한 장비) |
 | 달 | 무늬의 가장 작은 크기 | max(d, 달 지도 한 칸의 각크기). 지도 한 칸은 경도 2도이고 원판 가운데에서 각지름 ÷ 57.3이다(0.5도 달이면 약 31.4″). 칸이 d보다 거칠면 "지도가 더 거칠다" | 근사 |
 | 토성 | 점 | 고리의 긴 지름 < d | 근사 |
-| 토성 | 귀(길쭉) | 긴 지름 ≥ d 이고, 고리와 원판 사이의 틈 < d 이거나 고리의 짧은 지름 < d | 근사. 50mm·25배 이상이면 고리가 보인다는 제조사 안내와 맞아 그 문장을 '출처 있음'으로 함께 단다 |
+| 토성 | 귀(길쭉) | 긴 지름 ≥ d 이고, 고리와 원판 사이의 틈 < d 이거나 고리의 짧은 지름 < d | 근사. 짧은 지름이 d보다 작으면(고리가 거의 옆으로 선 때) "고리가 옆으로 서 있어서 거의 안 보여."를 '출처 있음'으로 단다. 그렇지 않을 때 50mm·25배 이상이면 "고리가 보인다"를 '출처 있음'으로 단다(귀, 고리가 따로, 카시니 간극 모두) |
 | 토성 | 고리가 따로 | 틈 ≥ d 이고 짧은 지름 ≥ d | 근사 |
 | 토성 | 카시니 간극 | 고리가 따로 보이고, 간극의 폭 ≥ 분해능(138 ÷ 구경), 배율 ≥ 100, 기울기 ≥ 8도 | 가정 |
 | 이중성 | 갈라짐 | 간격 ≥ d | 근사 |
 | 이중성 | 길쭉 | d ÷ 2 ≤ 간격 < d | 가정 |
 | 이중성 | 한 별 | 간격 < d ÷ 2 | 근사 |
-| 산개성단 | 보이는 별의 수 | 성단 안(중심에서 긴 축의 절반 이내), 보이는 시야 안, 등급이 지금의 한계 등급 이하인 별 | 계산 |
-| 산개성단 | 시야에 다 들어오는가 | 성단의 긴 축 ≤ 보이는 시야 | 계산 |
-| 산개성단 | 자료의 한계 | 한계 등급 > 자료가 빠짐없이 담은 등급(주변 별이 있으면 8.0, 없으면 6.5) | 계산 |
+| 산개성단 | 보이는 별의 수 | 성단 안(중심에서 긴 축의 절반 이내. 크기를 모르면 0.5도 이내), 보이는 시야 안, 등급이 지금의 한계 등급 이하인 별. 자료의 한계에 걸리면 "이 수 이상" | 근사 |
+| 산개성단 | 시야에 다 들어오는가 | 성단의 긴 축 ≤ 보이는 시야 | 계산(시야가 계산이고 성단의 크기가 출처에서 온 경우) 또는 근사 |
+| 산개성단 | 자료의 한계 | 한계 등급 > 자료가 빠짐없이 담은 등급(주변 별이 있으면 8.0, 없으면 6.5) | 근사 |
 
 토성의 길이는 고리 치수(NASA NSSDCA)에서 나온다. 고리 긴 지름 × (B 고리 안쪽 가장자리 − 토성 반지름) ÷ (2 × A 고리 바깥 가장자리)가 틈이고, 긴 지름 × (카시니 간극 바깥 − 안쪽) ÷ (2 × A 고리 바깥 가장자리)가 간극의 폭이다. 고리의 짧은 지름은 긴 지름 × |sin 기울기|다. 이중성의 간격은 각 짝별을 잰 기준 별에서의 간격이고, 시야 안인지는 주별에서의 위치를 방향각으로 더해 구한다.
 
 ## 기준표
 
-아래 표는 달 0.5도, 토성 고리 긴 지름 40″와 기울기 20도, 실제 크기(확대 1), 어두운 밤의 한계 등급을 기준으로 한다.
+아래 표는 달 0.5도, 토성 고리 긴 지름 40″와 기울기 20도, 실제 크기(확대 1)를 기준으로 한다. 성단은 어두운 밤의 기준 한계 등급(맨눈 6.5)으로 센 것이다. 화면은 하늘이 밝은 만큼 줄어든 한계 등급으로 센다. 이중성은 5개 모두 실었다. 단계의 기준이 되는 계산은 "계산"이 아니라 d, 한계 등급, 가정한 시야를 쓰는 한 "근사"다.
 
 <!-- 기준표 시작 -->
 ### 달 (각지름 0.5°)
@@ -73,39 +73,39 @@ d는 "그 장비로 가까이 붙은 두 점을 따로 알아볼 수 있는 가�
 | 125mm 복합 망원경 · 25mm | 2.40 | 1.10 | 50 | 고리가 따로 | 4.64 | 0.71 |
 | 125mm 복합 망원경 · X-Cel LX 9mm | 1.10 | 1.10 | 139 | 고리가 따로 | 4.64 | 0.71 |
 
-### 이중성 (실제 크기, 칸마다 그 짝별이 시야 안이면 그대로, 밖이면 "시야 밖"을 덧붙임)
+### 이중성 (실제 크기. 짝별이 시야 밖이면 "시야 밖"을 덧붙임)
 
-| 장비 | d(″) | 알비레오 B (34.3″) | 미자르와 알코르 B (14.4″) | 미자르와 알코르 Alcor (715.5″) | 거문고자리 엡실론 ε¹ B (2.1″) | 거문고자리 엡실론 ε² C (210.9″) | 거문고자리 엡실론 ε² D (2.4″) |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 맨눈 | 120.00 | 한 별 | 한 별 | 갈라짐 | 한 별 | 갈라짐 | 한 별 |
-| 쌍안경 7x50 | 17.14 | 갈라짐 | 길쭉 | 갈라짐 | 한 별 | 갈라짐 | 한 별 |
-| 70mm 굴절 망원경 · 20mm | 2.67 | 갈라짐 | 갈라짐 | 갈라짐 | 길쭉 | 갈라짐 | 길쭉 |
-| 70mm 굴절 망원경 · 10mm | 1.97 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
-| 70mm 굴절 망원경 · X-Cel LX 9mm | 1.97 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
-| 130mm 반사 망원경 · 25mm | 4.62 | 갈라짐 | 갈라짐 | 갈라짐 | 한 별 | 갈라짐 | 길쭉 |
-| 130mm 반사 망원경 · 10mm | 1.85 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
-| 130mm 반사 망원경 · X-Cel LX 9mm | 1.66 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
-| 203mm 반사 망원경 · 25mm | 2.50 | 갈라짐 | 갈라짐 | 갈라짐 | 길쭉 | 갈라짐 | 길쭉 |
-| 203mm 반사 망원경 · X-Cel LX 9mm | 0.90 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
-| 125mm 복합 망원경 · 25mm | 2.40 | 갈라짐 | 갈라짐 | 갈라짐 | 길쭉 | 갈라짐 | 갈라짐 |
-| 125mm 복합 망원경 · X-Cel LX 9mm | 1.10 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
+| 장비 | d(″) | 알비레오 B (34.3″) | 미자르와 알코르 B (14.4″) | 미자르와 알코르 Alcor (715.5″) | 거문고자리 엡실론 ε¹ B (2.1″) | 거문고자리 엡실론 ε² C (210.9″) | 거문고자리 엡실론 ε² D (2.4″) | 알마크 BC (8.3″) | 남십자자리 알파 B (3.5″) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 맨눈 | 120.00 | 한 별 | 한 별 | 갈라짐 | 한 별 | 한 별 | 한 별 | 한 별 | 한 별 |
+| 쌍안경 7x50 | 17.14 | 갈라짐 | 길쭉 | 갈라짐 | 한 별 | 갈라짐 | 한 별 | 한 별 | 한 별 |
+| 70mm 굴절 망원경 · 20mm | 2.67 | 갈라짐 | 갈라짐 | 갈라짐 | 길쭉 | 갈라짐 | 길쭉 | 갈라짐 | 갈라짐 |
+| 70mm 굴절 망원경 · 10mm | 1.97 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
+| 70mm 굴절 망원경 · X-Cel LX 9mm | 1.97 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
+| 130mm 반사 망원경 · 25mm | 4.62 | 갈라짐 | 갈라짐 | 갈라짐 | 한 별 | 갈라짐 | 길쭉 | 갈라짐 | 길쭉 |
+| 130mm 반사 망원경 · 10mm | 1.85 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
+| 130mm 반사 망원경 · X-Cel LX 9mm | 1.66 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
+| 203mm 반사 망원경 · 25mm | 2.50 | 갈라짐 | 갈라짐 | 갈라짐 | 길쭉 | 갈라짐 | 길쭉 | 갈라짐 | 갈라짐 |
+| 203mm 반사 망원경 · X-Cel LX 9mm | 0.90 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
+| 125mm 복합 망원경 · 25mm | 2.40 | 갈라짐 | 갈라짐 | 갈라짐 | 길쭉 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
+| 125mm 복합 망원경 · X-Cel LX 9mm | 1.10 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 | 갈라짐 |
 
-### 산개성단 (플레이아데스, 어두운 밤의 한계 등급)
+### 산개성단 (플레이아데스, 어두운 밤의 기준 한계 등급)
 
 | 장비 | 한계 등급 | 보이는 별의 수 | 성단이 시야에 다 들어옴 | 자료의 한계 |
 | --- | --- | --- | --- | --- |
-| 맨눈 | 6.5 | 15 | 예 | 아니오 |
-| 쌍안경 7x50 | 11.0 | 25 | 예 | 예 |
-| 70mm 굴절 망원경 · 20mm | 11.7 | 13 | 아니오 | 예 |
-| 70mm 굴절 망원경 · 10mm | 11.7 | 2 | 아니오 | 예 |
-| 70mm 굴절 망원경 · X-Cel LX 9mm | 11.7 | 2 | 아니오 | 예 |
-| 130mm 반사 망원경 · 25mm | 13.1 | 23 | 아니오 | 예 |
-| 130mm 반사 망원경 · 10mm | 13.1 | 6 | 아니오 | 예 |
-| 130mm 반사 망원경 · X-Cel LX 9mm | 13.1 | 9 | 아니오 | 예 |
-| 203mm 반사 망원경 · 25mm | 14.0 | 12 | 아니오 | 예 |
-| 203mm 반사 망원경 · X-Cel LX 9mm | 14.0 | 2 | 아니오 | 예 |
-| 125mm 복합 망원경 · 25mm | 13.0 | 11 | 아니오 | 예 |
-| 125mm 복합 망원경 · X-Cel LX 9mm | 13.0 | 2 | 아니오 | 예 |
+| 맨눈 | 6.5 | 15개 | 예 | 아니오 |
+| 쌍안경 7x50 | 11.0 | 25개 이상 (자료의 한계) | 예 | 예 |
+| 70mm 굴절 망원경 · 20mm | 11.7 | 13개 이상 (자료의 한계) | 아니오 | 예 |
+| 70mm 굴절 망원경 · 10mm | 11.7 | 2개 이상 (자료의 한계) | 아니오 | 예 |
+| 70mm 굴절 망원경 · X-Cel LX 9mm | 11.7 | 2개 이상 (자료의 한계) | 아니오 | 예 |
+| 130mm 반사 망원경 · 25mm | 13.1 | 23개 이상 (자료의 한계) | 아니오 | 예 |
+| 130mm 반사 망원경 · 10mm | 13.1 | 6개 이상 (자료의 한계) | 아니오 | 예 |
+| 130mm 반사 망원경 · X-Cel LX 9mm | 13.1 | 9개 이상 (자료의 한계) | 아니오 | 예 |
+| 203mm 반사 망원경 · 25mm | 14.0 | 12개 이상 (자료의 한계) | 아니오 | 예 |
+| 203mm 반사 망원경 · X-Cel LX 9mm | 14.0 | 2개 이상 (자료의 한계) | 아니오 | 예 |
+| 125mm 복합 망원경 · 25mm | 13.0 | 11개 이상 (자료의 한계) | 아니오 | 예 |
+| 125mm 복합 망원경 · X-Cel LX 9mm | 13.0 | 2개 이상 (자료의 한계) | 아니오 | 예 |
 <!-- 기준표 끝 -->
 
 ## 확대 16에서 그릴 수 있는가
@@ -118,19 +118,32 @@ d는 "그 장비로 가까이 붙은 두 점을 따로 알아볼 수 있는 가�
 
 | 물음 | 출처와 문장 | 이 표에서의 쓰임 |
 | --- | --- | --- |
-| 고리가 보이는 장비 | Celestron, [The Ultimate Guide to Observing Saturn](https://www.celestron.com/blogs/knowledgebase/the-ultimate-guide-to-observing-saturn): "A small telescope with an aperture of at least 50mm and a modest power of 25x is sufficient to reveal Saturn's rings and its brightest moon, Titan." 또 "With a smaller aperture telescope, you can see the rings as a small, cream-colored oval encircling the planet." | 출처 있음. 50mm·25배 이상이면 점이 아니다. 작은 장비에서는 고리가 타원으로 보인다는 문장은 '귀(길쭉)' 단계와 맞다 |
+| 고리가 보이는 장비 | Celestron, [The Ultimate Guide to Observing Saturn](https://www.celestron.com/blogs/knowledgebase/the-ultimate-guide-to-observing-saturn): "A small telescope with an aperture of at least 50mm and a modest power of 25x is sufficient to reveal Saturn's rings and its brightest moon, Titan." 또 "With a smaller aperture telescope, you can see the rings as a small, cream-colored oval encircling the planet." | 출처 있음. 50mm·25배 이상이면 점이 아니다. 단, 고리가 옆으로 서 있을 때는 아래 문장이 우선이라 이 인용을 달지 않는다 |
+| 고리가 옆으로 설 때 | 같은 글: "By 2025, the rings will appear edge-on and, due to their thinness, will virtually disappear, leaving Saturn looking like a lonely orb." | 출처 있음. 짧은 지름이 d보다 작으면 "고리가 옆으로 서 있어서 거의 안 보여."를 단다. 단계(귀)는 규칙대로 두고 문장만 바꾼다 |
 | 카시니 간극 | 같은 글: "A larger aperture telescope, under steady viewing conditions, will reveal the intricate divisions within the rings." 그리고 "even the Cassini Division will be visible when the rings are at a favorable tilt to see it." | 큰 구경, 안정된 대기, 알맞은 기울기가 필요하다는 방향만 맞다. 숫자(배율 100, 기울기 8도)는 없어서 '가정' 그대로 |
 | 토성에 쓰는 배율 | Astronomical League, [Solar System Observing Program](https://www.astroleague.org/solar-system-observing-program-outer-solar-system/): "Under average conditions use a power of about 40X per inch of telescope aperture." 그리고 간극은 "most easily seen on the two protrusions of the rings on either side of the planet known as ansae." | 권장 배율이지 최소 배율이 아니라서 상수를 바꾸지 않았다 |
 | 미자르와 알코르 | NASA Night Sky Network, [Seeing Double (2024년 8월)](https://science.nasa.gov/solar-system/skywatching/night-sky-network/aug2024-night-sky-notes/): "Mizar and Alcor: located in the handle of the Big Dipper, this pair can be seen with the naked eye." Astronomical League, [Binocular Double Star Program Appendix B](https://www.astroleague.org/binocular-double-star-program-appendix-b/)는 이 쌍을 맨눈 대상으로 싣고 간격을 706″로 적는다(이 앱의 WDS 값은 715.5″) | 출처 있음. 맨눈에서 알코르가 갈라진다는 단계를 '출처 있음'으로 단다 |
-| 거문고자리 엡실론 | Celestron, [Summer Constellation Spotlight: Lyra](https://www.celestron.com/blogs/knowledgebase/summer-constellation-spotlight-lyra): "Epsilon Lyrae appears to the naked eye as a single star. Through binoculars, it resolves into two stars, Epsilon 1 and Epsilon 2. Through a telescope using high power in steady-seeing conditions, each star resolves into two additional stars". NASA 같은 글: 작은 망원경이면 둘로, 큰 망원경이면 네 별로 보인다 | 쌍안경에서 넓은 쌍(210.9″)이 갈라지는 것은 맞아서 '출처 있음'. 좁은 쌍(2.1″, 2.4″)은 "높은 배율"이라고만 해서 숫자는 근거가 없다. 맨눈에서는 단일로 보인다고 하는데 표는 210.9″ ≥ d(120″)라서 "갈라짐"이라고 한다. 아래 "맞지 않는 점"을 본다 |
+| 거문고자리 엡실론 | Celestron, [Summer Constellation Spotlight: Lyra](https://www.celestron.com/blogs/knowledgebase/summer-constellation-spotlight-lyra) (2026-11-21 확인): "Epsilon Lyrae appears to the naked eye as a single star. Through binoculars, it resolves into two stars, Epsilon 1 and Epsilon 2. Through a telescope using high power in steady-seeing conditions, each star resolves into two additional stars". NASA Night Sky Network, [Seeing Double](https://science.nasa.gov/solar-system/skywatching/night-sky-network/aug2024-night-sky-notes/) (2026-11-21 확인): "this multiple star system appears as one star with naked eye observing. But with a small telescope, it can be split into 'two' stars." | 출처 있음. 쌍안경에서 넓은 쌍(210.9″)이 갈라지는 것과, 맨눈에서 한 별로 보이는 것. 좁은 쌍(2.1″, 2.4″)은 "높은 배율"이라고만 해서 숫자는 근거가 없다 |
 | 플레이아데스 | Sky & Telescope, [How Many Pleiades Can YOU See?](https://skyandtelescope.org/astronomy-news/many-pleiades-can-see10222014/) (2014-10-22): "beginning observers will usually say five." 그리고 "The bright five plus two not-so-difficult core cluster stars make seven. Add in seven more faint hanger-ons (we'll count Asterope as one) and you've got 14." | 맨눈 표의 15개(어두운 밤, 6.5등급까지의 별)와 같은 정도다. 단계의 근거는 계산 그대로이고 이 문장은 맞는지 견주는 데만 썼다 |
 
 찾지 못한 것(출처 없음, 단계는 '근사'나 '가정' 그대로): 알비레오가 7배 쌍안경에서 갈라지는가. 카시니 간극이 보이는 구경과 배율의 숫자. 거문고자리 엡실론의 좁은 쌍이 갈라지는 구경의 숫자. Sky & Telescope의 여러 글은 자동 접속을 막아(HTTP 403) 읽지 못했다. 그 글들에 대해 검색 결과 요약이 말한 내용("3인치 이상", "2인치 25배")은 페이지에서 읽은 것이 아니므로 쓰지 않았다.
 
 ### 출처에 맞춰 고침
 
-없다. 어떤 문장도 규칙의 상수를 바꿀 만큼 분명한 숫자를 주지 않았다.
+- 거문고자리 엡실론의 넓은 쌍(약 3.5′, 210.9″)은 맨눈에서 한 별로 본다. 규칙(간격 ≥ d, 맨눈의 d는 120″)으로는 "갈라짐"이지만 위 두 출처가 한 별이라고 해서 이 쌍만 출처를 따랐다. 맨눈의 d(120″)는 그대로이고 다른 대상(알코르는 715.5″라 갈라짐)에는 영향이 없다. 이 쌍의 구성원에서 잰 좁은 쌍도 맨눈에서는 갈라지지 않는다(원래 규칙으로도 한 별). 표의 맨눈 줄에 이 결과가 들어 있다.
+- 상수(배율 100, 기울기 8도 등)는 바꾸지 않았다. 어떤 문장도 그 숫자를 바꿀 만큼 분명한 값을 주지 않았다.
 
-### 맞지 않는 점
+## 성단의 별 수를 읽는 법
 
-- 거문고자리 엡실론의 넓은 쌍(약 3.5′)은 Celestron 글에서 맨눈에 한 별로 보인다고 하지만, 이 표는 맨눈의 d를 120″로 가정해서 "갈라짐"이라고 한다. 눈이 좋으면 갈라 보는 사람도 있으나 이 앱에서 확인하지 못했다. d는 규칙 R4가 정한 값이라 이 작업에서 고치지 않고 사용자의 판단을 기다린다.
+맨눈의 수(플레이아데스 15개)는 한계 등급 6.5(어두운 밤의 기준값)로 센 것이다. 화면은 하늘이 밝은 만큼 줄어든 한계 등급으로 센다. 쌍안경과 망원경은 한계 등급이 자료가 빠짐없이 담은 8.0등급을 넘는다. 그래서 표의 수는 "자료 안에서 이 수 이상"이고 실제로 보이는 별은 더 많다(쌍안경에서 한계를 11에서 8로 줄여도 수가 같은 이유다). 화면도 같은 말로 안내한다.
+
+## 확인할 것 (사용자의 검토)
+
+1. 거문고자리 엡실론의 넓은 쌍을 맨눈에서 한 별로 그리는 것(출처 두 곳을 따랐다).
+2. 카시니 간극의 조건 배율 100, 기울기 8도. 출처에서 찾지 못한 가정이다.
+3. "길쭉"으로 보는 구간(d ÷ 2 이상, d 미만). 출처에서 찾지 못한 가정이다.
+4. 고리가 거의 옆으로 설 때(짧은 지름이 d보다 작을 때)의 안내 문장.
+5. 성단의 별 수는 자료의 한계 때문에 쌍안경 이상에서 "이 수 이상"으로만 말한다는 것.
+6. 12가지 조합 가운데 7가지(맨눈과 동봉 접안렌즈 6가지)는 겉보기 시야를 가정한 값이라 시야가 '가정'이고, 그 시야에서 나온 수(달의 크기, 성단이 다 들어오는가)는 '근사'다.
+7. 맨눈의 d 120″, 138 ÷ 구경 등 d의 식(규칙 R4)은 가정이다.
+8. 아이들이 읽는 화면 문장에는 숫자와 괄호를 쓰지 않았다. 기술적인 이유는 이 문서에 있다.

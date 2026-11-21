@@ -12,7 +12,8 @@ export interface SaturnDetail { ring: RingTier; gapArcsec: number; cassiniArcsec
 export type SplitTier = 'single' | 'elongated' | 'split';
 export interface DoubleDetail { components: { label: string; tier: SplitTier; inField: boolean }[]; steps: DetailStep[] }
 /** visibleStars: 성단 안(중심에서 긴 축 ÷ 2 이내)이면서 보이는 시야 안이고 한계 등급 이내인 별의 수. 화면에는 성단 밖의 별도 함께 그려진다. */
-export interface ClusterDetail { visibleStars: number; fitsInField: boolean; dataLimited: boolean; steps: DetailStep[] }
+/** atLeast: 자료의 한계 때문에 visibleStars 가 "이 수 이상"인 경우(= dataLimited). 화면도 같은 말로 안내한다. */
+export interface ClusterDetail { visibleStars: number; fitsInField: boolean; dataLimited: boolean; atLeast: boolean; steps: DetailStep[] }
 
 /** 찾아본 안내 자료(2026-11-21 확인). 문서 docs/observing-reference.md 에 인용문을 적었다. */
 export const SOURCE_CELESTRON_SATURN = 'https://www.celestron.com/blogs/knowledgebase/the-ultimate-guide-to-observing-saturn';
@@ -25,11 +26,22 @@ export const CASSINI_MIN_TILT_DEG = 8;
 /** 제조사 안내: 구경 50mm, 배율 25배면 고리가 보인다. */
 export const RING_GUIDE_MIN_APERTURE_MM = 50;
 export const RING_GUIDE_MIN_MAGNIFICATION = 25;
-/** 쌍안경으로 보는 범위(배율). 출처가 말하는 "쌍안경" 문장은 이 범위의 장비에만 적용한다. */
-const BINOCULAR_MAX_MAGNIFICATION = 10;
 /** 달 지도 격자 한 칸 = 경도 2° = 중심에서 각지름 ÷ 2 × (2° 를 라디안으로) = 각지름 ÷ 57.3 */
 const MOON_CELL_DIVISOR = 180 / Math.PI;
 const MIN_DRAWABLE_PX = 2;
+/** 성단의 크기를 모를 때 세는 반지름(도). 보이는 시야의 반지름과 이 값 중 작은 쪽까지만 센다. */
+const UNKNOWN_SIZE_RADIUS_DEG = 0.5;
+
+/**
+ * 안내 자료가 맨눈에서 한 별로 보인다고 한 쌍(두 출처). 규칙(간격 ≥ d)보다 출처를 따른다. 눈의 d 는 그대로다.
+ * 이 쌍의 구성원에서 잰 짝별(좁은 쌍)도 맨눈에서는 갈라지지 않는다.
+ */
+const EYE_SINGLE_OVERRIDES: readonly { targetId: string; label: string }[] = [{ targetId: 'epsilon-lyrae', label: 'ε² C' }];
+
+/** 시야에서 나온 계산의 근거: 시야가 계산(시야 조리개 식)이거나 출처가 있을 때만 계산이다. 가정한 시야에서 나오면 근사다. */
+function geometryBasis(o: OpticsResult): Basis {
+  return o.trueFovBasis === 'calculated' || o.trueFovBasis === 'cited' ? 'calculated' : 'derived';
+}
 
 const fmt = (n: number, digits = 1) => n.toFixed(digits);
 
@@ -39,8 +51,8 @@ export function moonDetail(angularDiameterDeg: number, o: OpticsResult, shownFie
   const steps: DetailStep[] = [
     {
       id: 'moon-disk',
-      textKo: `달의 지름은 보이는 시야의 ${fmt(diskFraction * 100, diskFraction < 0.1 ? 2 : 0)}%야.`,
-      basis: 'calculated',
+      textKo: `달은 보이는 시야의 ${fmt(diskFraction * 100, diskFraction < 0.1 ? 2 : 0)}%를 채워.`,
+      basis: geometryBasis(o),
     },
   ];
   if (!CAPABILITIES.moonMap || !MOON_MAP) {
@@ -53,8 +65,8 @@ export function moonDetail(angularDiameterDeg: number, o: OpticsResult, shownFie
   steps.push({
     id: 'moon-feature',
     textKo: mapLimited
-      ? `보이는 가장 작은 세부는 ${fmt(d, 2)}″인데, 우리 달 지도는 한 칸이 ${fmt(cellArcsec)}″라서 무늬는 ${fmt(featureArcsec)}″보다 곱게 그릴 수 없어.`
-      : `달 무늬는 ${fmt(featureArcsec, 0)}″ 정도까지 보여.`,
+      ? '이 장비는 더 작은 무늬도 보지만, 우리 달 지도가 거칠어서 그만큼 작은 무늬는 그리지 못해.'
+      : '이 장비로 볼 수 있는 달 무늬는 우리 달 지도에 다 들어 있어.',
     basis: 'derived',
   });
   return { diskFraction, featureArcsec, mapLimited, steps };
@@ -106,26 +118,36 @@ export function saturnDetail(view: { ringMajorArcsec: number | null; ringTiltDeg
   ) ring = 'cassini';
   else ring = 'ring';
 
+  const edgeOn = ring === 'ears' && minorArcsec < d;
   const steps: DetailStep[] = [];
-  const text: Record<RingTier, string> = {
-    none: `고리의 긴 지름 ${fmt(major, 0)}″가 가장 작은 세부 ${fmt(d, 2)}″보다 작아서 토성은 점으로 보여.`,
-    ears: `고리는 보이지만 고리와 원판 사이의 틈(${fmt(gapArcsec, 2)}″)이나 고리의 짧은 지름(${fmt(minorArcsec, 1)}″)이 ${fmt(d, 2)}″보다 작아서 양옆으로 튀어나온 귀처럼 보여.`,
-    ring: `틈(${fmt(gapArcsec, 2)}″)과 고리의 짧은 지름(${fmt(minorArcsec, 1)}″)이 모두 ${fmt(d, 2)}″보다 커서 고리가 토성과 따로 보여.`,
-    cassini: `카시니 간극의 폭(${fmt(cassiniArcsec, 2)}″)이 분해능(${fmt(o.resolutionArcsec, 2)}″)보다 넓고 배율과 기울기도 충분해서 가는 어두운 선이 보여.`,
-  };
-  steps.push({ id: `saturn-ring-${ring}`, textKo: text[ring], basis: ring === 'cassini' ? 'assumed' : 'derived' });
-  if (ring !== 'none' && o.apertureMm >= RING_GUIDE_MIN_APERTURE_MM && o.magnification >= RING_GUIDE_MIN_MAGNIFICATION) {
+  if (edgeOn) {
     steps.push({
-      id: 'saturn-ring-guide',
-      textKo: '제조사 안내도 구경 50mm, 배율 25배면 고리가 보인다고 해.',
+      id: 'saturn-ring-edge-on',
+      textKo: '고리가 옆으로 서 있어서 거의 안 보여.',
       basis: 'cited',
       sourceUrl: SOURCE_CELESTRON_SATURN,
     });
+  } else {
+    const text: Record<RingTier, string> = {
+      none: '토성은 작은 점으로 보여.',
+      ears: '고리가 토성 양옆으로 튀어나온 귀처럼 보여.',
+      ring: '고리가 토성과 따로 떨어져 보여.',
+      cassini: '고리 사이의 가는 어두운 선까지 보여.',
+    };
+    steps.push({ id: `saturn-ring-${ring}`, textKo: text[ring], basis: ring === 'cassini' ? 'assumed' : 'derived' });
+    if (ring !== 'none' && o.apertureMm >= RING_GUIDE_MIN_APERTURE_MM && o.magnification >= RING_GUIDE_MIN_MAGNIFICATION) {
+      steps.push({
+        id: 'saturn-ring-guide',
+        textKo: '제조사 안내도 구경 50mm, 배율 25배면 고리가 보인다고 해.',
+        basis: 'cited',
+        sourceUrl: SOURCE_CELESTRON_SATURN,
+      });
+    }
   }
   if (ring === 'ring') {
     steps.push({
       id: 'saturn-no-cassini',
-      textKo: `카시니 간극은 분해능 ${fmt(o.resolutionArcsec, 2)}″, 배율 ${fmt(o.magnification, 0)}배, 기울기 ${fmt(Math.abs(view.ringTiltDeg), 0)}°로는 안 보여. (필요: 간극의 폭 ${fmt(cassiniArcsec, 2)}″ 이상의 분해능, 배율 ${CASSINI_MIN_MAGNIFICATION}배 이상, 기울기 ${CASSINI_MIN_TILT_DEG}° 이상)`,
+      textKo: '고리 사이의 가는 어두운 선은 이 장비로는 아직 안 보여.',
       basis: 'assumed',
     });
   }
@@ -153,19 +175,36 @@ export function doubleDetail(t: Target, o: OpticsResult, shownFieldDeg: number):
   const radiusArcsec = (shownFieldDeg * 3600) / 2;
   const components: DoubleDetail['components'] = [];
   const steps: DetailStep[] = [];
+  // 맨눈에서 한 별이라고 출처가 말한 쌍과, 그 쌍에서 잰 짝별
+  const eyeSingle = new Set<string>();
+  if (o.kind === 'eye') {
+    for (const ov of EYE_SINGLE_OVERRIDES) if (ov.targetId === t.id) eyeSingle.add(ov.label);
+    for (const c of comps) if (c.from !== 'primary' && eyeSingle.has(c.from)) eyeSingle.add(c.label);
+  }
   for (const c of comps) {
-    const tier = tierOf(c.sepArcsec, d);
+    const overridden = eyeSingle.has(c.label);
+    const tier: SplitTier = overridden ? 'single' : tierOf(c.sepArcsec, d);
     const p = positionOf(c.label, comps);
     const inField = Math.hypot(p.east, p.north) <= radiusArcsec;
     components.push({ label: c.label, tier, inField });
-    const from = c.from === 'primary' ? '주별' : c.from;
-    const word = { split: '두 별로 갈라져 보여', elongated: '길쭉하게 보여', single: '한 별로 보여' }[tier];
-    steps.push({
-      id: `double-${c.label}`,
-      textKo: `${c.label}: ${from}에서 ${fmt(c.sepArcsec)}″, 가장 작은 세부 ${fmt(d, 2)}″라서 ${word}.`,
-      basis: tier === 'elongated' ? 'assumed' : 'derived',
-    });
-    if (t.id === 'mizar' && c.label === 'Alcor' && tier === 'split' && o.magnification === 1) {
+    const word = { split: '두 별로 갈라져 보여.', elongated: '길쭉하게 보여.', single: '한 별로 보여.' }[tier];
+    if (overridden && EYE_SINGLE_OVERRIDES.some((ov) => ov.targetId === t.id && ov.label === c.label)) {
+      steps.push({
+        id: `double-${c.label}`,
+        textKo: `${c.label}: 맨눈으로는 한 별로 보인다고 안내 자료에 적혀 있어.`,
+        basis: 'cited',
+        sourceUrl: SOURCE_CELESTRON_LYRA,
+      });
+      steps.push({
+        id: `double-${c.label}-nasa`,
+        textKo: '미국 항공우주국 안내 자료도 같은 말을 해.',
+        basis: 'cited',
+        sourceUrl: SOURCE_NASA_DOUBLES,
+      });
+    } else {
+      steps.push({ id: `double-${c.label}`, textKo: `${c.label}: ${word}`, basis: tier === 'elongated' ? 'assumed' : 'derived' });
+    }
+    if (t.id === 'mizar' && c.label === 'Alcor' && tier === 'split' && o.kind === 'eye') {
       steps.push({
         id: 'double-alcor-cited',
         textKo: '미자르와 알코르는 맨눈으로도 따로 보인다고 안내 자료에 적혀 있어.',
@@ -173,7 +212,7 @@ export function doubleDetail(t: Target, o: OpticsResult, shownFieldDeg: number):
         sourceUrl: SOURCE_NASA_DOUBLES,
       });
     }
-    if (t.id === 'epsilon-lyrae' && c.label === 'ε² C' && tier === 'split' && o.magnification > 1 && o.magnification <= BINOCULAR_MAX_MAGNIFICATION) {
+    if (t.id === 'epsilon-lyrae' && c.label === 'ε² C' && tier === 'split' && o.kind === 'binocular') {
       steps.push({
         id: 'double-epsilon-cited',
         textKo: '거문고자리 엡실론은 쌍안경으로 두 별로 보인다고 안내 자료에 적혀 있어.',
@@ -190,9 +229,18 @@ export function clusterDetail(
   stars: readonly { raHours: number; decDeg: number; mag: number }[],
   limitingMag: number,
   shownFieldDeg: number,
+  /** 보이는 시야의 근거(optics.trueFovBasis). 모르면 가정으로 본다. */
+  fieldBasis: Basis = 'assumed',
 ): ClusterDetail {
   const majorArcmin = t.sizeArcmin?.major ?? null;
-  const clusterRadiusDeg = majorArcmin === null ? Infinity : majorArcmin / 60 / 2;
+  const sizeKnown = majorArcmin !== null;
+  const completeTo = t.field ? t.field.completeToMag : 6.5;
+  const steps: DetailStep[] = [];
+  if (!Number.isFinite(limitingMag) || !Number.isFinite(shownFieldDeg)) {
+    steps.push({ id: 'cluster-limit-unknown', textKo: '얼마나 어두운 별까지 보이는지 몰라서 별을 세지 않았어.', basis: 'assumed' });
+    return { visibleStars: 0, fitsInField: false, dataLimited: true, atLeast: true, steps };
+  }
+  const clusterRadiusDeg = sizeKnown ? majorArcmin / 60 / 2 : UNKNOWN_SIZE_RADIUS_DEG;
   const fieldRadiusDeg = shownFieldDeg / 2;
   const centre = t.position;
   let visibleStars = 0;
@@ -203,29 +251,35 @@ export function clusterDetail(
       if (sep <= clusterRadiusDeg && sep <= fieldRadiusDeg) visibleStars++;
     }
   }
-  const fitsInField = majorArcmin !== null && majorArcmin / 60 <= shownFieldDeg;
-  const completeTo = t.field ? t.field.completeToMag : 6.5;
+  const fitsInField = sizeKnown && majorArcmin / 60 <= shownFieldDeg;
   const dataLimited = limitingMag > completeTo;
-  const steps: DetailStep[] = [
-    {
-      id: 'cluster-count',
-      textKo: `이 시야와 한계 등급 ${fmt(limitingMag)}에서 성단 안의 별 ${visibleStars}개가 보여.`,
-      basis: 'calculated',
-    },
-    {
+  steps.push({
+    id: 'cluster-count',
+    textKo: dataLimited ? `자료 안에서 별 ${visibleStars}개 이상이 보여.` : `별 ${visibleStars}개가 보여.`,
+    basis: 'derived',
+  });
+  if (sizeKnown) {
+    steps.push({
       id: 'cluster-fits',
       textKo: fitsInField ? '성단이 시야에 다 들어와.' : '성단이 시야보다 커서 일부만 보여.',
-      basis: 'calculated',
-    },
-  ];
+      // 시야가 계산이고 성단의 크기가 출처에서 온 것일 때만 계산이다.
+      basis: (fieldBasis === 'calculated' || fieldBasis === 'cited') && t.sizeArcmin?.basis === 'cited' ? 'calculated' : 'derived',
+    });
+  } else {
+    steps.push({
+      id: 'cluster-size-unknown',
+      textKo: '성단의 크기를 몰라서 시야 가운데 가까운 별만 세었어.',
+      basis: 'assumed',
+    });
+  }
   if (dataLimited) {
     steps.push({
       id: 'cluster-data-limit',
-      textKo: `이 장비는 ${completeTo}등급보다 어두운 별도 보지만 우리 자료에는 그 별들이 없어.`,
-      basis: 'calculated',
+      textKo: '이 장비는 더 어두운 별도 보지만 우리 자료에는 그 별들이 없어.',
+      basis: 'derived',
     });
   }
-  return { visibleStars, fitsInField, dataLimited, steps };
+  return { visibleStars, fitsInField, dataLimited, atLeast: dataLimited, steps };
 }
 
 /** 그 단계의 세부가 이 틀에서 2px 이상으로 보이는가. 아니면 ZOOM_HINT 를 안내한다. */

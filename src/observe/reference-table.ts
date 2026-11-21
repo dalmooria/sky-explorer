@@ -9,7 +9,7 @@ import { clusterDetail, doubleDetail, moonDetail, saturnDetail, type RingTier, t
 export const TABLE_MOON_DIAMETER_DEG = 0.5;
 export const TABLE_SATURN_RING_MAJOR_ARCSEC = 40;
 export const TABLE_SATURN_TILT_DEG = 20;
-export const TABLE_DOUBLE_IDS = ['albireo', 'mizar', 'epsilon-lyrae'] as const;
+export const TABLE_DOUBLE_IDS = ['albireo', 'mizar', 'epsilon-lyrae', 'almach', 'acrux'] as const;
 export const TABLE_CLUSTER_ID = 'pleiades';
 
 export interface SkyStar { id: number; raHours: number; decDeg: number; mag: number }
@@ -69,7 +69,7 @@ export function renderReferenceTable(): string {
 
   const doubles = TABLE_DOUBLE_IDS.map((id) => targetById(id)).filter((t): t is Target => t !== undefined);
   const columns = doubles.flatMap((t) => (t.double?.components ?? []).map((c) => ({ t, c })));
-  parts.push('### 이중성 (실제 크기, 칸마다 그 짝별이 시야 안이면 그대로, 밖이면 "시야 밖"을 덧붙임)');
+  parts.push('### 이중성 (실제 크기. 짝별이 시야 밖이면 "시야 밖"을 덧붙임)');
   parts.push(
     table(
       ['장비', 'd(″)', ...columns.map(({ t, c }) => `${t.nameKo} ${c.label} (${n(c.sepArcsec, 1)}″)`)],
@@ -86,13 +86,14 @@ export function renderReferenceTable(): string {
   const cluster = targetById(TABLE_CLUSTER_ID);
   if (cluster) {
     const merged = mergedStarsFor(cluster);
-    parts.push(`### 산개성단 (${cluster.nameKo}, 어두운 밤의 한계 등급)`);
+    parts.push(`### 산개성단 (${cluster.nameKo}, 어두운 밤의 기준 한계 등급)`);
     parts.push(
       table(
         ['장비', '한계 등급', '보이는 별의 수', '성단이 시야에 다 들어옴', '자료의 한계'],
         combos.map((c) => {
-          const r = clusterDetail(cluster, merged, c.o.limitingMag, c.o.trueFovDeg);
-          return [c.label, n(c.o.limitingMag, 1), String(r.visibleStars), r.fitsInField ? '예' : '아니오', r.dataLimited ? '예' : '아니오'];
+          const r = clusterDetail(cluster, merged, c.o.limitingMag, c.o.trueFovDeg, c.o.trueFovBasis);
+          const count = r.atLeast ? `${r.visibleStars}개 이상 (자료의 한계)` : `${r.visibleStars}개`;
+          return [c.label, n(c.o.limitingMag, 1), count, r.fitsInField ? '예' : '아니오', r.dataLimited ? '예' : '아니오'];
         }),
       ),
     );

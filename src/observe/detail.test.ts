@@ -279,7 +279,10 @@ describe('clusterDetail', () => {
 
   it('a brighter sky (limit 3 magnitudes lower) shows fewer stars', () => {
     expect(run(EYE, EYE.o.limitingMag - 3).visibleStars).toBeLessThan(run(EYE).visibleStars);
-    expect(run(BINO, BINO.o.limitingMag - 3).visibleStars).toBeLessThanOrEqual(run(BINO).visibleStars);
+    // 자료가 8.0등급에서 끊겨 있어 한계 11 → 8 에서도 수가 같다(그래서 이 수는 아래쪽 한계다).
+    expect(run(BINO, BINO.o.limitingMag - 3).visibleStars).toBe(run(BINO).visibleStars);
+    expect(run(BINO).atLeast).toBe(true);
+    expect(run(EYE).atLeast).toBe(false);
   });
 
   it('zooming in never adds stars', () => {
@@ -345,3 +348,146 @@ describe('basis', () => {
     }
   });
 });
+
+describe('fix round 1', () => {
+  const eps = () => need('epsilon-lyrae');
+  const comp = (id: string, o: OpticsResult, label: string, zoom = 1) =>
+    doubleDetail(need(id), o, o.trueFovDeg / zoom).components.find((x) => x.label === label)!;
+
+  it('Epsilon Lyrae to the naked eye is one star (two sources), and its close pairs are not split either', () => {
+    const d = doubleDetail(eps(), EYE.o, EYE.o.trueFovDeg);
+    for (const c of d.components) expect(c.tier).toBe('single');
+    const cited = d.steps.filter((s) => s.basis === 'cited');
+    expect(cited.some((s) => s.sourceUrl?.startsWith('https://www.celestron.com/'))).toBe(true);
+    expect(cited.some((s) => s.sourceUrl?.startsWith('https://science.nasa.gov/'))).toBe(true);
+    // 눈의 d 는 그대로다
+    expect(EYE.o.smallestDetailArcsec).toBe(120);
+    // 다른 장비는 그대로 갈라진다
+    expect(comp('epsilon-lyrae', BINO.o, 'ε² C').tier).toBe('split');
+    // 알코르는 맨눈에서 여전히 갈라진다
+    expect(comp('mizar', EYE.o, 'Alcor').tier).toBe('split');
+  });
+
+  it('edge-on ring: same tier, but no "rings are visible" citation; the edge-on sentence is cited instead', () => {
+    for (const tilt of [0, 2]) {
+      const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, T8_25.o);
+      expect(s.ring).toBe('ears');
+      expect(s.steps.some((x) => x.id === 'saturn-ring-guide')).toBe(false);
+      const edge = s.steps.find((x) => x.id === 'saturn-ring-edge-on');
+      expect(edge?.basis).toBe('cited');
+      expect(edge?.sourceUrl).toBe('https://www.celestron.com/blogs/knowledgebase/the-ultimate-guide-to-observing-saturn');
+      expect(edge?.textKo).toBe('고리가 옆으로 서 있어서 거의 안 보여.');
+      expect(s.steps.some((x) => x.textKo.includes('귀'))).toBe(false);
+    }
+    const open = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, T8_25.o);
+    expect(open.steps.some((x) => x.id === 'saturn-ring-guide')).toBe(true);
+    expect(open.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);
+  });
+
+  it('cluster counts that hit the data limit read as lower bounds', () => {
+    const t = need('pleiades');
+    const r = clusterDetail(t, mergedStarsFor(t), BINO.o.limitingMag, BINO.o.trueFovDeg);
+    expect(r.atLeast).toBe(true);
+    const text = r.steps.find((s) => s.id === 'cluster-count')!.textKo;
+    expect(text).toContain(`${r.visibleStars}개 이상`);
+    const eye = clusterDetail(t, mergedStarsFor(t), 6.5, EYE.o.trueFovDeg);
+    expect(eye.steps.find((s) => s.id === 'cluster-count')!.textKo).not.toContain('이상');
+  });
+
+  it('kind is passed explicitly: a hypothetical 15x binocular keeps the binocular citation, a 1x telescope would not be an eye', () => {
+    expect(BINO.o.kind).toBe('binocular');
+    expect(EYE.o.kind).toBe('eye');
+    for (const c of TELESCOPES) expect(c.o.kind).toBe('telescope');
+    const b15: OpticsResult = { ...BINO.o, magnification: 15 };
+    const e = doubleDetail(eps(), b15, b15.trueFovDeg);
+    expect(e.steps.some((s) => s.basis === 'cited' && s.sourceUrl?.startsWith('https://www.celestron.com/'))).toBe(true);
+    const scope1x: OpticsResult = { ...T70_20.o, magnification: 1 };
+    const m = doubleDetail(need('mizar'), scope1x, 60);
+    expect(m.steps.some((s) => s.basis === 'cited')).toBe(false);
+  });
+
+  it('cluster guards: non-finite limit, unknown size', () => {
+    const t = need('pleiades');
+    const merged = mergedStarsFor(t);
+    const bad = clusterDetail(t, merged, Number.NaN, 6.6);
+    expect(bad.visibleStars).toBe(0);
+    expect(bad.dataLimited).toBe(true);
+    for (const s of bad.steps) expect(s.textKo).not.toMatch(/NaN|undefined|Infinity/);
+    const inf = clusterDetail(t, merged, Number.POSITIVE_INFINITY, 6.6);
+    expect(inf.visibleStars).toBe(0);
+    const noSize: Target = { ...t, sizeArcmin: null };
+    const r = clusterDetail(noSize, merged, 14, 6.6);
+    const expected = merged.filter((s) => offsetFromCentre(t.position!, s).sepDeg <= 0.5).length;
+    expect(r.visibleStars).toBe(expected);
+    expect(r.fitsInField).toBe(false);
+    const step = r.steps.find((s) => s.id === 'cluster-size-unknown');
+    expect(step?.basis).toBe('assumed');
+    const small = clusterDetail(noSize, merged, 14, 0.4);
+    expect(small.visibleStars).toBe(merged.filter((s) => offsetFromCentre(t.position!, s).sepDeg <= 0.2).length);
+  });
+
+  it('exact boundaries', () => {
+    // 배율 정확히 100, 기울기 정확히 8°
+    const base = T8_X.o;
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, { ...base, magnification: 100 }).ring).toBe('cassini');
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, { ...base, magnification: 99.99 }).ring).toBe('ring');
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 8 }, base).ring).toBe('cassini');
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: -8 }, base).ring).toBe('cassini');
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 7.99 }, base).ring).toBe('ring');
+    // 틈 = d 이면 ring
+    const gap = (40 * (RING!.bInnerKm - RING!.saturnRadiusKm)) / (2 * RING!.aOuterKm);
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, { ...T8_25.o, smallestDetailArcsec: gap }).ring).toBe('ring');
+    expect(saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, { ...T8_25.o, smallestDetailArcsec: gap * 1.0000001 }).ring).toBe('ears');
+    // 간격 = d, d / 2
+    const o = T70_20.o;
+    const d = o.smallestDetailArcsec;
+    const one = (sep: number) => doubleDetail(fakeDouble(sep), o, 1).components[0].tier;
+    expect(one(d)).toBe('split');
+    expect(one(d * 0.9999999)).toBe('elongated');
+    expect(one(d / 2)).toBe('elongated');
+    expect(one((d / 2) * 0.9999999)).toBe('single');
+  });
+
+  it('no step is "calculated" unless its inputs are (field from a field stop, or a cited field)', () => {
+    const disk = (c: { o: OpticsResult }) => moonDetail(0.5, c.o, c.o.trueFovDeg).steps.find((s) => s.id === 'moon-disk')!.basis;
+    expect(disk(T70_X)).toBe('calculated'); // 시야 조리개 식
+    expect(disk(BINO)).toBe('calculated'); // 제조사가 적은 시야
+    expect(disk(T70_20)).toBe('derived'); // 겉보기 시야를 가정
+    expect(disk(EYE)).toBe('derived');
+    const p = need('pleiades');
+    const fits = (c: { o: OpticsResult }) =>
+      clusterDetail(p, mergedStarsFor(p), c.o.limitingMag, c.o.trueFovDeg, c.o.trueFovBasis).steps.find((s) => s.id === 'cluster-fits')!.basis;
+    expect(fits(T70_20)).toBe('derived');
+    expect(fits(T70_X)).toBe('calculated');
+    expect(fits(BINO)).toBe('calculated');
+    for (const c of COMBOS) {
+      const r = clusterDetail(p, mergedStarsFor(p), c.o.limitingMag, c.o.trueFovDeg);
+      expect(r.steps.find((s) => s.id === 'cluster-count')!.basis).toBe('derived');
+      for (const st of r.steps.filter((x) => x.id === 'cluster-data-limit')) expect(st.basis).toBe('derived');
+    }
+  });
+
+  it('children-facing texts have no technical parentheses or arcsecond numbers', () => {
+    for (const c of COMBOS) {
+      const texts = [
+        ...saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: 20 }, c.o).steps,
+        ...doubleDetail(need('mizar'), c.o, c.o.trueFovDeg).steps,
+        ...doubleDetail(eps(), c.o, c.o.trueFovDeg).steps,
+        ...clusterDetail(need('pleiades'), mergedStarsFor(need('pleiades')), c.o.limitingMag, c.o.trueFovDeg).steps,
+        ...moonDetail(0.5, c.o, c.o.trueFovDeg).steps,
+      ].map((s) => s.textKo);
+      for (const x of texts) expect(x).not.toMatch(/[(（]|″/);
+    }
+  });
+});
+
+function fakeDouble(sep: number): Target {
+  return {
+    ...need('albireo'),
+    double: {
+      primaryMag: 3,
+      primaryCi: null,
+      components: [{ label: 'X', from: 'primary', sepArcsec: sep, paDeg: 90, mag: 5, ci: null, epochYear: 2000, wdsId: 'x' }],
+    },
+  };
+}

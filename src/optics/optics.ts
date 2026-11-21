@@ -14,7 +14,11 @@ const DEG_PER_RAD = 180 / Math.PI;
 /** 분해능 = 138 ÷ 구경(mm) 초. 제조사 스펙표의 Rayleigh 값(약 139 ÷ 구경)과 5% 이내로 맞는다. */
 const RESOLUTION_CONST = 138;
 
+/** 장비의 종류. 안내 자료의 문장이 맨눈·쌍안경·망원경 중 무엇에 해당하는지 가를 때 쓴다(배율로 짐작하지 않는다). */
+export type EquipmentKind = 'eye' | 'binocular' | 'telescope';
+
 export interface OpticsResult {
+  kind: EquipmentKind;
   magnification: number;
   trueFovDeg: number; trueFovBasis: Basis;
   apertureMm: number;
@@ -52,6 +56,7 @@ function fromAperture(apertureMm: number, magnification: number) {
 export function opticsOf(e: Equipment): OpticsResult {
   if (e.kind === 'eye') {
     return {
+      kind: 'eye',
       ...fromAperture(EYE_PUPIL_MM, 1),
       trueFovDeg: EYE_FIELD_DEG, trueFovBasis: 'assumed',
       // 맨눈의 값은 관례값이다: 구경 = 동공 7 mm, 사출동공 7, 집광력 1, 배율 1, 분해능 = 눈의 시력 120″.
@@ -64,6 +69,7 @@ export function opticsOf(e: Equipment): OpticsResult {
     const b = binocularById(e.binocularId);
     if (!b) throw new Error(`알 수 없는 쌍안경: ${e.binocularId}`);
     return {
+      kind: 'binocular',
       ...fromAperture(b.apertureMm, b.magnification),
       trueFovDeg: b.trueFovDeg, trueFovBasis: 'cited',
       orientation: 'upright',
@@ -84,6 +90,7 @@ export function opticsOf(e: Equipment): OpticsResult {
     trueFovBasis = ep.apparentFovAssumed ? 'assumed' : 'calculated';
   }
   return {
+    kind: 'telescope',
     ...fromAperture(s.apertureMm, magnification),
     trueFovDeg, trueFovBasis,
     orientation: s.orientation,
