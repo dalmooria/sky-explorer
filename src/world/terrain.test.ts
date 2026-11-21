@@ -76,12 +76,6 @@ describe('terrain maps', () => {
     expect(lr(TERRAIN_ROWS)).not.toEqual([...TERRAIN_ROWS]);
     expect([...TERRAIN_ROWS].reverse()).not.toEqual([...TERRAIN_ROWS]);
     // 길: 관측 터에서 남쪽 끝까지 이어진다.
-    let c = -1;
-    for (let k = 20; k < 28; k++) if (sf(27, k) === 'p') c = k;
-    expect(c).toBeGreaterThan(-1);
-    for (let r = 28; r < N; r++) {
-      expect(sf(r, c) === 'p' || sf(r, c - 1) === 'p' || sf(r, c + 1) === 'p').toBe(true);
-    }
     const path = new Set<number>();
     const q: [number, number][] = [];
     for (let k = 20; k < 28; k++) for (let r = 20; r < 28; r++) if (sf(r, k) === 'p') { q.push([r, k]); path.add(r * N + k); }
@@ -101,9 +95,10 @@ describe('terrain maps', () => {
     let water = 0;
     for (let r = 0; r < N; r++) for (let k = 0; k < N; k++) if (sf(r, k) === 'w') { water++; expect(lv(r, k)).toBe(0); }
     expect(water).toBeGreaterThan(0);
-    let mound = 0;
-    for (let r = 0; r < 24; r++) for (let k = 24; k < N; k++) if (lv(r, k) >= 2) mound++;
-    expect(mound).toBeGreaterThan(0);
+    // 둔덕: 북동쪽 블록은 단 3 이하이고 단 3 칸이 있다.
+    let moundMax = 0;
+    for (let r = 4; r < 16; r++) for (let k = 32; k < 45; k++) moundMax = Math.max(moundMax, lv(r, k));
+    expect(moundMax).toBe(3);
   });
 
   test('장식', () => {
@@ -135,6 +130,25 @@ describe('terrain maps', () => {
     expect(heightAt(100, 0)).toBe(0);
     expect(surfaceAt(100, 0)).toBe('ground');
     expect(SITE.level).toBe(4);
+  });
+
+  test('방위: 비대칭 특징에 묶는다', () => {
+    // 북동쪽 둔덕(줄 10, 열 37): x = 13.5, z = -13.5
+    expect(levelAt(13.5, -13.5)).toBe(3);
+    expect(levelAt(13.5, 13.5)).not.toBe(3); // 남동쪽
+    expect(levelAt(-13.5, -13.5)).not.toBe(3); // 북서쪽
+    // 남서쪽 못(줄 35, 열 7): x = -16.5, z = 11.5
+    expect(surfaceAt(-16.5, 11.5)).toBe('water');
+    expect(levelAt(-16.5, 11.5)).toBe(0);
+    expect(surfaceAt(16.5, 11.5)).not.toBe('water');
+    expect(surfaceAt(-16.5, -11.5)).not.toBe('water');
+    // 관측 터 남쪽의 길(줄 44, 열 23): x = -0.5, z = 20.5
+    expect(surfaceAt(-0.5, 20.5)).toBe('path');
+    expect(surfaceAt(-0.5, -20.5)).not.toBe('path');
+    expect(surfaceAt(0.5, 20.5)).toBe('path');
+    // 장식 칸(줄 8, 열 24): x = 0.5, z = -15.5
+    expect(surfaceAt(0.5, -15.5)).toBe('decor');
+    expect(surfaceAt(0.5, 15.5)).not.toBe('decor');
   });
 
   test('망원경 자리', () => {
@@ -201,6 +215,7 @@ describe('terrain geometry', () => {
     expect(checked.has('ground')).toBe(true);
     expect(checked.has('path')).toBe(true);
     expect(checked.has('water')).toBe(true);
+    expect(checked.has('decor')).toBe(true);
   });
 
   test('윗면과 바닥은 위를 본다', () => {
@@ -218,6 +233,43 @@ describe('terrain geometry', () => {
       }
     }
     expect(upFlat).toBeGreaterThan(0);
+  });
+
+  test('둔덕 윗면 꼭짓점이 기대한 자리에 있다', () => {
+    // 줄 10, 열 37 칸의 북서쪽 모서리: x = 13, z = -14, 단 3 → y = 1.5
+    let found = false;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getX(i) === 13 && pos.getZ(i) === -14 && pos.getY(i) === 1.5) found = true;
+    }
+    expect(found).toBe(true);
+  });
+
+  test('옆면의 법선은 수평이고 높은 칸에서 낮은 이웃 쪽(바깥)을 향한다', () => {
+    let sides = 0;
+    for (let i = 0; i < pos.count; i += 3) {
+      const a = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+      const b = [pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1)];
+      const c = [pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2)];
+      if (a[1] === b[1] && b[1] === c[1]) continue;
+      const e1 = b.map((v, k) => v - a[k]);
+      const e2 = c.map((v, k) => v - a[k]);
+      const nx = e1[1] * e2[2] - e1[2] * e2[1];
+      const ny = e1[2] * e2[0] - e1[0] * e2[2];
+      const nz = e1[0] * e2[1] - e1[1] * e2[0];
+      expect(ny).toBeCloseTo(0, 9);
+      const len = Math.hypot(nx, nz);
+      expect(len).toBeGreaterThan(0);
+      const cx = (a[0] + b[0] + c[0]) / 3;
+      const cy = (a[1] + b[1] + c[1]) / 3;
+      const cz = (a[2] + b[2] + c[2]) / 3;
+      const e = 0.01;
+      const out = [cx + (nx / len) * e, cz + (nz / len) * e];
+      const inn = [cx - (nx / len) * e, cz - (nz / len) * e];
+      expect(heightAt(out[0], out[1])).toBeLessThan(cy);
+      expect(heightAt(inn[0], inn[1])).toBeGreaterThan(cy);
+      sides++;
+    }
+    expect(sides).toBeGreaterThan(0);
   });
 
   test('기후대는 색만 바꾼다', () => {
