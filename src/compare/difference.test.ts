@@ -250,7 +250,46 @@ describe('하늘 비교: 별자리', () => {
   });
 });
 
+describe('하늘 비교: 둘 다 일부만 떠 있을 때', () => {
+  test('조각가자리, 서울과 도쿄(2026-01-15T12Z): "두 곳 모두 일부만 땅 위에 있어."', () => {
+    const scl: Subject = { type: 'constellation', iau: 'Scl' };
+    for (const p of ['seoul', 'tokyo']) {
+      const s = subjectSky(scl, place(p), new Date(T_JAN), data);
+      expect(s.visibility).toBe('partial');
+      expect(s.h.altDeg).toBeLessThan(0);
+    }
+    const d = describeDifference(placePair(scl, 'seoul', 'tokyo', T_JAN), data);
+    expect(d.findings.tilt).toBeUndefined();
+    expect(texts(d)[0]).toBe('두 곳 모두 일부만 땅 위에 있어.');
+  });
+
+  test('작은곰자리, 싱가포르 12Z 와 13Z: "두 때 모두 일부만 땅 위에 있어."', () => {
+    const isoB = '2026-01-15T13:00:00.000Z';
+    for (const iso of [T_JAN, isoB]) {
+      const s = subjectSky(UMI, place('singapore'), new Date(iso), data);
+      expect(s.visibility).toBe('partial');
+      expect(s.h.altDeg).toBeLessThan(0);
+    }
+    const d = describeDifference(instantPair(UMI, 'singapore', T_JAN, isoB), data);
+    expect(texts(d)[0]).toBe('두 때 모두 일부만 땅 위에 있어.');
+    expect(d.findings.moved).toBeDefined();
+  });
+});
+
 describe('하늘 비교: 대상과 sky', () => {
+  test('토성이 바꾼 뒤에 땅 아래(서울 10Z → 20Z): 안 보인다는 문장, 높이 문장 없음', () => {
+    const s = { type: 'target', id: 'saturn' } as const;
+    const isoB = '2026-01-15T20:00:00.000Z';
+    expect(subjectSky(s, place('seoul'), new Date(isoB), data).visibility).toBe('below');
+    const d = describeDifference(instantPair(s, 'seoul', T_SAT, isoB), data);
+    expect(d.findings.visible).toBe('onlyA');
+    expect(d.findings.height).toBe('lowerInB');
+    expect(d.findings.moved).toBeUndefined();
+    expect(d.findings.tilt).toBeUndefined();
+    expect(texts(d)[0]).toBe('바꾼 뒤에는 땅 아래에 있어서 안 보여.');
+    expect(texts(d).some((t) => t.includes('높이'))).toBe(false);
+  });
+
   test('토성의 장소 비교는 같은 규칙이고 기울기가 없다', () => {
     const r = placePair({ type: 'target', id: 'saturn' }, 'seoul', 'sydney', T_SAT);
     const sa = subjectSky({ type: 'target', id: 'saturn' }, place('seoul'), new Date(T_SAT), data);
@@ -472,6 +511,15 @@ describe('지금 자료에 없는 것', () => {
     expect(describeDifference(p, data)).toEqual({
       findings: {}, lines: [{ text: '이 기록의 대상은 지금 자료에 없어.', basis: 'calculated' }], blocked: null,
     });
+  });
+
+  test('하늘 비교에서도 기록에 든 장비나 고른 대상이 지금 자료에 없으면 그 문장(checkReferences 와 같은 규칙)', () => {
+    const r = placePair(ORI, 'seoul', 'sydney', T_JAN);
+    const bad: Equipment = { kind: 'scope', scopeId: 'gone', eyepieceId: 'gone' };
+    const p: PairInput = { ...r, a: { ...r.a, equipment: bad }, b: { ...r.b, equipment: bad } };
+    expect(describeDifference(p, data).lines).toEqual([{ text: '이 기록의 장비는 지금 자료에 없어.', basis: 'calculated' }]);
+    const q: PairInput = { ...r, a: { ...r.a, targetId: 'pluto' }, b: { ...r.b, targetId: 'pluto' } };
+    expect(describeDifference(q, data).lines).toEqual([{ text: '이 기록의 대상은 지금 자료에 없어.', basis: 'calculated' }]);
   });
 
   test('모르는 별자리', () => {
