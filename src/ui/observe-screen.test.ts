@@ -7,8 +7,8 @@ import { bodyState } from '../astro/bodies';
 import type { BodyId } from '../astro/types';
 import { PLACES } from '../data/places';
 import { createFakeContext } from '../observe/fake-context';
-import { DRAWERS, type DrawInput, type DrawResult, type ObserveFrame } from '../observe/frame';
-import { NAKED_EYE, type Equipment } from '../optics/equipment';
+import { DRAWERS, type DrawInput, type DrawResult, type Note, type ObserveFrame } from '../observe/frame';
+import { allEquipment, NAKED_EYE, type Equipment } from '../optics/equipment';
 import { opticsOf } from '../optics/optics';
 import { createConditionStore, type ConditionStore } from '../state/conditions';
 import { localToInstant } from '../time/zoned';
@@ -141,6 +141,20 @@ function build(opts: { equipment?: Equipment; targetId?: string | null; drawers?
     ...opts.extra,
   });
 }
+/** 진짜 그리기를 감싸 프레임과 그리기가 돌려준 안내를 적는다. */
+let realNotes: Note[] = [];
+const recordingRealDrawers = (): typeof DRAWERS =>
+  Object.fromEntries(
+    ALL_KINDS.map((k) => [
+      k,
+      (ctx: CanvasRenderingContext2D, frame: ObserveFrame, input: DrawInput) => {
+        drawn.push({ frame, input, clip: fake.log.clipActive() });
+        const r = DRAWERS[k]!(ctx, frame, input);
+        realNotes = r.notes;
+        return r;
+      },
+    ]),
+  );
 /** 예약된 프레임을 한 번 돌린다. */
 const runFrame = () => {
   const q = rafQueue.splice(0);
@@ -418,7 +432,7 @@ describe('수치', () => {
     expect(rows()['대상의 겉보기 크기']).toBeUndefined(); // 간격은 크기가 아니다
     expect(rows()['별 사이 간격']).toMatchObject({ basis: '출처 있음' });
     expect(rows()['별 사이 간격'].value).toContain(String(Math.round(widest * 10) / 10).replace(/\.0$/, ''));
-    expect(rows()['별 사이 간격'].value).toMatch(/″$/);
+    expect(rows()['별 사이 간격'].value).toMatch(/″ \(\d{4}년에 잰 값\)$/); // 잰 해를 함께 쓴다(R14)
     buildWith(NAKED_EYE, 'pleiades'); // 다른 대상으로 가면 이름이 돌아온다
     expect(rows()['대상의 겉보기 크기']).toBeDefined();
     expect(rows()['별 사이 간격']).toBeUndefined();
@@ -1332,5 +1346,97 @@ describe('쉬운 설명의 근거와 확대 (전체 검토 고침 3·4)', () => 
     expect(q('.os-scroll').contains(zoomNote())).toBe(true);
     // 쉬운 설명 바로 다음 줄
     expect(q('.os-easy').nextElementSibling).toBe(zoomNote());
+  });
+});
+
+describe('이중성: 잰 해 (R14, 전체 검토 고침 5)', () => {
+  const yearNote = (y: number) => `별 사이의 거리는 ${y}년에 잰 값이야. 이 날짜에는 조금 달랐을 수 있어.`;
+  const rowsNow = () => Object.fromEntries([...root().querySelectorAll('.os-row')].map((r) => [r.querySelector('.os-row-label')!.textContent!, { value: r.querySelector('.os-row-value')!.textContent!, basis: r.querySelector('.os-row-basis')!.textContent! }]));
+  const noteItems = () => [...q('.os-notes').querySelectorAll('li')].map((li) => ({ text: li.firstChild!.textContent!, basis: li.querySelector('.os-row-basis')?.textContent ?? '' }));
+  const openAt = (id: string, iso: string, eq: Equipment = NAKED_EYE, real = false, result?: DrawResult) => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ targetId: id, equipment: eq, ...(real ? { drawers: recordingRealDrawers() } : {}) });
+    if (result) drawerResult = result;
+    mocks.obs = () => info('good');
+    mocks.suggest = () => null;
+    mocks.clear = () => null;
+    store.setInstant(new Date(iso));
+    screen.open();
+  };
+
+  test('"별 사이 간격" 줄에 잰 해를 함께 쓴다: 알비레오 34.3″ (2025년에 잰 값)', () => {
+    openAt('albireo', '2026-11-20T12:00:00Z');
+    click(btn('수치 보기'));
+    expect(rowsNow()['별 사이 간격']).toEqual({ value: '34.3″ (2025년에 잰 값)', basis: '출처 있음' });
+    openAt('mizar', '2026-11-20T12:00:00Z');
+    click(btn('수치 보기'));
+    expect(rowsNow()['별 사이 간격'].value).toBe('716″ (2020년에 잰 값)'); // 가장 넓은 짝(Alcor)의 값과 그 해
+  });
+
+  test.each([
+    ['2045-07-01T12:00:00Z', false], // 20년: 붙이지 않는다
+    ['2046-07-01T12:00:00Z', true], // 21년
+    ['2005-07-01T12:00:00Z', false],
+    ['2004-07-01T12:00:00Z', true],
+  ])('고른 날짜(%s)가 잰 해(2025)와 20년보다 멀면 안내에 한 문장(출처 있음) → %s', (iso, want) => {
+    openAt('albireo', iso, NAKED_EYE, false, { notes: [{ text: 'B: 두 별로 갈라져 보여.', basis: 'derived' }] });
+    const n = noteItems();
+    if (want) expect(n.at(-1)).toEqual({ text: yearNote(2025), basis: '출처 있음' });
+    else expect(n.map((x) => x.text)).not.toContain(yearNote(2025));
+    expect(n[0].text).toBe('B: 두 별로 갈라져 보여.');
+  });
+
+  test('짝마다 잰 해가 다르면 고른 날짜에서 가장 먼 해를 말한다(거문고자리 엡실론 2011·2025)', () => {
+    openAt('epsilon-lyrae', '2040-01-01T12:00:00Z');
+    expect(noteItems().map((x) => x.text)).toContain(yearNote(2011));
+    openAt('epsilon-lyrae', '1990-01-01T12:00:00Z');
+    expect(noteItems().map((x) => x.text)).toContain(yearNote(2025));
+  });
+
+  test('그리지 않을 때(땅 아래, 해 가까이)와 이중성이 아닌 대상에는 붙이지 않는다', () => {
+    openAt('albireo', '1990-01-01T12:00:00Z');
+    mocks.obs = () => info('below', { altDeg: -10 });
+    store.setInstant(new Date('1990-01-01T12:01:00Z'));
+    runFrame();
+    expect(q('.os-notes').textContent).not.toContain('잰 값이야');
+    mocks.obs = () => info('ok', { sunAltDeg: 20, sunSeparationDeg: 3 });
+    mocks.clear = () => null;
+    store.setInstant(new Date('1990-01-01T12:02:00Z'));
+    runFrame();
+    expect(q('.os-notes').textContent).not.toContain('잰 값이야');
+    openAt('pleiades', '1990-01-01T12:00:00Z');
+    expect(q('.os-notes').textContent).not.toContain('잰 값이야');
+  });
+
+  test('진짜 그리기 전부(이중성 5 × 장비 12 × 확대 3 × 하늘 2, 1990년): 안내는 다섯 줄 이하, 잰 해의 문장이 있고, 8등급 안내와 "하늘이 밝아서" 문장은 빠지지 않는다', () => {
+    const doubles = TARGETS.filter((t) => t.double);
+    expect(doubles).toHaveLength(5);
+    let six = 0;
+    for (const t of doubles) {
+      for (const eq of allEquipment()) {
+        for (const sunAltDeg of [-40, -3]) {
+          openAt(t.id, '1990-01-01T12:00:00Z', eq, true);
+          mocks.obs = () => info('good', { sunAltDeg });
+          for (const z of [1, 4, 16] as const) {
+            if (z !== 1) click(q('.os-zoom-btn'));
+            store.setInstant(new Date(`1990-01-01T12:0${z === 1 ? 1 : z === 4 ? 2 : 3}:00Z`));
+            runFrame();
+            expect(drawn.at(-1)!.frame.zoom).toBe(z);
+            const raw = realNotes;
+            const shownNotes = noteItems().map((x) => x.text);
+            const label = `${t.id} ${JSON.stringify(eq)} z${z} sun${sunAltDeg}`;
+            expect(shownNotes.length, label).toBeLessThanOrEqual(5);
+            if (raw.length === 5) six++;
+            const far = Math.max(...t.double!.components.map((c) => Math.abs(1990 - c.epochYear)));
+            expect(far).toBeGreaterThan(20);
+            expect(shownNotes.some((x) => x.endsWith('잰 값이야. 이 날짜에는 조금 달랐을 수 있어.')), label).toBe(true);
+            for (const keep of raw.filter((n) => n.text.startsWith('이 화면의 별은') || n.text.startsWith('하늘이 밝아서') || n.text.startsWith('이 장비로는') || n.text.startsWith('맨눈으로는'))) {
+              expect(shownNotes, label).toContain(keep.text);
+            }
+          }
+        }
+      }
+    }
+    expect(six).toBeGreaterThan(0); // 다섯 줄이 꽉 찬 경우를 실제로 지났다
   });
 });

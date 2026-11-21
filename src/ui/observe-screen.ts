@@ -6,10 +6,12 @@ import { createSkyTable, suggest, suggestClearOfSun, type SkyTable } from '../as
 import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
 import { zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
-import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawInput, type DrawResult, type Note, type ObserveFrame, type Zoom } from '../observe/frame';
+import { catalogueNotice } from '../observe/field-stars';
+import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_HINT, ZOOM_STEPS, type DrawInput, type DrawResult, type Note, type ObserveFrame, type Zoom } from '../observe/frame';
 import { equipmentLabel, type ImageOrientation } from '../optics/equipment';
 import { EYE_PUPIL_MM, opticsOf, type Basis, type OpticsResult } from '../optics/optics';
 import type { ConditionStore } from '../state/conditions';
+import { instantToLocal } from '../time/zoned';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
@@ -170,6 +172,41 @@ function apparentMagnitude(t: Target, place: Place, when: Date): { value: string
   return { value: `${t.double ? '주별 ' : ''}${minus(t.mag.toFixed(1))}등급${t.magBand === 'B' ? ' (B 대역)' : ''}`, basis: 'cited' };
 }
 
+/** 이중성의 간격과 방향은 WDS 의 마지막 관측값이다(R14). 고른 날짜가 그 해에서 이만큼(년)보다 멀면 그렇다고 말한다. */
+export const MEASUREMENT_YEAR_GAP = 20;
+/** 안내(notes)는 다섯 줄까지. */
+export const MAX_NOTES = 5;
+
+/** 이중성: 고른 날짜에서 가장 먼 잰 해가 20년보다 멀면 한 문장(출처 있음). 아니면 null. */
+export function measurementYearNote(t: Target, place: Place, when: Date): Note | null {
+  const comps = t.double?.components ?? [];
+  if (comps.length === 0) return null;
+  const year = instantToLocal(place.timeZone, when).year;
+  let far = comps[0].epochYear;
+  for (const c of comps) if (Math.abs(year - c.epochYear) > Math.abs(year - far)) far = c.epochYear;
+  if (Math.abs(year - far) <= MEASUREMENT_YEAR_GAP) return null;
+  return { text: `별 사이의 거리는 ${far}년에 잰 값이야. 이 날짜에는 조금 달랐을 수 있어.`, basis: 'cited' };
+}
+
+/**
+ * 화면이 덧붙이는 안내를 다섯 줄 안에 넣는다. 자리가 없으면 그리기의 안내에서 덜 급한 것을 뒤에서부터 뺀다:
+ * 먼저 "가까이 보기를 눌러 봐"(단추가 늘 보인다), 다음은 단계 문장을 출처로 다시 말하는 문장(8등급 안내가 아닌 출처 있음 문장),
+ * 다음은 "확대한 화면 밖에 있어"(확대를 풀면 보인다). 8등급 안내(R16), 하늘·장비 때문에 안 보인다는 문장, 단계 문장은 빼지 않는다.
+ */
+export function withScreenNote(notes: readonly Note[], extra: Note, keepText: string | null): Note[] {
+  const out = [...notes];
+  const droppable: Array<(n: Note) => boolean> = [
+    (n) => n.text === ZOOM_HINT,
+    (n) => n.basis === 'cited' && n.text !== keepText,
+    (n) => n.text.endsWith('확대한 화면 밖에 있어.'),
+  ];
+  for (const can of droppable) {
+    for (let i = out.length - 1; i >= 0 && out.length + 1 > MAX_NOTES; i--) if (can(out[i])) out.splice(i, 1);
+  }
+  out.push(extra);
+  return out;
+}
+
 /** 대상의 겉보기 크기와 그 근거. 크기 자료가 없으면 null. */
 function apparentSize(t: Target, place: Place, when: Date): { label: string; value: string; basis: Basis } | null {
   if (t.body) {
@@ -178,7 +215,11 @@ function apparentSize(t: Target, place: Place, when: Date): { label: string; val
   }
   if (t.sizeArcmin) return { label: SIZE_LABEL, value: `${trim(t.sizeArcmin.major)}′`, basis: t.sizeArcmin.basis === 'derived' ? 'derived' : 'cited' };
   const comps = t.double?.components ?? [];
-  if (comps.length > 0) return { label: DOUBLE_LABEL, value: arcsecText(Math.max(...comps.map((c) => c.sepArcsec))), basis: 'cited' };
+  if (comps.length > 0) {
+    // 가장 넓은 짝의 간격과, 그 값을 잰 해(R14: 고정된 최근 관측값이다)
+    const widest = comps.reduce((a, b) => (b.sepArcsec > a.sepArcsec ? b : a));
+    return { label: DOUBLE_LABEL, value: `${arcsecText(widest.sepArcsec)} (${widest.epochYear}년에 잰 값)`, basis: 'cited' };
+  }
   return null;
 }
 
@@ -549,8 +590,12 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
         drawEmptyCircle(context, frame);
       }
     }
+    // 이중성의 잰 해(R14): 그리기가 실제로 그렸을 때만 화면이 한 문장을 덧붙인다(다섯 줄 안에서).
+    let notes = failed ? [] : result.notes;
+    const yearNote = drawer && context && !failed ? measurementYearNote(t, place, instant) : null;
+    if (yearNote) notes = withScreenNote(notes, yearNote, catalogueNotice(t, frame)?.text ?? null);
     // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글만 보여 준다.
-    showNotes(t.id, failed ? [] : result.notes, (canDraw && !drawer) || failed);
+    showNotes(t.id, notes, (canDraw && !drawer) || failed);
   }
 
   function drawEmptyCircle(context: CanvasRenderingContext2D, frame: ObserveFrame): void {
