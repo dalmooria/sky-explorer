@@ -22,7 +22,9 @@ import { watchLayoutVars } from './ui/layout-vars';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
 import { createOverlays, type Overlays } from './ui/overlays';
+import { createTargetList } from './ui/target-list';
 import { createTargetSheet } from './ui/target-sheet';
+import { createTelescopePrompt } from './ui/telescope-prompt';
 import { watchPanelRects } from './ui/panel-rects';
 import { travelTo } from './ui/travel';
 
@@ -104,6 +106,13 @@ export function createApp(deps: AppDeps): App {
   // createControls 가 createOverlays 보다 먼저 와야 한다.
   let overlays: Overlays | null = null;
   let bag: EquipmentBag | null = null;
+  let promptSync: () => void = () => {};
+  /** 대상 시트와 대상 목록이 함께 쓰는 "관측" 자리. 작업 10 이 여기에서 접안경 화면을 연다. */
+  let observe: (targetId: string) => void = () => {};
+  const goTo = (instant: Date) => {
+    controls.stopPlayback();
+    store.setInstant(instant);
+  };
   let onSkyTap: (xPx: number, yPx: number) => void = () => {};
   const controls = createControls({
     container,
@@ -204,6 +213,7 @@ export function createApp(deps: AppDeps): App {
       if (ov.inputPaused()) zones.releaseStick();
       controls.setCompact(ov.needsCompactBottom());
       controls.syncMap();
+      promptSync();
     }),
   );
 
@@ -244,18 +254,50 @@ export function createApp(deps: AppDeps): App {
     container,
     store,
     overlays: ov,
-    onObserve: (targetId) => {
-      store.setTarget(targetId);
-      // 작업 10: 접안경 화면은 아직 없다. 접안경을 여는 일은 여기에 더한다.
-      sheet.hide();
-    },
-    onGoTo: (instant) => {
-      controls.stopPlayback();
-      store.setInstant(instant);
-    },
+    onObserve: (targetId) => observe(targetId),
+    onGoTo: (instant) => goTo(instant),
     onOpenMap: () => map.open(),
   });
   disposers.push(() => sheet.destroy());
+  observe = (targetId) => {
+    store.setTarget(targetId);
+    // 작업 10: 접안경 화면은 아직 없다. 접안경을 여는 일은 여기에 더한다. 그때까지는 목록과 시트를 닫는다.
+    sheet.hide();
+    targetList.close();
+  };
+  // 대상 목록(작업 9): 망원경 앞에서 모든 대상을 지금 보기 좋은 순서로 보여 준다. 닫으면 연 단추로 초점이 돌아간다.
+  let listOpener: HTMLElement | null = null;
+  const targetList = createTargetList({
+    container,
+    store,
+    overlays: ov,
+    onPick: (targetId) => observe(targetId),
+    onGoTo: (instant) => goTo(instant),
+    onOpenChange: (open, reason) => {
+      if (open) return;
+      const opener = listOpener;
+      listOpener = null;
+      if (reason === 'user' && !ov.anyScreenOpen() && opener?.isConnected && !opener.hidden) opener.focus();
+    },
+  });
+  disposers.push(() => targetList.destroy());
+  const openTargetList = () => {
+    if (targetList.isOpen()) return;
+    const active = document.activeElement;
+    listOpener = active instanceof HTMLElement && active !== document.body ? active : null;
+    targetList.open();
+  };
+  // 망원경 보기 단추(작업 9): 망원경 2.5 m 안, 걷기 시점에서만 나타난다.
+  const prompt = createTelescopePrompt({
+    container,
+    explorer: exp,
+    store,
+    suppressed: () => ov.anyScreenOpen() || ov.anyModalOpen(),
+    // 작업 10: 접안경 화면이 생기면 대상이 있을 때(id) observe(id) 를 부르도록 바꾼다. 지금은 둘 다 목록을 연다.
+    onUse: () => openTargetList(),
+  });
+  promptSync = () => prompt.sync();
+  disposers.push(() => prompt.destroy());
   // 장비 가방(작업 8): 3D 위에서도, 나중에 접안경 화면 위에서도 열린다.
   const equipmentBag = createEquipmentBag({ container, store, overlays: ov, anchor: () => container.querySelector<HTMLElement>('.ctl-equipment') });
   bag = equipmentBag;

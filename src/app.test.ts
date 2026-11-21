@@ -581,3 +581,98 @@ describe('createApp: tapping targets in the sky (task 7)', () => {
     expect(sheetShown()).toBe(true);
   });
 });
+
+describe('createApp: telescope prompt and target list (task 9)', () => {
+  beforeEach(() => start());
+  const promptEl = () => document.querySelector<HTMLElement>('.telescope-prompt')!;
+  const promptShown = () => !promptEl().hidden;
+  /** 시작(0, 0)에서 남쪽으로 걸어 망원경(1.5, 3) 2.5 m 안으로 간다. */
+  function walkToTelescope() {
+    key('keydown', 'KeyW');
+    for (let i = 0; i < 120 && !app.explorer.state().nearTelescope; i++) fake.frame(16);
+    key('keyup', 'KeyW');
+    fake.frame(16);
+    expect(app.explorer.state().nearTelescope).toBe(true);
+  }
+  const listShown = () => !q('.target-list').hidden;
+
+  test('the prompt appears only near the telescope, in walk view, with no screen open', () => {
+    expect(promptShown()).toBe(false);
+    walkToTelescope();
+    expect(promptShown()).toBe(true);
+    expect(promptEl().textContent).toBe('망원경 보기');
+    click(q('.ctl-place')); // 지도
+    expect(promptShown()).toBe(false);
+    click(q('.map-close'));
+    expect(promptShown()).toBe(true);
+    app.explorer.toggleMode();
+    expect(app.explorer.state().mode).toBe('sky');
+    expect(promptShown()).toBe(false);
+    app.explorer.toggleMode();
+    expect(promptShown()).toBe(true);
+  });
+
+  test('pressing it with no target opens the list; picking a row sets the target and closes the list', () => {
+    walkToTelescope();
+    expect(app.store.get().targetId).toBeNull();
+    click(promptEl());
+    expect(listShown()).toBe(true);
+    expect(app.overlays.isOpen('target-list')).toBe(true);
+    expect(document.querySelectorAll('.tl-row')).toHaveLength(29);
+    const last = [...document.querySelectorAll<HTMLElement>('.tl-row')].at(-1)!;
+    click(last);
+    expect(app.store.get().targetId).toBe(last.dataset.id);
+    expect(listShown()).toBe(false);
+  });
+
+  test('with a target chosen the button still does something visible (until the eyepiece screen exists)', () => {
+    walkToTelescope();
+    app.store.setTarget('moon');
+    click(promptEl());
+    expect(listShown()).toBe(true);
+  });
+
+  test('the open list pauses walking and rendering and compacts the bottom panel', () => {
+    walkToTelescope();
+    click(promptEl());
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(false);
+    expect(q('.ctl-bottom').classList.contains('is-compact')).toBe(true);
+    const before = { ...walker() };
+    key('keydown', 'KeyS');
+    fake.frame(250);
+    key('keyup', 'KeyS');
+    expect(walker()).toEqual(before);
+    click(byText('닫기', q('.target-list')));
+    expect(fake.scene.setRendering).toHaveBeenLastCalledWith(true);
+    expect(app.overlays.needsCompactBottom()).toBe(false);
+  });
+
+  test('closing with 닫기 returns focus to the prompt button', () => {
+    walkToTelescope();
+    promptEl().focus();
+    click(promptEl());
+    click(byText('닫기', q('.target-list')));
+    expect(document.activeElement).toBe(promptEl());
+  });
+
+  test('opening the map while the list is open closes the list', () => {
+    walkToTelescope();
+    click(promptEl());
+    click(q('.ctl-place'));
+    expect(app.mapScreen.isOpen()).toBe(true);
+    expect(listShown()).toBe(false);
+    expect(app.overlays.isOpen('target-list')).toBe(false);
+  });
+
+  test('the go-to button of the list stops playback and moves the instant', () => {
+    walkToTelescope();
+    app.store.setInstant(new Date('2026-11-21T03:00:00Z')); // 서울 낮 12시: 보기 좋은 대상이 없다
+    click(promptEl());
+    expect(q('.tl-none').hidden).toBe(false);
+    const go = q<HTMLButtonElement>('.tl-goto');
+    expect(go.hidden).toBe(false);
+    const before = app.store.get().instant.getTime();
+    click(go);
+    expect(app.store.get().instant.getTime()).toBeGreaterThan(before);
+  });
+});

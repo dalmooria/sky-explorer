@@ -1,0 +1,68 @@
+/*
+ * 관측 대상 목록 화면. 지도 화면처럼 3D 화면과 위 오른쪽 판을 덮고(z-index 8),
+ * 위 왼쪽 판과 아래 판(z-index 10)은 그 위에 남아 쓰인다: 안쪽 여백으로 그 자리를 비운다.
+ * 머리(제목, 닫기)는 스크롤하지 않고, 목록만 .tl-scroll 안에서 스크롤한다.
+ */
+.target-list {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding:
+    calc(16px + env(safe-area-inset-top) + var(--top-panel-height, 0px))
+    calc(8px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px))
+    calc(8px + env(safe-area-inset-left));
+  color: #f2f5fb;
+  background: #0b1020;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.target-list[hidden] { display: none; }
+
+.tl-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.tl-title { margin: 0 auto 0 0; font-size: 17px; }
+
+.tl-scroll {
+  flex: 1 1 0;
+  min-height: 44px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tl-none { margin: 0; color: #ffd479; font-weight: 600; }
+.tl-none[hidden], .tl-goto[hidden] { display: none; }
+.tl-goto { align-self: flex-start; flex: 0 0 auto; }
+.tl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-content: start; gap: 6px; }
+
+/* 줄: 이름과 종류가 한 줄, 상태 문장이 그 아래. */
+.tl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'name kind' 'state state';
+  align-items: baseline;
+  gap: 0 8px;
+  text-align: left;
+}
+.tl-name { grid-area: name; font-weight: 600; }
+.tl-kind { grid-area: kind; font-size: 13px; opacity: 0.8; }
+.tl-state { grid-area: state; font-size: 13px; }
+
+/* 망원경 보기 단추: 아래 판 바로 위 가운데. 대상 시트(7)가 열리면 그 아래로 들어간다. */
+.telescope-prompt {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom) + var(--bottom-panel-height, 0px));
+  background: #e8ecf4;
+  color: #0b1020;
+  border-color: #e8ecf4;
+  font-weight: 600;
+}
+.telescope-prompt[hidden] { display: none; }
