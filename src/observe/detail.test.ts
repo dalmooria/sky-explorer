@@ -499,7 +499,8 @@ describe('fix round 2', () => {
     expect(b.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(false);
     expect(b.steps.some((x) => x.textKo.includes('서 있어서'))).toBe(false);
     expect(b.steps.some((x) => x.id === 'saturn-ring-ears')).toBe(true);
-    for (const tilt of [0, 2]) {
+    // 8"·X-Cel (d 0.9") : 기울기 2° 면 짧은 지름 1.4" 라 이미 고리가 따로 보인다
+    for (const tilt of [0, 1]) {
       const s = saturnDetail({ ringMajorArcsec: 40, ringTiltDeg: tilt }, T8_X.o);
       expect(s.steps.some((x) => x.id === 'saturn-ring-edge-on')).toBe(true);
     }
