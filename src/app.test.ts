@@ -3242,7 +3242,7 @@ describe('createApp: 첫 안내 (task 19)', () => {
     expect(guideText()).toContain('걸어 보자'); // 그동안 단계는 그대로
   });
 
-  test('daytime: step 3 gives the suggestion sentence/button, and the jump button moves the instant', () => {
+  test('daytime: step 3 gives the suggestion sentence/button, and the jump button moves the instant', async () => {
     startGuide();
     app.store.setPlace(placeById('seoul')!);
     app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 정오
@@ -3255,7 +3255,30 @@ describe('createApp: 첫 안내 (task 19)', () => {
     click(go);
     expect(app.store.get().instant.getTime()).toBeGreaterThan(before);
     runFrames();
+    await new Promise((r) => setTimeout(r, 600)); // 다시 계산은 500 ms 이상 간격
     expect(guideText()).toContain('첫 관측을 해 보자. 지금은');
+  });
+
+  test('with the guide at step 1: the journal opens and closes, and a sky comparison starts and stops; the guide is back afterwards', () => {
+    startGuide({ sky: true });
+    expect(guideText()).toContain('걸어 보자');
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('도감', q('.menu-sheet')));
+    expect(app.journalScreen.isOpen()).toBe(true);
+    expect(q('.activity-bar').hidden).toBe(true); // 화면이 열려 있는 동안 막대는 숨는다
+    app.journalScreen.close();
+    expect(guideShown()).toBe(true);
+    expect(guideText()).toContain('걸어 보자'); // 같은 단계
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('하늘 비교', q('.menu-sheet')));
+    expect(app.skyCompare!.active()).toBe(true);
+    expect(guideSlot().hidden).toBe(true); // 비교가 막대를 쓴다
+    app.skyCompare!.stop();
+    expect(guideShown()).toBe(true);
+    // 비교가 하늘 시점으로 바꿨으므로 안내는 올려다본 것으로 3단계에 와 있다. 끝나지는 않았다.
+    expect(app.firstGuide).not.toBeNull();
+    expect(storage.data.has(GUIDE_KEY)).toBe(false);
+    expect(guideText()).toContain('첫 관측을 해 보자');
   });
 
   test('a mission in "doing" hides the guide in the bar; it comes back at the same step', () => {

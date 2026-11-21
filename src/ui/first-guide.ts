@@ -1,13 +1,14 @@
 import { bodyState } from '../astro/bodies';
-import { observability, sortByObservability } from '../astro/observability';
-import { suggest, type Suggestion } from '../astro/suggest';
+import { observability, sortByObservability, type Observability } from '../astro/observability';
+import { createSkyTable, suggest, type SkyTable, type Suggestion } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import type { Explorer } from '../explore/explorer';
 import { loadGuideDone, saveGuideDone } from '../state/guide-store';
 import type { ConditionStore } from '../state/conditions';
 import { TARGETS, type Target } from '../targets/targets';
 import { button } from './dom';
-import { subjectParticle } from './sky-compare';
+import { instantToLocal } from '../time/zoned';
+import { objectParticle, subjectParticle } from './sky-compare';
 import { suggestionText } from './target-sheet';
 import type { Toast } from './toast';
 
@@ -15,15 +16,20 @@ import type { Toast } from './toast';
 export const WALK_STEP_M = 1;
 /** 끝 알림은 두 문장이라 오래 둔다. */
 export const FINISH_TOAST_MS = 8000;
+/** 건너뛰기의 알림(한 문장). */
+export const SKIP_TOAST_MS = 6000;
+/** 3단계를 다시 계산하는 가장 짧은 간격. */
+export const RECOMPUTE_MIN_MS = 500;
 
 export const FIRST_GUIDE_TEXT = {
   step1Keys: '걸어 보자. W, A, S, D 키로 움직여.',
   step1Touch: '걸어 보자. 화면 왼쪽을 누르고 밀어 봐.',
   step2: "하늘을 올려다보자. 화면을 위로 끌거나 '하늘 보기'를 눌러 봐.",
   step3Good: (name: string) => `첫 관측을 해 보자. 지금은 ${name}${subjectParticle(name)} 보기 좋아.`,
-  /** 보기 좋은 대상이 없고 제안 문장도 비어 있을 때(오늘 안에 갈 수 있는 때가 있다) */
+  /** 보기 좋은 것은 없지만 첫 대상이 지금 보인다(ok). 새 문구, 사용자 확인 필요. */
+  step3Ok: (name: string) => `첫 관측을 해 보자. 지금은 ${name}${objectParticle(name)} 볼 수 있어.`,
+  /** 첫 대상이 지금 보이지 않고 제안 문장도 비어 있을 때(오늘 안에 갈 수 있는 때가 있다). 새 문구, 사용자 확인 필요. */
   step3NoneGood: '지금은 보기 좋은 대상이 없어.',
-  step3NoTarget: '지도에서 다른 곳을 골라 볼까?',
   observe: '관측하러 가기',
   goTo: '보이는 때로 이동',
   openMap: '지도 열기',
@@ -41,13 +47,14 @@ export function currentMagnitude(t: Target, place: Place, when: Date): number | 
   return t.mag;
 }
 
-export type FirstTarget = { target: Target } | { suggestion: Suggestion; target: Target };
+/** good 이 없을 때는 첫 대상의 지금 상태(state)가 함께 온다. */
+export type FirstTarget = { target: Target } | { suggestion: Suggestion | null; target: Target; state: Observability };
 
 /**
  * D16: 지금 good 인 대상 가운데 가장 밝은 것(등급이 작은 것. 모르면 맨 뒤, 같으면 목록 순서). good 이 없으면 목록이 쓰는
  * 순서(sortByObservability)의 첫 대상 하나에 대해서만 suggest 를 부른다. 대상이 하나도 없으면 null. 해는 대상이 아니다.
  */
-export function firstTarget(place: Place, when: Date): FirstTarget | null {
+export function firstTarget(place: Place, when: Date, table?: SkyTable): FirstTarget | null {
   const items = TARGETS.filter((t) => t.body !== 'sun').map((target, index) => ({ target, index, info: observability(target, place, when) }));
   const good = items.filter((i) => i.info.state === 'good');
   if (good.length > 0) {
@@ -57,8 +64,7 @@ export function firstTarget(place: Place, when: Date): FirstTarget | null {
   }
   const first = sortByObservability(items)[0];
   if (!first) return null;
-  const suggestion = suggest(first.target, place, when);
-  return suggestion ? { suggestion, target: first.target } : { target: first.target };
+  return { suggestion: suggest(first.target, place, when, table), target: first.target, state: first.info.state };
 }
 
 export interface FirstGuide {
@@ -81,6 +87,10 @@ export function createFirstGuide(deps: {
   /** 3단계 다시 계산을 한 프레임에 한 번으로 묶는다. 생략하면 requestAnimationFrame. */
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
+  /** 다시 계산 사이의 간격을 재는 시계(ms)와 타이머. 생략하면 performance.now, setTimeout. */
+  now?: () => number;
+  setTimer?: (cb: () => void, ms: number) => number;
+  clearTimer?: (id: number) => void;
 }): FirstGuide | null {
   if (loadGuideDone(deps.storage)) return null;
   const { slot, explorer, store, toast } = deps;
@@ -88,16 +98,29 @@ export function createFirstGuide(deps: {
   const requestFrame = deps.requestFrame ?? ((cb: FrameRequestCallback) => requestAnimationFrame(cb));
   const cancelFrame = deps.cancelFrame ?? ((id: number) => cancelAnimationFrame(id));
 
+  const now = deps.now ?? (() => performance.now());
+  const setTimer = deps.setTimer ?? ((cb: () => void, ms: number) => setTimeout(cb, ms) as unknown as number);
+  const clearTimer = deps.clearTimer ?? ((id: number) => clearTimeout(id));
+
   let step: 1 | 2 | 3 = 1;
   let finished = false;
   let origin = { ...explorer.state().walker };
   let placeKey = store.get().place.id;
   let pending: number | null = null;
+  let timer: number | null = null;
   let shownKey = '';
+  /** 누르면 하는 일: 단추는 다시 만들지 않아도 늘 지금의 제안을 따른다. */
+  let currentRun: () => void = () => {};
+  /** 마지막으로 3단계를 계산한 때(ms)와 (장소, 현지 시각의 시) 열쇠 */
+  let lastAt = -Infinity;
+  let lastKey = '';
+  /** 해·달 표는 장소마다 하나를 다시 쓴다(표가 스스로 크기를 제한한다). */
+  const tables = new Map<string, SkyTable>();
   const offs: (() => void)[] = [];
 
   /** 줄 하나와 단추들. 같은 내용이면 다시 만들지 않는다(눌러 둔 단추의 초점을 지키려고). */
   function show(line: string, action: { label: string; run: () => void } | null): void {
+    if (action) currentRun = action.run;
     const key = `${line}|${action?.label ?? ''}`;
     if (key === shownKey) return;
     shownKey = key;
@@ -108,7 +131,7 @@ export function createFirstGuide(deps: {
     row.className = 'fg-buttons';
     if (action) {
       const a = button('ctl-btn fg-action', action.label);
-      a.addEventListener('click', action.run);
+      a.addEventListener('click', () => currentRun());
       row.append(a);
     }
     const skip = button('ctl-btn fg-skip', T.skip);
@@ -120,23 +143,53 @@ export function createFirstGuide(deps: {
     slot.replaceChildren(bar);
   }
 
-  function renderStep3(): void {
+  /** 같은 id 라도 내 위치는 좌표가 다를 수 있다. */
+  const placeKeyOf = (p: Place): string => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.elevationM}`;
+  const computeKey = (): string => {
     const { place, instant } = store.get();
-    const found = firstTarget(place, instant);
+    const l = instantToLocal(place.timeZone, instant);
+    return `${placeKeyOf(place)}|${l.year}-${l.month}-${l.day}T${l.hour}`;
+  };
+
+  function renderStep3(): void {
+    lastAt = now();
+    lastKey = computeKey();
+    const { place, instant } = store.get();
+    let table = tables.get(placeKeyOf(place));
+    if (!table) tables.set(placeKeyOf(place), (table = createSkyTable(place)));
+    const found = firstTarget(place, instant, table);
     if (!found) {
-      show(T.step3NoTarget, { label: T.openMap, run: () => deps.onOpenMap() });
+      // 대상이 하나도 없는 일은 없지만, 있다면 지도로 안내한다
+      show(T.step3NoneGood, { label: T.openMap, run: () => deps.onOpenMap() });
     } else if (!('suggestion' in found)) {
       const target = found.target;
       show(T.step3Good(target.nameKo), { label: T.observe, run: () => deps.onObserve(target.id) });
+    } else if (found.state === 'ok') {
+      const target = found.target;
+      show(T.step3Ok(target.nameKo), { label: T.observe, run: () => deps.onObserve(target.id) });
     } else {
       const s = found.suggestion;
-      const text = suggestionText(s, observability(found.target, place, instant).state).text || T.step3NoneGood;
-      if (s.kind === 'goTo') {
+      const text = (s ? suggestionText(s, found.state).text : '') || T.step3NoneGood;
+      if (s?.kind === 'goTo') {
         const when = s.instant;
         show(text, { label: T.goTo, run: () => deps.onGoTo(when) });
       } else {
         show(text, { label: T.openMap, run: () => deps.onOpenMap() });
       }
+    }
+  }
+
+  /** 열쇠(장소, 현지 시각의 시)가 바뀌었을 때만, 마지막 계산에서 500 ms 가 지난 뒤에 다시 계산한다. 이르면 타이머로 미룬다. */
+  function maybeRecompute(): void {
+    if (finished || step !== 3 || computeKey() === lastKey) return;
+    const wait = lastAt + RECOMPUTE_MIN_MS - now();
+    if (wait <= 0) {
+      renderStep3();
+    } else if (timer === null) {
+      timer = setTimer(() => {
+        timer = null;
+        maybeRecompute();
+      }, wait);
     }
   }
 
@@ -152,6 +205,13 @@ export function createFirstGuide(deps: {
     render();
   }
 
+  function stopPending(): void {
+    if (pending !== null) cancelFrame(pending);
+    pending = null;
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  }
+
   function finish(observed: boolean): void {
     if (finished) return;
     finished = true;
@@ -159,10 +219,9 @@ export function createFirstGuide(deps: {
     deps.setActive(false);
     slot.replaceChildren();
     for (const off of offs.splice(0)) off();
-    if (pending !== null) cancelFrame(pending);
-    pending = null;
+    stopPending();
     // 끝 알림과 내 위치 안내는 한 알림으로: 둘째가 첫째를 지우지 않게
-    toast.show(observed ? `${T.done} ${T.myLocation}` : T.myLocation, observed ? { ms: FINISH_TOAST_MS } : undefined);
+    toast.show(observed ? `${T.done} ${T.myLocation}` : T.myLocation, { ms: observed ? FINISH_TOAST_MS : SKIP_TOAST_MS });
   }
 
   offs.push(
@@ -185,7 +244,7 @@ export function createFirstGuide(deps: {
       if (finished || step !== 3 || !(changed.place || changed.instant) || pending !== null) return;
       pending = requestFrame(() => {
         pending = null;
-        if (!finished && step === 3) renderStep3();
+        maybeRecompute();
       });
     }),
   );
@@ -200,8 +259,7 @@ export function createFirstGuide(deps: {
       deps.setActive(false);
       slot.replaceChildren();
       for (const off of offs.splice(0)) off();
-      if (pending !== null) cancelFrame(pending);
-      pending = null;
+      stopPending();
     },
   };
 }

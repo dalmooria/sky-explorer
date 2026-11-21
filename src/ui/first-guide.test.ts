@@ -92,6 +92,10 @@ let store: ConditionStore;
 let storage: ReturnType<typeof memStorage>;
 let toast: { show: ReturnType<typeof vi.fn<Toast['show']>>; destroy: ReturnType<typeof vi.fn<Toast['destroy']>> };
 let frames: FrameRequestCallback[];
+let clock = 0;
+let timers: { id: number; at: number; cb: () => void }[];
+let cancelled: number[];
+let cleared: number[];
 let guide: FirstGuide | null;
 let observe: ReturnType<typeof vi.fn<(id: string) => void>>;
 let goTo: ReturnType<typeof vi.fn<(d: Date) => void>>;
@@ -100,6 +104,14 @@ let openMap: ReturnType<typeof vi.fn<() => void>>;
 const flush = () => {
   const f = frames.splice(0);
   for (const cb of f) cb(0);
+};
+/** 시계를 ms 만큼 옮기고 기한이 된 타이머를 부른다. */
+const advance = (ms: number) => {
+  clock += ms;
+  for (const t of timers.filter((x) => x.at <= clock)) {
+    timers = timers.filter((x) => x !== t);
+    t.cb();
+  }
 };
 const slot = () => bar.slot('guide');
 const buttons = () => [...slot().querySelectorAll('button')].map((b) => b.textContent);
@@ -119,7 +131,17 @@ function make(opts: { touch?: boolean; storage?: Parameters<typeof createFirstGu
     storage: opts.storage === undefined ? storage : opts.storage,
     toast,
     requestFrame: (cb) => frames.push(cb),
-    cancelFrame: () => {},
+    cancelFrame: (id) => void cancelled.push(id),
+    now: () => clock,
+    setTimer: (cb, ms) => {
+      const id = timers.length + 100;
+      timers.push({ id, at: clock + ms, cb });
+      return id;
+    },
+    clearTimer: (id) => {
+      cleared.push(id);
+      timers = timers.filter((t) => t.id !== id);
+    },
   });
 }
 
@@ -132,6 +154,10 @@ beforeEach(() => {
   storage = memStorage();
   toast = { show: vi.fn<Toast['show']>(), destroy: vi.fn<Toast['destroy']>() };
   frames = [];
+  clock = 10_000;
+  timers = [];
+  cancelled = [];
+  cleared = [];
   observe = vi.fn<(id: string) => void>();
   goTo = vi.fn<(d: Date) => void>();
   openMap = vi.fn<() => void>();
@@ -235,7 +261,7 @@ describe('first guide flow', () => {
     const sug = suggestSpy.mock.results[0].value as suggestModule.Suggestion;
     expect(sug.kind).toBe('goTo');
     expect(buttons()).toEqual(['보이는 때로 이동', '건너뛰기']);
-    expect(slot().textContent).not.toContain('보기 좋아');
+    expect(slot().textContent).toContain('지금은 보기 좋은 대상이 없어.');
     press('보이는 때로 이동');
     expect(goTo).toHaveBeenCalledWith((sug as { instant: Date }).instant);
   });
@@ -257,10 +283,12 @@ describe('first guide flow', () => {
     store.setInstant(NOON);
     store.setInstant(new Date(NOON.getTime() + 60_000));
     expect(frames.length).toBe(1);
+    advance(500);
     flush();
     expect(suggestSpy).toHaveBeenCalledTimes(1);
     expect(buttons()).toEqual(['보이는 때로 이동', '건너뛰기']);
     store.setInstant(NIGHT);
+    advance(500);
     flush();
     expect(slot().textContent).toContain('달이 보기 좋아');
   });
@@ -276,7 +304,7 @@ describe('first guide flow', () => {
       press('건너뛰기');
       expect(stored()).toBe(true);
       expect(toast.show).toHaveBeenCalledTimes(1);
-      expect(toast.show.mock.calls[0][0]).toBe(LOCATION_ONLY);
+      expect(toast.show).toHaveBeenCalledWith(LOCATION_ONLY, { ms: 6000 });
       expect(slot().textContent).toBe('');
       expect(host.querySelector<HTMLElement>('.activity-bar')!.hidden).toBe(true);
       guide!.destroy();
@@ -347,6 +375,132 @@ describe('first guide flow', () => {
     guide!.noteDrew();
     expect(toast.show).toHaveBeenLastCalledWith(DONE_JOINED, { ms: 8000 });
   });
+
+  test('place change at step 3 (nothing good): the button jumps to the NEW place\'s instant, not the old one', () => {
+    make({ instant: NOON });
+    ex.setMode('sky');
+    const first = (suggestSpy.mock.results[0].value as { instant: Date }).instant;
+    const sydney = placeById('sydney')!;
+    store.setPlace(sydney);
+    advance(500);
+    flush();
+    expect(suggestSpy).toHaveBeenCalledTimes(2);
+    const second = (suggestSpy.mock.results[1].value as suggestModule.Suggestion & { instant?: Date });
+    expect(suggestSpy.mock.calls[1][1].id).toBe('sydney');
+    if (second.kind === 'goTo') {
+      expect(second.instant.getTime()).not.toBe(first.getTime());
+      press('보이는 때로 이동');
+      expect(goTo).toHaveBeenCalledTimes(1);
+      expect(goTo).toHaveBeenCalledWith(second.instant);
+    } else {
+      expect(buttons()).toContain('지도 열기');
+    }
+  });
+
+  test('the same line and button after an instant change still jump to the current suggestion', () => {
+    make({ instant: NOON });
+    ex.setMode('sky');
+    const a = (suggestSpy.mock.results[0].value as { instant: Date }).instant;
+    store.setInstant(new Date(NOON.getTime() + 2 * 3_600_000));
+    advance(500);
+    flush();
+    const b = suggestSpy.mock.results[1].value as { kind: string; instant: Date };
+    press('보이는 때로 이동');
+    expect(goTo).toHaveBeenCalledWith(b.instant);
+    expect(b.instant.getTime() === a.getTime() || goTo.mock.calls[0][0] !== a).toBe(true);
+  });
+
+  test('120 instant changes within one simulated second cost at most 2 suggest calls; an hour change after 500 ms costs one more', () => {
+    make({ instant: NOON });
+    ex.setMode('sky');
+    expect(suggestSpy).toHaveBeenCalledTimes(1);
+    for (let i = 1; i <= 120; i++) {
+      store.setInstant(new Date(NOON.getTime() + i * 60_000)); // 2 시간 훑는다
+      advance(8);
+      flush();
+    }
+    expect(suggestSpy.mock.calls.length).toBeLessThanOrEqual(2);
+    advance(600); // 미뤄 둔 계산이 끝난다
+    const before = suggestSpy.mock.calls.length;
+    advance(600);
+    store.setInstant(new Date(NOON.getTime() + 4 * 3_600_000));
+    flush();
+    advance(0);
+    expect(suggestSpy.mock.calls.length).toBe(before + 1);
+    // 같은 시각 안에서 더 움직여도 다시 계산하지 않는다
+    advance(600);
+    store.setInstant(new Date(NOON.getTime() + 4 * 3_600_000 + 60_000));
+    flush();
+    advance(600);
+    expect(suggestSpy.mock.calls.length).toBe(before + 1);
+  });
+
+  test('a changed place is recomputed (after the 500 ms) even within the same hour; one sky table is reused per place', () => {
+    make({ instant: NOON });
+    ex.setMode('sky');
+    store.setPlace(placeById('tokyo')!);
+    advance(500);
+    flush();
+    expect(suggestSpy).toHaveBeenCalledTimes(2);
+    store.setPlace(placeById('seoul')!);
+    advance(600);
+    flush();
+    expect(suggestSpy).toHaveBeenCalledTimes(3);
+    const t1 = suggestSpy.mock.calls[0][3];
+    const t3 = suggestSpy.mock.calls[2][3];
+    expect(t1).toBeDefined();
+    expect(t3).toBe(t1); // 서울 표를 다시 쓴다
+  });
+
+  test('destroy and finish cancel a pending frame and a pending timer (recorded cancel calls)', () => {
+    make({ instant: NOON });
+    ex.setMode('sky');
+    store.setInstant(new Date(NOON.getTime() + 3_600_000)); // 500 ms 전: 프레임 + 타이머 대기
+    expect(frames.length).toBe(1);
+    guide!.destroy();
+    expect(cancelled.length).toBe(1);
+    expect(frames.length).toBe(1); // 대기열의 것은 취소 표시만(부르면 아무 일도 없다)
+    flush();
+    expect(suggestSpy).toHaveBeenCalledTimes(1);
+    // 끝내기도 같다
+    make({ instant: NOON });
+    ex.setMode('sky');
+    store.setInstant(new Date(NOON.getTime() + 3_600_000));
+    flush();
+    expect(timers.length).toBe(1);
+    const n = cleared.length;
+    guide!.noteDrew();
+    expect(cleared.length).toBe(n + 1);
+    expect(timers.length).toBe(0);
+  });
+
+  test('first target is "ok" (visible, not good): the child can observe it now with the new sentence', () => {
+    const JUNE = new Date('2026-06-15T12:00:00Z'); // 서울 21:00
+    const r = firstTarget(SEOUL, JUNE)!;
+    expect('suggestion' in r || 'state' in r).toBe(true);
+    expect(TARGETS.some((t) => observability(t, SEOUL, JUNE).state === 'good')).toBe(false);
+    expect(observability(r.target, SEOUL, JUNE).state).toBe('ok');
+    expect((r as { state: string }).state).toBe('ok');
+    make({ instant: JUNE });
+    ex.setMode('sky');
+    expect(slot().textContent).toContain(T.step3Ok(r.target.nameKo));
+    expect(T.step3Ok('금성')).toBe('첫 관측을 해 보자. 지금은 금성을 볼 수 있어.');
+    expect(T.step3Ok('달')).toBe('첫 관측을 해 보자. 지금은 달을 볼 수 있어.');
+    expect(T.step3Ok('목성')).toBe('첫 관측을 해 보자. 지금은 목성을 볼 수 있어.');
+    expect(buttons()).toEqual(['관측하러 가기', '건너뛰기']);
+    press('관측하러 가기');
+    expect(observe).toHaveBeenCalledWith(r.target.id);
+  });
+
+  test('first target not visible now but a goTo exists: "지금은 보기 좋은 대상이 없어." + "보이는 때로 이동" (exact sentence)', () => {
+    expect(T.step3NoneGood).toBe('지금은 보기 좋은 대상이 없어.');
+    make({ instant: NOON });
+    ex.setMode('sky');
+    const r = firstTarget(SEOUL, NOON)!;
+    expect((r as { state: string }).state).not.toBe('ok');
+    expect(slot().querySelector('.fg-line')!.textContent).toBe('지금은 보기 좋은 대상이 없어.');
+  });
+
 
   test('never disables or covers anything outside the bar; hidden while a screen is open and a mission outranks it', () => {
     const other = document.createElement('button');

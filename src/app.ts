@@ -355,7 +355,7 @@ export function createApp(deps: AppDeps): App {
     setSceneActive: (active) => scene.setRendering(active), // 그리기만. 키보드 걷기는 setInputActive, 포인터는 아래 구독이 정한다.
     // 키보드 걷기만 여기서 끈다. 포인터는 아래 구독이 맡는다: sheet 가 열려 있어도 하늘을 눌러 다른 대상을 고르거나 시트를 닫을 수 있어야 한다.
     setInputActive: (active) => keyboard.setEnabled(active),
-    coveredByScreen: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-right, .explore-hint')],
+    coveredByScreen: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-right')],
     coveredByModal: () => [...container.querySelectorAll<HTMLElement>('.ctl-top-left, .ctl-dock')],
   });
   overlays = ov;
