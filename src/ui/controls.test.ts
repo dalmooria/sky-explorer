@@ -386,12 +386,14 @@ describe('daytime guidance', () => {
     setup({ place: PLACES[0], instant: new Date('2026-11-20T03:00:00Z') });
     const guidance = document.querySelector<HTMLElement>('.ctl-guidance')!;
     const bottom = document.querySelector<HTMLElement>('.ctl-bottom')!;
-    const dock = guidance.parentElement!;
+    // 낮 안내는 받침의 위 칸에 "망원경 보기" 줄과 함께 있고, 위 칸 바로 아래가 아래 판이다(비어 있으면 CSS 가 숨긴다)
+    const upper = guidance.parentElement!;
+    expect(upper.classList.contains('ctl-dock-upper')).toBe(true);
+    const dock = upper.parentElement!;
     expect(dock.classList.contains('ctl-dock')).toBe(true);
     expect(bottom.parentElement).toBe(dock);
-    // 사이에는 "망원경 보기"가 들어가는 줄 하나만 있다(비어 있으면 CSS 가 숨긴다)
     expect(guidance.nextElementSibling!.classList.contains('ctl-dock-row')).toBe(true);
-    expect(guidance.nextElementSibling!.nextElementSibling).toBe(bottom);
+    expect(upper.nextElementSibling).toBe(bottom);
     for (const el of document.querySelectorAll('.idle-fade')) expect(el.contains(guidance)).toBe(false);
     expect(dock.closest('.idle-fade')).toBeNull();
   });

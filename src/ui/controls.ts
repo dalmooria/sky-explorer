@@ -286,9 +286,13 @@ export function createControls(deps: ControlsDeps): Controls {
 
   // 안내는 흐려지는 아래 판 밖에 둔다: 밝은 낮하늘에서 흐려지면 안 보인다.
   // 아래 판과 함께 흐려지지 않는 받침(dock)에 넣어 아래 판 바로 위에 쌓는다. 아래 판의 높이를 짐작하지 않는다.
+  // 받침의 위 칸: 낮 안내("밤으로 가기")와 "망원경 보기" 줄. 높은 화면에서는 세로로, 낮은 화면에서는 한 줄로 놓아
+  // 받침이 위 판 쪽으로 자라 올라가지 않게 한다(controls.css).
   const dock = div('ctl-dock');
+  const dockUpper = div('ctl-dock-upper');
   const dockRow = div('ctl-dock-row');
-  dock.append(guidance, dockRow, bottom);
+  dockUpper.append(guidance, dockRow);
+  dock.append(dockUpper, bottom);
   container.append(topLeft, topRight, dock);
 
   // ---- 그리기

@@ -882,14 +882,16 @@ describe('createApp: the telescope prompt and "밤으로 가기" never overlap (
     const night = byText('밤으로 가기', q('.ctl-guidance'));
     expect(visible(promptBtn)).toBe(true);
     expect(visible(night)).toBe(true);
-    // 구조: 단추는 받침(dock) 안의 자기 줄에 있다. 받침은 세로로 쌓는 flex 라서 낮 안내(밤으로 가기)와 아래 판 사이에 놓인다.
+    // 구조: 단추는 받침(dock)의 위 칸(.ctl-dock-upper) 안 자기 줄에 있다. 위 칸은 낮 안내(밤으로 가기)와 이 줄만 담는 flex 이고,
+    // 받침은 위 칸과 아래 판을 세로로 쌓는다. 높은 화면에서 위 칸은 세로, 낮은 화면에서는 한 줄(가로)이다.
     const row = promptBtn.parentElement!;
     expect(row.classList.contains('ctl-dock-row')).toBe(true);
+    const upper = row.parentElement!;
+    expect(upper.classList.contains('ctl-dock-upper')).toBe(true);
+    expect(q('.ctl-guidance').parentElement).toBe(upper);
+    expect([...upper.children].indexOf(q('.ctl-guidance'))).toBeLessThan([...upper.children].indexOf(row));
     const dock = q('.ctl-dock');
-    expect(row.parentElement).toBe(dock);
-    const kids = [...dock.children];
-    expect(kids.indexOf(q('.ctl-guidance'))).toBeLessThan(kids.indexOf(row));
-    expect(kids.indexOf(row)).toBeLessThan(kids.indexOf(q('.ctl-bottom')));
+    expect([...dock.children]).toEqual([upper, q('.ctl-bottom')]);
     expect(promptBtn.classList.contains('ctl-btn')).toBe(true);
   });
 
@@ -907,6 +909,26 @@ describe('createApp: the telescope prompt and "밤으로 가기" never overlap (
     expect(row).toMatch(/flex-wrap\s*:\s*wrap/);
     expect(row).toMatch(/gap\s*:\s*8px/);
     expect(controlsCss).toMatch(/\.ctl-dock-row\s*>\s*\*\s*\{[^}]*pointer-events\s*:\s*auto/);
+    // 낮은 화면(높이 480 이하): 위 칸은 한 줄 — 낮 안내와 "망원경 보기"가 나란히(틈 8px), 받침이 위 판으로 자라 올라가지 않는다
+    const media = (q: string) => {
+      const i = controlsCss.indexOf(`@media (${q})`);
+      expect(i, q).toBeGreaterThanOrEqual(0);
+      let depth = 0;
+      let j = controlsCss.indexOf('{', i);
+      const start = j;
+      for (; j < controlsCss.length; j++) {
+        if (controlsCss[j] === '{') depth++;
+        else if (controlsCss[j] === '}' && --depth === 0) break;
+      }
+      return controlsCss.slice(start, j);
+    };
+    const short = /\.ctl-dock-upper\s*\{([^}]*)\}/.exec(media('max-height: 480px'))![1];
+    expect(short).toMatch(/flex-direction\s*:\s*row/);
+    expect(short).toMatch(/gap\s*:\s*8px/);
+    // 아주 낮은 화면(높이 340 이하): 위 칸은 위 오른쪽 판의 열(216px + 틈 8px)을 비우고, "◀ 하루 … 계절 ▶" 줄은 접는다(날짜 단추는 남는다)
+    const tiny = media('max-height: 340px');
+    expect(/\.ctl-dock-upper\s*\{([^}]*)\}/.exec(tiny)![1]).toMatch(/max-width\s*:\s*calc\(100% - 224px\)/);
+    expect(tiny).toMatch(/\.ctl-steps\s*\{[^}]*display\s*:\s*none/);
   });
 
   test('at night the prompt is alone in its row and the guidance is hidden; opening a screen hides it', () => {
