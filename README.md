@@ -17,11 +17,17 @@ npm run build        # 타입 검사 후 dist/ 생성
 npm run preview:lan  # 빌드 뒤 같은 네트워크에 공개하는 미리보기
 npm run preview:lan:https  # 같은 미리보기를 임시 인증서의 HTTPS로 (휴대폰에서 "내 위치" 시험용)
 npm run measure:size # 빌드한 앱이 처음 불러오는 용량(gzip)
+npm run check:release # 빌드 결과 점검(용량, 그림, 바깥 주소, 개인 경로, 머리글). 먼저 build 를 실행한다
+npm run serve:dist   # dist/ 를 _headers 의 보안 머리글과 함께 띄운다(기본 포트 4180)
 ```
 
 휴대폰에서 열 때는 컴퓨터와 같은 Wi-Fi에 연결하고 `npm run preview:lan`을 실행한다. 터미널에 표시된 Network 주소를 휴대폰 브라우저에서 연다. 끝에 `?debug=1`을 붙이면 프레임 수, 그리기 호출 수, 시점(`walk`/`sky`)과 캐릭터 좌표가 보이고, `?quality=low`를 붙이면 빛무리와 해상도를 줄이고 장식을 칸마다 작은 상자 하나로 단순하게 그린다. 별의 개수는 줄지 않는다.
 
 휴대폰 브라우저는 보통 HTTPS가 아닌 주소에서 위치를 알려 주지 않는다. "내 위치"를 휴대폰에서 시험하려면 `npm run preview:lan:https`를 쓴다. 임시로 만든 인증서라 브라우저가 경고를 내며, 시험할 때만 넘기면 된다. 일반 빌드에는 이 인증서 코드가 들어가지 않는다.
+
+## 배포 준비
+
+배포는 하지 않았다. 원격 저장소, 푸시, 호스팅 설정이 없다. 점검 방법, 보안 머리글, 호스팅별 절차(사용자가 직접 할 일), 일반 공개 전의 절차는 [docs/deploy.md](docs/deploy.md)에, 사용자가 휴대폰과 어린이로 볼 것의 표는 [docs/trial-test.md](docs/trial-test.md)에 있다.
 
 ## 조작
 

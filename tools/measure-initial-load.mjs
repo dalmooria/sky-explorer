@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BUDGET = 3 * 1024 * 1024;
+export const BUDGET = 3 * 1024 * 1024;
 
 /**
  * The files under dist/ that the app fetches on first open besides what index.html references.

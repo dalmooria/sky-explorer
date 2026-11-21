@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "preview:lan": "npm run build && vite preview --host",
     "preview:lan:https": "npm run build && SKY_HTTPS=1 vite preview --host",
-    "measure:size": "node tools/measure-initial-load.mjs"
+    "measure:size": "node tools/measure-initial-load.mjs",
+    "check:release": "node tools/check-release.mjs",
+    "serve:dist": "node tools/serve-dist.mjs"
   },
   "dependencies": {
     "astronomy-engine": "2.1.19",
