@@ -116,6 +116,10 @@
 
 .os-approx { grid-area: approx; margin: 0; font-size: 13px; font-weight: 600; text-align: center; color: #ffd479; }
 .os-landscape .os-approx { text-align: left; }
+.os-approx-label { display: block; }
+/* 근사 표시 바로 아래의 안내 한 줄(setHint). 근사 표시와 같은 고정 줄 안에 있다. */
+.os-hint { margin: 2px 0 0; font-size: 14px; font-weight: 400; color: #f2f5fb; }
+.os-hint[hidden] { display: none; }
 
 /* 안내: 스크롤하지 않는다. 읽어야 하는 글과 이동 단추가 늘 보인다. */
 .os-guidance { grid-area: guidance; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }

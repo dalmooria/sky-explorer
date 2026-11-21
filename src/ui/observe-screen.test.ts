@@ -1649,3 +1649,158 @@ describe('해 가까이와 아님이 오가도 1초에 한 번까지 (재검토 
     expect(mocks.clearCalls.length).toBe(n + 1);
   });
 });
+
+describe('관측 화면의 창구 (4단계 작업 9)', () => {
+  test('open({ zoom: 16 }) 으로 열면 16배로 그리고, 인자가 없으면 1배', () => {
+    screen.open({ zoom: 16 });
+    expect(drawn.at(-1)!.frame.zoom).toBe(16);
+    expect(q('.os-zoom').textContent).toBe('확대 16배');
+    expect(q('.os-zoom-btn').textContent).toBe('실제 크기로'); // 16배일 때의 단추 글(누르면 1배)
+    screen.close();
+    screen.open();
+    expect(drawn.at(-1)!.frame.zoom).toBe(1);
+  });
+  test('open({ zoom: 4 }) 뒤 장비를 바꾸면 지금처럼 1배로 돌아간다', () => {
+    screen.open({ zoom: 4 });
+    expect(drawn.at(-1)!.frame.zoom).toBe(4);
+    store.setEquipment(BINO);
+    runFrame();
+    expect(drawn.at(-1)!.frame.zoom).toBe(1);
+  });
+  test('snapshot: 닫혀 있으면 null, 그린 뒤에는 그 조건·확대·drew', () => {
+    expect(screen.snapshot()).toBeNull();
+    drawerResult = { notes: [], drew: true };
+    mocks.obs = () => info('good');
+    screen.open({ zoom: 4 });
+    const s = screen.snapshot()!;
+    expect(s).toEqual({ conditions: { place: SEOUL, instant: T0, equipment: NAKED_EYE, targetId: 'saturn' }, zoom: 4, drew: true });
+    expect(s.conditions.instant).not.toBe(store.get().instant); // 사본
+    screen.close();
+    expect(screen.snapshot()).toBeNull();
+  });
+  test('snapshot: 순간을 바꾼 직후(다음 프레임 전)에는 null, 그린 뒤에는 새 순간', () => {
+    mocks.obs = () => info('good');
+    screen.open();
+    expect(screen.snapshot()).not.toBeNull();
+    const later = new Date(T0.getTime() + 60_000);
+    store.setInstant(later);
+    expect(screen.snapshot()).toBeNull();
+    runFrame();
+    expect(screen.snapshot()!.conditions.instant.getTime()).toBe(later.getTime());
+  });
+  test('snapshot: 확대를 바꾼 직후에는 null, 장비를 바꾼 직후에도 null', () => {
+    screen.open();
+    click(btn('가까이 보기'));
+    expect(screen.snapshot()).toBeNull();
+    runFrame();
+    expect(screen.snapshot()!.zoom).toBe(4);
+    store.setEquipment(BINO);
+    expect(screen.snapshot()).toBeNull();
+    runFrame();
+    expect(screen.snapshot()).toMatchObject({ zoom: 1, conditions: { equipment: BINO } });
+  });
+  test('snapshot 의 순간을 바꿔도 저장소와 다음 snapshot 은 그대로다', () => {
+    screen.open();
+    const s = screen.snapshot()!;
+    s.conditions.instant.setTime(0);
+    expect(store.get().instant.getTime()).toBe(T0.getTime());
+    expect(screen.snapshot()!.conditions.instant.getTime()).toBe(T0.getTime());
+  });
+  test('그릴 수 없을 때(지평선 아래)는 drew 가 거짓', () => {
+    drawerResult = { notes: [], drew: true };
+    mocks.obs = () => info('below', { altDeg: -20 });
+    mocks.suggest = () => null; // 제안은 이 시험의 일이 아니다
+    screen.open();
+    expect(drawn).toHaveLength(0);
+    expect(screen.snapshot()!.drew).toBe(false);
+  });
+  test('onRendered: 그릴 때마다 한 번, snapshot 과 같은 모양. 닫혀 있으면 불리지 않는다', () => {
+    const seen: unknown[] = [];
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { onRendered: (s) => seen.push(s) } });
+    drawerResult = { notes: [], drew: true };
+    mocks.obs = () => info('good');
+    screen.open({ zoom: 16 });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toEqual(screen.snapshot());
+    expect(seen[0]).toEqual({ conditions: { place: SEOUL, instant: T0, equipment: NAKED_EYE, targetId: 'saturn' }, zoom: 16, drew: true });
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    store.setInstant(new Date(T0.getTime() + 120_000));
+    expect(seen).toHaveLength(1); // 프레임 전에는 그리지 않았다
+    runFrame();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual(screen.snapshot());
+    screen.close();
+    store.setInstant(new Date(T0.getTime() + 180_000));
+    runFrame();
+    expect(seen).toHaveLength(2);
+  });
+  test('setHint: 근사 표시 바로 아래 줄에 보이고, 다시 그려도 남고, null 이면 숨고, 닫으면 지워진다', () => {
+    screen.open();
+    const hint = () => root().querySelector<HTMLElement>('.os-hint')!;
+    expect(hint()).toBeTruthy();
+    expect(hint().hidden).toBe(true);
+    expect(hint().parentElement).toBe(q('.os-approx')); // 근사 표시 줄 안, 글 바로 아래
+    expect(hint().previousElementSibling!.textContent).toBe(APPROX_LABEL);
+    expect(q('.os-approx').textContent).toBe(APPROX_LABEL); // 비어 있으면 근사 표시 글만
+    screen.setHint('<b>토성</b>을 4배로 봐');
+    expect(hint().hidden).toBe(false);
+    expect(hint().textContent).toBe('<b>토성</b>을 4배로 봐'); // 글로만 넣는다
+    expect(hint().children).toHaveLength(0);
+    store.setInstant(new Date(T0.getTime() + 60_000));
+    runFrame();
+    expect(hint().textContent).toBe('<b>토성</b>을 4배로 봐');
+    expect(hint().hidden).toBe(false);
+    screen.setHint(null);
+    expect(hint().hidden).toBe(true);
+    screen.setHint('다음에 할 일');
+    screen.setHint('');
+    expect(hint().hidden).toBe(true);
+    screen.setHint('다음에 할 일');
+    screen.close();
+    expect(hint().hidden).toBe(true);
+    expect(hint().textContent).toBe('');
+    screen.open();
+    expect(hint().hidden).toBe(true);
+  });
+  test('setHint: 같은 글이면 다시 그리기를 예약하지 않는다(onRendered 에서 불러도 돌고 돌지 않는다)', () => {
+    let renders = 0;
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ extra: { onRendered: () => { renders++; screen.setHint('같은 글'); } } });
+    screen.open();
+    runFrame();
+    runFrame();
+    runFrame();
+    expect(pendingFrames()).toBe(0);
+    expect(renders).toBeLessThanOrEqual(2);
+  });
+  test('setHint: 배치 함수가 받는 고정 줄 높이에 든다(진짜 재기)', () => {
+    const H = 20;
+    const proto = HTMLElement.prototype;
+    const saved = ['offsetHeight', 'clientWidth', 'clientHeight'].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
+    Object.defineProperty(proto, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return this.hidden ? 0 : H; } });
+    Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => 400 });
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 700 });
+    try {
+      const seen: number[] = [];
+      screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+      build({ extra: { layout: (i) => (seen.push(i.fixedRowsH), { side: 300, tight: false, sideBySide: false }) } });
+      screen.open();
+      const without = seen.at(-1)!;
+      expect(without).toBeGreaterThan(0);
+      screen.setHint('다음에 할 일');
+      runFrame();
+      const withHint = seen.at(-1)!;
+      expect(withHint).toBeGreaterThan(without);
+      expect(withHint - without).toBeGreaterThanOrEqual(H);
+      screen.setHint(null);
+      runFrame();
+      expect(seen.at(-1)).toBe(without);
+    } finally {
+      for (const [k, d] of saved) {
+        if (d) Object.defineProperty(proto, k, d);
+        else delete (proto as unknown as Record<string, unknown>)[k];
+      }
+    }
+  });
+});

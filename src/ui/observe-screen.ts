@@ -1,15 +1,13 @@
 import { bodyState } from '../astro/bodies';
 import { observability, type Observability } from '../astro/observability';
-import { moonWash } from '../astro/sky-light';
-import { j2000ToHorizontal, targetJ2000 } from '../astro/target-position';
 import { createSkyTable, suggest, suggestClearOfSun, type SkyTable } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import type { Star } from '../data/load';
-import { zenithAngleJ2000Deg } from '../observe/eyepiece-geometry';
-import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, ZOOM_STEPS, type DrawInput, type DrawResult, type Note, type NoteRole, type ObserveFrame, type Zoom } from '../observe/frame';
+import { DRAWERS, ZOOM_STEPS, type DrawInput, type Note, type NoteRole, type Zoom } from '../observe/frame';
+import { planEyepiece, renderEyepiece, type EyepieceInput, type EyepieceResult } from '../observe/render-eyepiece';
 import { equipmentLabel, type ImageOrientation } from '../optics/equipment';
 import { EYE_PUPIL_MM, opticsOf, type Basis, type OpticsResult } from '../optics/optics';
-import type { ConditionStore } from '../state/conditions';
+import type { Conditions, ConditionStore } from '../state/conditions';
 import { instantToLocal } from '../time/zoned';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
@@ -50,10 +48,22 @@ const ORIENTATION_NOTE: Partial<Record<ImageOrientation, string>> = {
 const ZOOM_BUTTON: Record<Zoom, string> = { 1: '가까이 보기', 4: '더 가까이', 16: '실제 크기로' };
 
 
+/** 마지막으로 다 그린 장면: 그때의 네 조건(사본), 확대, 그리는 함수가 대상을 그렸는가. */
+export interface ObserveSnapshot {
+  conditions: Conditions;
+  zoom: Zoom;
+  drew: boolean;
+}
+
 export interface ObserveScreen {
-  open(): void;
+  /** zoom 이 없으면 1 에서 연다. */
+  open(opts?: { zoom?: Zoom }): void;
   close(): void;
   isOpen(): boolean;
+  /** 마지막으로 그린 장면. 닫혀 있거나, 아직 그리지 않았거나, 조건이나 확대가 바뀐 뒤 아직 다시 그리지 않았으면 null. */
+  snapshot(): ObserveSnapshot | null;
+  /** "눈으로 보는 모습(근사)" 바로 아래 고정 줄의 한 줄(글로만 넣는다). null 이나 빈 글이면 줄이 없다. 닫으면 지워진다. */
+  setHint(text: string | null): void;
   destroy(): void;
 }
 
@@ -86,6 +96,8 @@ export interface ObserveScreenDeps {
   /** 제안을 다시 구하는 간격을 재는 시계(ms)와 예약. 시험이 바꿔 끼운다. */
   now?: SuggestionCacheDeps['now'];
   schedule?: SuggestionCacheDeps['schedule'];
+  /** 다 그릴 때마다 한 번(닫혀 있어 건너뛴 때는 부르지 않는다). 받는 것은 사본이다. */
+  onRendered?(s: ObserveSnapshot): void;
 }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -96,6 +108,11 @@ const setHidden = (el: HTMLElement, hidden: boolean): void => {
   if (el.hidden !== hidden) el.hidden = hidden;
 };
 const minus = (s: string) => s.replace('-', '−');
+const copySnapshot = (s: ObserveSnapshot): ObserveSnapshot => ({
+  conditions: { ...s.conditions, instant: new Date(s.conditions.instant.getTime()), equipment: { ...s.conditions.equipment } },
+  zoom: s.zoom,
+  drew: s.drew,
+});
 
 /** 각도(″). 작을수록 소수 자릿수를 남긴다. */
 function arcsecText(v: number): string {
@@ -252,9 +269,16 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   zoomEl.hidden = true;
   canvasWrap.append(canvas, zoomEl);
 
-  const approxEl = document.createElement('p');
-  approxEl.className = 'os-approx';
-  approxEl.textContent = APPROX_LABEL;
+  // 근사 표시 줄: "눈으로 보는 모습(근사)" 와, 그 바로 아래의 안내 한 줄(setHint, 미션의 "다음에 할 일").
+  // 한 줄은 근사 표시와 한 덩어리라 같은 고정 줄이다(세로 tight 에서도 함께 위에 붙는다). 비어 있으면 숨긴다.
+  const approxEl = div('os-approx');
+  const approxLabelEl = document.createElement('span');
+  approxLabelEl.className = 'os-approx-label';
+  approxLabelEl.textContent = APPROX_LABEL;
+  const hintEl = document.createElement('p');
+  hintEl.className = 'os-hint';
+  hintEl.hidden = true;
+  approxEl.append(approxLabelEl, hintEl);
 
   const buttons = div('os-buttons');
   const zoomBtn = button('ctl-btn os-zoom-btn', ZOOM_BUTTON[1]);
@@ -323,6 +347,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   let goInstant: Date | null = null;
   let noteSignature = '';
   let drawerFailureLogged = false;
+  /** 마지막으로 다 그린 장면과, 그때 저장소가 돌려준 조건(같은 객체인지로 바뀌었는지 안다). */
+  let last: { snapshot: ObserveSnapshot; source: Conditions } | null = null;
   let layoutSide = 0;
   let ctx: CanvasRenderingContext2D | null = null;
   let ctxTried = false;
@@ -340,7 +366,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     return {
       availW: W,
       availH: H,
-      fixedRowsH: head.offsetHeight + approxEl.offsetHeight + buttons.offsetHeight,
+      // 근사 표시 줄 = 근사 표시 + 안내 한 줄(보일 때만). 둘을 따로 재어 더한다(줄 사이에 틈이 없다).
+      fixedRowsH: head.offsetHeight + approxLabelEl.offsetHeight + (hintEl.hidden ? 0 : hintEl.offsetHeight) + buttons.offsetHeight,
       warnH: warnEl.hidden ? 0 : warnEl.offsetHeight,
       guidanceH: guidanceEl.hidden ? 0 : guidanceEl.offsetHeight,
       wide: isWideViewport(root.clientWidth, root.clientHeight),
@@ -372,7 +399,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   let layoutDirty = true;
   function layoutKey(): string {
     const parts: string[] = [nameEl.textContent ?? '', equipEl.textContent ?? '', zoomBtn.textContent ?? '', numbersBtn.textContent ?? '', String(numbersEl.hidden)];
-    for (const el of [warnEl, guidanceEl, stateEl, suggestEl, goBtn, cityBtn]) parts.push(el.hidden ? '-' : `+${el.textContent ?? ''}`);
+    for (const el of [hintEl, warnEl, guidanceEl, stateEl, suggestEl, goBtn, cityBtn]) parts.push(el.hidden ? '-' : `+${el.textContent ?? ''}`);
     return parts.join('\u0001');
   }
   function layoutIfChanged(): void {
@@ -500,8 +527,6 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     const isEye = equipment.kind === 'eye';
     const info = observability(t, place, instant);
     const sunClose = tooCloseToSunFor(info, equipment); // R22: 판정은 늘 실제 시야(확대 1)로, 시트·목록과 같은 함수
-    const moon = bodyState('moon', place, instant);
-    const sky = { sunAltDeg: info.sunAltDeg, moonAltDeg: moon.horizontal.altDeg, moonWash: moonWash(moon.horizontal.altDeg, moon.illuminatedFraction) };
 
     // 제안
     let suggestion = '';
@@ -572,61 +597,42 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setHidden(guidanceEl, [warnEl, stateEl, suggestEl, goBtn, cityBtn].every((el) => el.hidden));
     layoutIfChanged();
 
-    // 관측창
+    // 관측창: 한 장을 그리는 일은 renderEyepiece(비교 화면과 같은 함수). 캔버스의 크기와 화소 비율은 여기서 맞춘다.
     const px = canvasSize();
     const context = px.width >= 1 && px.height >= 1 ? getContext() : null;
-    const frame = makeFrame(px.width >= 1 && px.height >= 1 ? px : { width: MIN_CIRCLE_PX, height: MIN_CIRCLE_PX }, o, zoom, zenithAngleJ2000Deg(targetJ2000(t, place, instant), j2000ToHorizontal(place, instant)), sky);
-    fillNumbers(t, place, instant, o, isEye, frame.limitingMag);
-
+    const input: EyepieceInput = {
+      target: t, place, when: instant, equipment, zoom, skyStars: deps.skyStars, info, drawers,
+      onDrawerError: (err) => {
+        // 같은 오류를 그릴 때마다 남기지 않는다. 잘 그려지면 다시 남길 수 있다.
+        if (drawerFailureLogged) return;
+        drawerFailureLogged = true;
+        console.error(err);
+      },
+    };
     const canDraw = info.state !== 'below' && !sunClose;
     const drawer = canDraw ? drawers[t.kind] : undefined;
-    let result: DrawResult = { notes: [] };
-    let failed = false;
+    let drawnView: EyepieceResult | null = null;
     if (context) {
       const dpr = sizeCanvas(px.width, px.height);
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
-      context.clearRect(0, 0, px.width, px.height);
-      if (drawer) {
-        // 그리는 함수가 던져도 save/restore 가 맞고, 깨진 그림 대신 "준비 중" 글을 보인다. 다음 그리기에서 다시 해 본다.
-        context.save();
-        try {
-          drawFrameBackground(context, frame);
-          result = drawer(context, frame, { target: t, place, when: instant, skyStars: deps.skyStars, createLayer: getLayerFactory() });
-          drawerFailureLogged = false;
-        } catch (err) {
-          failed = true;
-          if (!drawerFailureLogged) {
-            drawerFailureLogged = true;
-            console.error(err);
-          }
-        } finally {
-          context.restore();
-        }
-        if (failed) {
-          context.clearRect(0, 0, px.width, px.height);
-          drawEmptyCircle(context, frame);
-        }
-      } else {
-        drawEmptyCircle(context, frame);
-      }
+      drawnView = renderEyepiece(context, px, { ...input, createLayer: drawer ? getLayerFactory() : undefined });
+      if (drawer && !drawnView.failed) drawerFailureLogged = false;
     }
+    // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글과 수치만 보여 준다(틀은 같은 계산으로).
+    const frame = drawnView ? drawnView.frame : planEyepiece(px, input).frame;
+    const failed = drawnView?.failed ?? false;
+    const drew = drawnView?.drew ?? false;
+    let notes: Note[] = drawnView?.notes ?? [];
+    fillNumbers(t, place, instant, o, isEye, frame.limitingMag);
     // 이중성의 잰 해(R14): 그리기가 짝을 실제로 그렸을 때만(drew) 화면이 한 문장을 덧붙인다(다섯 줄 안에서).
     // 하늘이나 장비 때문에 아무것도 그리지 못했으면 보이지 않는 까닭 한 문장뿐이다.
-    let notes = failed ? [] : result.notes;
-    const yearNote = drawer && context && !failed && result.drew === true ? measurementYearNote(t, place, instant) : null;
+    const yearNote = drew ? measurementYearNote(t, place, instant) : null;
     if (yearNote) notes = withScreenNote(notes, yearNote);
-    // 2D 그리기를 못 얻으면(오래된 기기) 그리는 함수는 건너뛰고 글만 보여 준다.
+    // 그 종류의 그리는 함수가 없거나, 그리기가 없거나, 깨졌으면 "준비 중" 글.
     showNotes(t.id, notes, (canDraw && !drawer) || failed);
-  }
 
-  function drawEmptyCircle(context: CanvasRenderingContext2D, frame: ObserveFrame): void {
-    context.save();
-    context.lineWidth = 2;
-    context.strokeStyle = '#3a4358';
-    context.beginPath();
-    context.arc(frame.cx, frame.cy, frame.radiusPx, 0, Math.PI * 2);
-    context.stroke();
-    context.restore();
+    last = { source: c, snapshot: { conditions: { place, instant: new Date(instant.getTime()), equipment, targetId: c.targetId }, zoom, drew } };
+    deps.onRendered?.(copySnapshot(last.snapshot));
   }
 
   function markDirty(): void {
@@ -672,14 +678,15 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   // ---- 열고 닫기
   const overlay = deps.overlays.register('observe-screen', 'screen', (reason) => close(reason), { compactBottom: true });
 
-  function open(): void {
+  function open(opts: { zoom?: Zoom } = {}): void {
     if (isOpen) return;
     if (store.get().targetId === null) {
       deps.onOpenList(); // 볼 대상이 없다: 목록에서 고르게 한다
       return;
     }
     isOpen = true;
-    zoom = 1;
+    zoom = opts.zoom !== undefined && (ZOOM_STEPS as readonly number[]).includes(opts.zoom) ? opts.zoom : 1;
+    last = null;
     layoutDirty = true;
     suggestions.clear();
     noteSignature = '';
@@ -701,6 +708,8 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     }
     stopObservers();
     suggestions.clear();
+    last = null;
+    applyHint(null);
     root.hidden = true;
     overlay.closed();
     if (reason === 'user') deps.returnFocus?.()?.focus();
@@ -745,10 +754,26 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     if (changed.place || changed.instant || changed.equipment || changed.target) markDirty();
   });
 
+  function applyHint(text: string | null): boolean {
+    const t = text ?? '';
+    if (hintEl.textContent === t && hintEl.hidden === (t === '')) return false;
+    setText(hintEl, t);
+    setHidden(hintEl, t === '');
+    return true;
+  }
+
   return {
     open,
     close: () => close('user'),
     isOpen: () => isOpen,
+    snapshot() {
+      if (!isOpen || !last || last.source !== store.get() || last.snapshot.zoom !== zoom) return null;
+      return copySnapshot(last.snapshot);
+    },
+    setHint(text) {
+      // 줄이 생기거나 없어지거나 글이 바뀌면 고정 줄 높이가 바뀐다: 다음 그리기에서 다시 잰다(layoutKey 에 든다).
+      if (applyHint(text)) markDirty();
+    },
     destroy() {
       unsubscribe();
       if (pending !== null) cancelFrame(pending);

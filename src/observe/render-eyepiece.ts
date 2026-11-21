@@ -1,0 +1,108 @@
+import { bodyState } from '../astro/bodies';
+import { observability, type ObservabilityInfo } from '../astro/observability';
+import { moonWash } from '../astro/sky-light';
+import { j2000ToHorizontal, targetJ2000 } from '../astro/target-position';
+import type { Place } from '../astro/types';
+import type { Star } from '../data/load';
+import type { Equipment } from '../optics/equipment';
+import { opticsOf, type OpticsResult } from '../optics/optics';
+import type { Target, TargetKind } from '../targets/targets';
+// 해 가까이 규칙(R22)은 이 한 곳에만 있다. sun-rule.ts 는 DOM 을 쓰지 않는 순수한 판정이라 여기서 가져와도 된다.
+import { tooCloseToSunFor } from '../ui/sun-rule';
+import { zenithAngleJ2000Deg } from './eyepiece-geometry';
+import { DRAWERS, drawFrameBackground, makeFrame, MIN_CIRCLE_PX, type DrawInput, type DrawResult, type DrawTarget, type Note, type ObserveFrame, type Zoom } from './frame';
+
+/**
+ * 관측창 한 장을 그린다. 관측 화면과(나중의) 비교 화면이 함께 쓴다. DOM 과 조건 저장소는 쓰지 않는다:
+ * 캔버스의 크기(화소 비율)와 변환은 부르는 쪽이 맞추고, 여기서는 캔버스를 지우는 것부터 그린다.
+ */
+
+export interface EyepieceInput {
+  target: Target;
+  place: Place;
+  when: Date;
+  equipment: Equipment;
+  zoom: Zoom;
+  skyStars: readonly Star[];
+  createLayer?: DrawInput['createLayer'];
+  drawers?: Partial<Record<TargetKind, DrawTarget>>;
+  /** 이미 구한 판정(같은 대상·장소·순간). 없으면 여기서 구한다. 관측 화면은 글을 쓰려고 먼저 구해 둔 것을 넘긴다. */
+  info?: ObservabilityInfo;
+  /** 그리는 함수가 던졌을 때. 없으면 console.error. 관측 화면은 같은 오류를 거듭 남기지 않으려고 바꿔 끼운다. */
+  onDrawerError?: (err: unknown) => void;
+}
+
+export interface EyepiecePlan {
+  /** below: 대상이 지평선 아래. sun: 해에 너무 가깝다(R22). 둘 다 그리는 함수를 부르지 않고 빈 원만 그린다. */
+  blocked: 'below' | 'sun' | null;
+  frame: ObserveFrame;
+  info: ObservabilityInfo;
+  optics: OpticsResult;
+}
+
+export interface EyepieceResult extends EyepiecePlan {
+  /** 그리는 함수가 던졌다(빈 원을 대신 그렸다). */
+  failed: boolean;
+  /** 그리는 함수가 돌려준 안내(역할 포함). 막혔거나 던졌으면 빈 목록. */
+  notes: Note[];
+  /** 그리는 함수가 대상 자체를 하나라도 그렸는가(DrawResult.drew). 막혔거나, 던졌거나, 그 종류의 그리는 함수가 없으면 false. */
+  drew: boolean;
+}
+
+/**
+ * 그리기 전의 계산: 광학, 판정, 막힘, 관측창의 틀. 그릴 수 없을 때(2D 그리기가 없을 때)도 화면은 수치를 쓰려고 이것을 부른다.
+ * 크기가 1 보다 작으면 틀은 가장 작은 관측창(200px)으로 정한다.
+ */
+export function planEyepiece(size: { width: number; height: number }, input: EyepieceInput): EyepiecePlan {
+  const { target: t, place, when, equipment, zoom } = input;
+  const optics = opticsOf(equipment);
+  const info = input.info ?? observability(t, place, when);
+  const blocked = info.state === 'below' ? 'below' : tooCloseToSunFor(info, equipment) ? 'sun' : null; // R22: 판정은 늘 실제 시야(확대 1)로
+  const moon = bodyState('moon', place, when);
+  const sky = { sunAltDeg: info.sunAltDeg, moonAltDeg: moon.horizontal.altDeg, moonWash: moonWash(moon.horizontal.altDeg, moon.illuminatedFraction) };
+  const frameSize = size.width >= 1 && size.height >= 1 ? size : { width: MIN_CIRCLE_PX, height: MIN_CIRCLE_PX };
+  const frame = makeFrame(frameSize, optics, zoom, zenithAngleJ2000Deg(targetJ2000(t, place, when), j2000ToHorizontal(place, when)), sky);
+  return { blocked, frame, info, optics };
+}
+
+/** 관측창 한 장. below 나 sun 이면 3단계와 같은 빈 원만 그린다. 그리는 함수가 던지면 failed. save/restore 는 안에서 맞춘다. */
+export function renderEyepiece(ctx: CanvasRenderingContext2D, size: { width: number; height: number }, input: EyepieceInput): EyepieceResult {
+  const plan = planEyepiece(size, input);
+  const { frame } = plan;
+  const drawer = plan.blocked ? undefined : (input.drawers ?? DRAWERS)[input.target.kind];
+  ctx.clearRect(0, 0, size.width, size.height);
+  if (!drawer) {
+    drawEmptyCircle(ctx, frame);
+    return { ...plan, failed: false, notes: [], drew: false };
+  }
+  // 그리는 함수가 던져도 save/restore 가 맞고, 깨진 그림 대신 빈 원을 그린다.
+  let result: DrawResult = { notes: [] };
+  let failed = false;
+  ctx.save();
+  try {
+    drawFrameBackground(ctx, frame);
+    result = drawer(ctx, frame, { target: input.target, place: input.place, when: input.when, skyStars: input.skyStars, createLayer: input.createLayer });
+  } catch (err) {
+    failed = true;
+    (input.onDrawerError ?? ((e: unknown) => console.error(e)))(err);
+  } finally {
+    ctx.restore();
+  }
+  if (failed) {
+    ctx.clearRect(0, 0, size.width, size.height);
+    drawEmptyCircle(ctx, frame);
+    return { ...plan, failed, notes: [], drew: false };
+  }
+  return { ...plan, failed, notes: result.notes, drew: result.drew === true };
+}
+
+/** 테두리만 있는 빈 원(바탕을 채우지 않는다). 볼 수 없을 때와 그리기가 깨졌을 때. */
+export function drawEmptyCircle(ctx: CanvasRenderingContext2D, frame: ObserveFrame): void {
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#3a4358';
+  ctx.beginPath();
+  ctx.arc(frame.cx, frame.cy, frame.radiusPx, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
