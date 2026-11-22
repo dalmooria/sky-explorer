@@ -2,7 +2,9 @@
 
 실제 천문 계산으로 밤하늘을 보여 주는 정적 웹 앱이다. TypeScript, Vite, three.js, astronomy-engine, Vitest를 쓰며 UI 프레임워크는 쓰지 않는다.
 
-지금은 3단계(망원경)까지 만들어져 있다. 장소와 날짜를 고르면 그때 그곳의 별, 해, 달, 행성, 은하수를 보여 주고, 관측 장소의 지형을 걸어 다닐 수 있다. 장비를 골라 달, 행성, 이중성, 성단, 성운, 은하 29개를 그 장비로 본 모습으로 볼 수 있다. 확인 상태는 [1단계](docs/verification/phase-1-gates.md), [2단계](docs/verification/phase-2-exploration.md), [3단계](docs/verification/phase-3-telescope.md) 문서에 있다.
+지금은 5단계(마무리)까지 만들어져 있다. 장소와 날짜를 고르면 그때 그곳의 별, 해, 달, 행성, 은하수를 보여 주고, 관측 장소의 지형을 걸어 다닐 수 있다. 장비를 골라 달, 행성, 이중성, 성단, 성운, 은하 29개를 그 장비로 본 모습으로 볼 수 있다. 4단계에서 발견 도감, 장비 비교와 하늘 비교, 미션, 첫 안내를, 5단계에서 별자리 그림, 자료 출처 화면, 한글 픽셀 글꼴, 배포 준비를 더했다. 확인 상태는 [1단계](docs/verification/phase-1-gates.md), [2단계](docs/verification/phase-2-exploration.md), [3단계](docs/verification/phase-3-telescope.md), [4단계](docs/verification/phase-4-discovery.md), [5단계](docs/verification/phase-5-finish.md) 문서에 있다.
+
+아직 하지 않은 것: 실제 휴대폰에서의 확인, 배포, 어린이 시험. 사용자가 볼 것은 [docs/trial-test.md](docs/trial-test.md)에 모았다.
 
 설계는 [docs/design.md](docs/design.md), 사전 조사는 [docs/research.md](docs/research.md)에 있다.
 

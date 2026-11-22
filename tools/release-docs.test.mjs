@@ -39,3 +39,41 @@ describe('quotations in the release documents', () => {
     for (const f of ['docs/deploy.md', 'docs/trial-test.md']) expect(read(f)).not.toContain('시범 배포는 접근이 제한된 주소에서 한다');
   });
 });
+
+describe('the design copy lists where it differs from the original design (G)', () => {
+  const text = read('docs/design.md');
+  const start = text.indexOf('## 원본 설계와 다른 곳\n');
+  const end = text.indexOf('## 1. 의도\n');
+  it('the section comes before section 1 and lists five places, each with its reason or "까닭 기록 없음"', () => {
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const items = text.slice(start, end).split('\n').filter((l) => /^\d+\. /.test(l));
+    expect(items).toHaveLength(5);
+    for (const i of items) expect(i, i).toMatch(/까닭 기록 없음|커밋 메시지/);
+  });
+  it('the section writes no local path', () => {
+    const sec = text.slice(start, end);
+    expect(sec).not.toMatch(/~\/|\/Users\/|jo_workspace|\.superpowers\/brainstorm|\.html/);
+  });
+  it('apart from the added section, docs/design.md is byte for byte what it was', async () => {
+    const crypto = await import('node:crypto');
+    const before = text.slice(0, start) + text.slice(end);
+    // SHA-256 of docs/design.md at commit 15d22a8
+    expect(crypto.createHash('sha256').update(before).digest('hex')).toBe('c19615d7cc36c82f3a814c337b94411ef469bf2d0fe6ac1ff7cc745df4407db2');
+  });
+});
+
+describe('README states the current status (G)', () => {
+  const readme = read('README.md');
+  it('says phases 1 to 5 are built and links all five verification documents', () => {
+    expect(readme).toContain('지금은 5단계(마무리)까지 만들어져 있다.');
+    expect(readme).not.toContain('3단계(망원경)까지 만들어져 있다');
+    for (const f of ['phase-1-gates.md', 'phase-2-exploration.md', 'phase-3-telescope.md', 'phase-4-discovery.md', 'phase-5-finish.md']) {
+      expect(readme).toContain(`(docs/verification/${f})`);
+      expect(fs.existsSync(path.join(ROOT, 'docs/verification', f)), f).toBe(true);
+    }
+  });
+  it('says what is not done (real phones, deployment, the child test) and points to docs/trial-test.md', () => {
+    expect(readme).toContain('아직 하지 않은 것: 실제 휴대폰에서의 확인, 배포, 어린이 시험. 사용자가 볼 것은 [docs/trial-test.md](docs/trial-test.md)에 모았다.');
+  });
+});
