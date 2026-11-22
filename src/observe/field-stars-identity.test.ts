@@ -179,3 +179,101 @@ describe('관측창의 별이 바꾸기 전과 같다(앱의 모든 별 대상, 
     });
   }
 });
+
+// 최종 검토 E6: 극의 경우. 시야 중심이 적위 ±89°·±90°이거나, 가장 넓은 시야(반지름 30°)가 극을 넘는 ±75° 일 때, 그리고 큰 고유운동으로
+// 1900~2100 사이에 적위가 ±90° 를 넘는 별이 있을 때도 바꾸기 전과 같다(기준은 위의 옛 길을 그대로 쓴다).
+describe('극 가까이에서도 관측창의 별이 바꾸기 전과 같다(E6)', () => {
+  /** 카탈로그(최대 id 119,628)에 없는 id 의 별들: 극 가까이에서 큰 고유운동으로 날짜 범위 안에 ±90° 를 넘는다. */
+  const polarStars = (): Star[] => {
+    const out: Star[] = [];
+    let id = 9_000_001;
+    for (const sign of [1, -1]) {
+      for (const raHours of [0, 3.3, 7.9, 12, 18.5]) {
+        for (const [decAbs, pmDec] of [[89.8, 20000], [89.8, -20000], [89.5, 40000], [89.99, 1_000_000], [89.0, -60000], [88.0, 5000]] as const) {
+          out.push({ id: id++, hip: null, raHours, decDeg: sign * decAbs, mag: 1 + (id % 50) / 10, ci: 0.4, pmRaMasYr: 30000 * sign, pmDecMasYr: sign * pmDec });
+        }
+      }
+    }
+    return out;
+  };
+  const POLAR = polarStars();
+  const POLAR_SKY = [...SKY, ...POLAR];
+  const CENTRES = [89, -89, 90, -90, 75, -75].flatMap((decDeg) => [0, 6.5, 13.25].map((raHours) => ({ raHours, decDeg })));
+  /** 대상의 자리만 그 중심으로 옮긴 것(주변 별, 종류는 그대로). */
+  const movedTo = (t: Target, centre: { raHours: number; decDeg: number }): Target => ({ ...t, position: centre });
+
+  it('합성 별은 날짜 범위 안에서 실제로 ±90° 를 넘고, 가장 넓은 시야의 반지름은 30° 다', () => {
+    const over = POLAR.filter((st) => INSTANTS.some((w) => Math.abs(decAtEpoch(st, yearsSinceJ2000(w))) > 90));
+    expect(over.length).toBeGreaterThanOrEqual(20);
+    expect(POLAR.some((st) => INSTANTS.some((w) => decAtEpoch(st, yearsSinceJ2000(w)) > 90))).toBe(true);
+    expect(POLAR.some((st) => INSTANTS.some((w) => decAtEpoch(st, yearsSinceJ2000(w)) < -90))).toBe(true);
+    expect(new Set(POLAR.map((st) => st.id)).size).toBe(POLAR.length);
+    expect(SKY.some((st) => st.id >= 9_000_001)).toBe(false);
+    const widest = Math.max(...cases().map(({ eq, zoom }) => makeFrame(SIZE, opticsOf(eq), zoom, 37, NIGHT).shownFieldDeg / 2));
+    expect(widest).toBe(30);
+  });
+
+  const nonDouble = STAR_TARGETS.filter((t) => t.position && !t.double);
+  const double = STAR_TARGETS.find((t) => t.double && t.star)!;
+
+  it('starsInView: 극의 중심 18곳 × 모든 장비 × 날짜 범위 전체에서 고른 별·자리·밝기·순서가 같다(하늘의 별 + 극을 넘는 합성 별)', () => {
+    const t = nonDouble.find((x) => x.field) ?? nonDouble[0];
+    let compared = 0;
+    let polarSeen = 0;
+    for (const centre of CENTRES) {
+      const target = movedTo(t, centre);
+      for (const when of INSTANTS) {
+        const input = { target, place: seoul, when, skyStars: POLAR_SKY };
+        for (const { eq, zoom } of cases()) {
+          const frame = makeFrame(SIZE, opticsOf(eq), zoom, 37, NIGHT);
+          const want = inView(oldFieldStarsAtEpoch(input), centre, frame);
+          expect(starsInView(input, centre, frame), `${JSON.stringify(centre)} ${when.toISOString()} ${JSON.stringify(eq)} x${zoom}`).toEqual(want);
+          compared += want.length;
+          polarSeen += want.filter((x) => x.id >= 9_000_001).length;
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(0);
+    expect(polarSeen).toBeGreaterThan(0); // 합성 별이 실제로 시야에 든다
+  });
+
+  it('이중성의 주별을 극으로 옮겨도 같다(짝별 거르기 포함)', () => {
+    for (const decDeg of [89.9, -89.9]) {
+      const star = { ...double.star!, decDeg, pmDecMasYr: 25000 * Math.sign(decDeg) };
+      const target: Target = { ...double, star, ...(double.position ? { position: { raHours: star.raHours, decDeg } } : {}) };
+      for (const when of INSTANTS) {
+        const input = { target, place: seoul, when, skyStars: POLAR_SKY };
+        const centre = centreOf(target, when);
+        for (const { eq, zoom } of cases()) {
+          const frame = makeFrame(SIZE, opticsOf(eq), zoom, 37, NIGHT);
+          expect(starsInView(input, centre, frame)).toEqual(inView(oldFieldStarsAtEpoch(input), centre, frame));
+        }
+      }
+    }
+  });
+
+  for (const t of STAR_TARGETS.filter((x) => x.kind === 'openCluster').slice(0, 2)) {
+    it(`${t.id} 를 극으로 옮겨도 drawCluster 의 캔버스 호출과 안내(별의 수)가 같다`, () => {
+      let drew = 0;
+      // 그리기 시험은 무거워 적경 0h 의 여섯 중심(±89°, ±90°, ±75°)만 쓴다(starsInView 는 18곳 모두)
+      for (const centre of CENTRES.filter((c) => c.raHours === 0)) {
+        const target = movedTo(t, centre);
+        for (const when of INSTANTS) {
+          const input = { target, place: seoul, when, skyStars: POLAR_SKY };
+          for (const { eq, zoom } of cases()) {
+            const frame = makeFrame(SIZE, opticsOf(eq), zoom, 37, NIGHT);
+            const a = createFakeContext();
+            const b = createFakeContext();
+            const want = oldDrawCluster(a.ctx, frame, input);
+            const got = drawCluster(b.ctx, frame, input);
+            const tag = `${t.id} ${JSON.stringify(centre)} ${when.toISOString()} ${JSON.stringify(eq)} x${zoom}`;
+            expect(got, tag).toEqual(want);
+            expect(b.log.calls, tag).toEqual(a.log.calls);
+            if (want.drew) drew += 1;
+          }
+        }
+      }
+      expect(drew).toBeGreaterThan(0);
+    });
+  }
+});
