@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadPins, PINS_FILE } from './third-party-license-pins.mjs';
 import { collectNotices, headerLine, missingMitParts, OUTPUT_NAME, writeLicenses } from './third-party-licenses.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const made = [];
 afterAll(() => {
   for (const d of made) fs.rmSync(d, { recursive: true, force: true });
