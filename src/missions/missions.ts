@@ -1,3 +1,4 @@
+// 출처: 이 파일의 글은 이 프로젝트가 직접 쓴 글이다(출처에서 가져온 글이 아니다). 처음 쓴 날: 2026-11-21(git 기록). 프로젝트 주인의 확인을 기다린다.
 // 여섯 미션의 정의와 판정. 화면이 없는 순수 모듈이다. 미션은 "맞는 비교 기록이 있는가"로 끝난다(버튼을 누른 횟수가 아니다).
 import { SUN_LIMIT_DEG } from '../astro/observability';
 import type { Place } from '../astro/types';

@@ -1,10 +1,44 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BODIES, PLACES, TIMES, parseAll, parseDate, parseResponse, validateRows } from './fetch-horizons.mjs';
+import { BODIES, PLACES, SOURCE, TIMES, buildUrl, fixtureText, parseAll, parseDate, parseResponse, validateRows } from './fetch-horizons.mjs';
 
-const fixture = JSON.parse(
-  fs.readFileSync(new URL('../tests/fixtures/horizons.v1.json', import.meta.url), 'utf8'),
-);
+const fixtureFile = fs.readFileSync(new URL('../tests/fixtures/horizons.v1.json', import.meta.url), 'utf8');
+const fixture = JSON.parse(fixtureFile);
+
+describe('Horizons fixture: source and date (8-53 / 12-14)', () => {
+  it('records the fetch date and the source: the service and the request parameters the tool sends', () => {
+    expect(fixture.fetched).toBe('2026-11-20');
+    expect(fixture.source).toEqual(SOURCE);
+    expect(SOURCE.service).toMatch(/JPL Horizons/);
+    expect(SOURCE.api).toBe('https://ssd.jpl.nasa.gov/api/horizons.api');
+    expect(SOURCE.places).toEqual(PLACES);
+    expect(SOURCE.bodies).toEqual(BODIES);
+    expect(SOURCE.times).toEqual(TIMES);
+  });
+
+  it('the recorded request parameters are the ones in every request URL', () => {
+    for (const place of Object.keys(PLACES)) {
+      for (const body of Object.keys(BODIES)) {
+        const url = new URL(buildUrl(place, body));
+        expect(`${url.origin}${url.pathname}`).toBe(SOURCE.api);
+        for (const [k, v] of Object.entries(SOURCE.request)) expect(url.searchParams.get(k), k).toBe(v === 'text' ? v : `'${v}'`);
+      }
+    }
+  });
+
+  it('the tool writes exactly the committed file (same shape and field order)', () => {
+    expect(fixtureText(fixture.fetched, fixture.rows)).toBe(fixtureFile);
+  });
+
+  it('apart from the added source field, the file is byte-identical to the one before it was added', () => {
+    const { source: _source, ...rest } = fixture;
+    const before = JSON.stringify(rest, null, 1) + '\n';
+    // SHA-256 of tests/fixtures/horizons.v1.json at commit 15d22a8 (before the source field)
+    expect(crypto.createHash('sha256').update(before).digest('hex')).toBe('0d972d3a784e38e5ca0d54219953b4505d9d7f6b8a7c1b9252e65cbfb38a1e07');
+    expect(Object.keys(fixture)).toEqual(['fetched', 'source', 'refraction', 'rows']);
+  });
+});
 
 describe('Horizons fixture', () => {
   it('has 4 places x 7 bodies x 6 times', () => {

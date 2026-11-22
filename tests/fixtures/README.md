@@ -23,7 +23,7 @@ Horizons returns rows in time order, not request order, so each row's `utc` is t
 ## Files
 
 - `raw/<place>-<body>.txt`: the original API responses.
-- `horizons.v1.json`: parsed rows (`azDeg` north 0 and east 90, `altDeg`, `mag`, `illumPct`, `diamArcsec`).
+- `horizons.v1.json`: `fetched` (the fetch date), `source` (the service and the request parameters, written by the tool from the same values it sends), and the parsed rows (`azDeg` north 0 and east 90, `altDeg`, `mag`, `illumPct`, `diamArcsec`).
 
 ## Re-parsing and re-fetching
 

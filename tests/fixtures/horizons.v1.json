@@ -1,5 +1,61 @@
 {
  "fetched": "2026-11-20",
+ "source": {
+  "service": "JPL Horizons API, NASA/JPL Solar System Dynamics",
+  "api": "https://ssd.jpl.nasa.gov/api/horizons.api",
+  "request": {
+   "format": "text",
+   "OBJ_DATA": "NO",
+   "MAKE_EPHEM": "YES",
+   "EPHEM_TYPE": "OBSERVER",
+   "CENTER": "coord@399",
+   "COORD_TYPE": "GEODETIC",
+   "QUANTITIES": "4,9,10,13",
+   "APPARENT": "AIRLESS",
+   "ANG_FORMAT": "DEG",
+   "CSV_FORMAT": "YES"
+  },
+  "perRequest": "COMMAND='<body id>', SITE_COORD='<lon>,<lat>,<alt km>', TLIST=the times as Julian days",
+  "places": {
+   "seoul": [
+    126.98,
+    37.57,
+    0.05
+   ],
+   "quito": [
+    -78.47,
+    -0.18,
+    2.85
+   ],
+   "sydney": [
+    151.21,
+    -33.87,
+    0.05
+   ],
+   "tromso": [
+    18.96,
+    69.65,
+    0.05
+   ]
+  },
+  "bodies": {
+   "sun": 10,
+   "moon": 301,
+   "mercury": 199,
+   "venus": 299,
+   "mars": 499,
+   "jupiter": 599,
+   "saturn": 699
+  },
+  "times": [
+   "2026-11-20T12:00:00Z",
+   "2026-06-21T00:00:00Z",
+   "2026-12-21T12:00:00Z",
+   "2027-03-10T18:00:00Z",
+   "1900-06-15T12:00:00Z",
+   "2100-06-15T12:00:00Z"
+  ]
+ },
  "refraction": "airless",
  "rows": [
   {

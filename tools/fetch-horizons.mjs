@@ -38,22 +38,54 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const julianDay = (iso) => new Date(iso).getTime() / 86400000 + 2440587.5;
 
+// The parameters that are the same in every request (values without Horizons' quotes; `format` is sent bare).
+// COMMAND (the body's id), SITE_COORD (the place) and TLIST (the times as Julian days) vary per request.
+const FIXED_PARAMS = {
+  format: 'text',
+  OBJ_DATA: 'NO',
+  MAKE_EPHEM: 'YES',
+  EPHEM_TYPE: 'OBSERVER',
+  CENTER: 'coord@399',
+  COORD_TYPE: 'GEODETIC',
+  QUANTITIES: '4,9,10,13',
+  APPARENT: 'AIRLESS',
+  ANG_FORMAT: 'DEG',
+  CSV_FORMAT: 'YES',
+};
+
+// Written into the fixture as `source`: where the values come from and exactly what was asked.
+export const SOURCE = {
+  service: 'JPL Horizons API, NASA/JPL Solar System Dynamics',
+  api: API,
+  request: FIXED_PARAMS,
+  perRequest: "COMMAND='<body id>', SITE_COORD='<lon>,<lat>,<alt km>', TLIST=the times as Julian days",
+  places: PLACES,
+  bodies: BODIES,
+  times: TIMES,
+};
+
+// The fixture file's text: fetched date, source, refraction, rows (in that order).
+export function fixtureText(fetched, rows) {
+  return JSON.stringify({ fetched, source: SOURCE, refraction: 'airless', rows }, null, 1) + '\n';
+}
+
 export function buildUrl(place, body) {
   const [lon, lat, alt] = PLACES[place];
+  const q = (v) => `'${v}'`;
   const params = {
-    format: 'text',
-    COMMAND: `'${BODIES[body]}'`,
-    OBJ_DATA: "'NO'",
-    MAKE_EPHEM: "'YES'",
-    EPHEM_TYPE: "'OBSERVER'",
-    CENTER: "'coord@399'",
-    COORD_TYPE: "'GEODETIC'",
-    SITE_COORD: `'${lon},${lat},${alt}'`,
-    TLIST: TIMES.map((t) => `'${julianDay(t)}'`).join(' '),
-    QUANTITIES: "'4,9,10,13'",
-    APPARENT: "'AIRLESS'",
-    ANG_FORMAT: "'DEG'",
-    CSV_FORMAT: "'YES'",
+    format: FIXED_PARAMS.format,
+    COMMAND: q(BODIES[body]),
+    OBJ_DATA: q(FIXED_PARAMS.OBJ_DATA),
+    MAKE_EPHEM: q(FIXED_PARAMS.MAKE_EPHEM),
+    EPHEM_TYPE: q(FIXED_PARAMS.EPHEM_TYPE),
+    CENTER: q(FIXED_PARAMS.CENTER),
+    COORD_TYPE: q(FIXED_PARAMS.COORD_TYPE),
+    SITE_COORD: q(`${lon},${lat},${alt}`),
+    TLIST: TIMES.map((t) => q(julianDay(t))).join(' '),
+    QUANTITIES: q(FIXED_PARAMS.QUANTITIES),
+    APPARENT: q(FIXED_PARAMS.APPARENT),
+    ANG_FORMAT: q(FIXED_PARAMS.ANG_FORMAT),
+    CSV_FORMAT: q(FIXED_PARAMS.CSV_FORMAT),
   };
   const query = Object.entries(params)
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
@@ -166,6 +198,6 @@ if (isMain) {
   if (process.argv.includes('--fetched')) {
     fetched = process.argv[process.argv.indexOf('--fetched') + 1];
   }
-  fs.writeFileSync(OUT_FILE, JSON.stringify({ fetched, refraction: 'airless', rows }, null, 1) + '\n');
+  fs.writeFileSync(OUT_FILE, fixtureText(fetched, rows));
   console.log(`${rows.length} rows -> ${path.relative(ROOT, OUT_FILE)}`);
 }
