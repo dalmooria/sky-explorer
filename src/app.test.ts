@@ -4850,3 +4850,25 @@ describe('createApp: the menu and the equipment bag are one at a time (final rev
     expect(document.activeElement).toBe(menuBtn());
   });
 });
+
+describe('createApp: the date picker and the bag in pick mode (final review, A4 neighbours)', () => {
+  // 낮은 화면(높이 ≤ 480)의 고르기 가방은 위 왼쪽 판을 덮는다(equipment-bag.css, z 12): 열린 날짜 고르기는 그 아래에 숨는다.
+  test('observe screen → date picker → 장비 비교: the pick closes the picker, one Escape closes the bag, the next the screen', () => {
+    start({ [EQUIPMENT_KEY]: JSON.stringify({ kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' }) });
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(q('.ctl-date'));
+    expect(q('.ctl-date').getAttribute('aria-expanded')).toBe('true');
+    click(byText('장비 비교', q('.observe-screen')));
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    expect(q('.ctl-date').getAttribute('aria-expanded')).toBe('false');
+    expect(q('.ctl-top-left .ctl-popover').hidden).toBe(true);
+    expect(q('.equipment-bag').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(app.overlays.isOpen('observe-screen')).toBe(true);
+    expect(document.activeElement).toBe(byText('장비 비교', q('.observe-screen')));
+    escape();
+    expect(app.overlays.isOpen('observe-screen')).toBe(false);
+  });
+});

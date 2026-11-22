@@ -728,6 +728,8 @@ export function createApp(deps: AppDeps): App {
     compareScreen.open({ mode: 'equipment', target, a: pair.a, b: pair.b, saveable: true });
   }
   compareEquipment = (snapshot) => {
+    // 낮은 화면의 고르기 가방은 위 왼쪽 판을 덮는다(equipment-bag.css): 열린 날짜 고르기가 그 아래에서 Escape 를 먼저 받지 않게 닫는다.
+    controls.closeDatePicker();
     equipmentBag.pick({
       initial: snapshot.conditions.equipment,
       title: '비교할 장비를 골라 봐.',
