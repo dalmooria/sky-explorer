@@ -10,7 +10,7 @@
 - 크기: 504,736바이트
 - SHA-256: `f467d1b10e6b88dfa8399c9f93b38c7643e050abfe4fc15800ac0b000f5a57d6`
 - 받은 날, 확인일: 2026-11-22
-- 한글 글자 수: 이 파일의 `cmap`(형식 4와 12)에서 완성형 한글 11,172자 모두 있음 (`node tools/check-font-coverage.mjs`로 센 값). 원본 README의 4,358자 표기는 Galmuri7에만 해당한다.
+- 한글 글자 수: 이 파일의 `cmap`(실제 하위 표는 형식 4와 6이고 12는 없다. 도구는 형식 4와 12를 읽으며 모두 BMP 안이다)에서 완성형 한글 11,172자 모두 있음 (`node tools/check-font-coverage.mjs`로 센 값). 원본 README의 4,358자 표기는 Galmuri7에만 해당한다.
 
 ## 확인한 사용 조건 (원문은 아래)
 

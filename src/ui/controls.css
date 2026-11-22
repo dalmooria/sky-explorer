@@ -190,5 +190,12 @@ body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1
   .ctl-steps { display: none; }
   .ctl-dock-upper { align-self: flex-start; max-width: calc(100% - 224px); justify-content: flex-start; }
   .ctl-dock-upper .ctl-guidance { width: auto; flex: 1 1 auto; min-width: 0; }
+  /*
+   * 픽셀 글꼴(Galmuri11)은 글자가 넓어, 위 칸의 폭(328px)에서 낮 안내 글이 한 줄 더 접혀 위 칸이 20px 자라고 활동 막대를 위 왼쪽 판 쪽으로 밀었다.
+   * 글자 크기와 글은 그대로 두고 안내와 단추의 가로 여백과 틈만 줄여 글 칸에 폭을 돌려준다(단추 높이는 44px 그대로).
+   */
+  .ctl-dock-upper { gap: 6px; }
+  .ctl-guidance { padding: 6px; gap: 6px; }
+  .ctl-guidance .ctl-btn, .ctl-dock-row .ctl-btn { padding: 8px 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .ctl-btn { transition: none; } }
