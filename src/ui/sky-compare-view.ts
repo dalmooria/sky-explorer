@@ -40,6 +40,11 @@ export interface SkyCompareViewDeps {
   resendOccluders(): void;
   /** "다시 시도"에 초점이 있는 채로 실패 판이 숨거나 사라지면 부른다(초점이 <body> 로 떨어지지 않게, 앱은 메뉴 단추). */
   returnFocus?: () => void;
+  /**
+   * 창 크기 바뀜이 자리를 잡아(RESIZE_SETTLE_MS 뒤) 새 배치를 보인 바로 뒤에 부른다. 앱은 크기 바뀜으로 닫은 시트의 초점을
+   * 이제 보이는 "처음" 단추로 옮긴다(바뀜이 일어난 때에는 단추가 아직 숨어 있다).
+   */
+  onLayoutSettled?: () => void;
   win?: {
     addEventListener(type: 'resize' | 'orientationchange', listener: () => void): void;
     removeEventListener(type: 'resize' | 'orientationchange', listener: () => void): void;
@@ -113,6 +118,8 @@ export function createSkyCompareView(deps: SkyCompareViewDeps): SkyCompareView {
     timerId = null;
     if (destroyed || !parts || !compare.active()) return;
     render();
+    deps.onLayoutSettled?.();
+    if (destroyed || !parts || !compare.active()) return;
     if (paused) {
       needResize = true; // 화면이 닫힐 때 한다
       return;

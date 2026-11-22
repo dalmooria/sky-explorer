@@ -799,6 +799,8 @@ export function createApp(deps: AppDeps): App {
 
   // 하늘 비교(작업 16): 상태(sky-compare.ts)와 보이기(sky-compare-view.ts). 살아 있는 하늘은 하나(SkyScene 하나)다.
   const compareSlot = activityBar.slot('compare');
+  /** 하늘 비교의 보이기가 크기 바뀜 뒤에 새 배치를 보였다(아래에서 채운다). */
+  let focusAfterLayout: () => void = () => {};
   if (skyData) {
     const sc = createSkyCompare({
       container,
@@ -836,6 +838,7 @@ export function createApp(deps: AppDeps): App {
       resizeScene: () => resize(),
       resendOccluders: () => scene.setLabelOccluders(visiblePanelRects(container)),
       returnFocus: () => hud.menuButton.focus(),
+      onLayoutSettled: () => focusAfterLayout(),
       win,
       requestFrame: deps.requestFrame,
       cancelFrame: deps.cancelFrame,
@@ -845,20 +848,41 @@ export function createApp(deps: AppDeps): App {
     // 번갈아 보기에서 "처음"(정지 화면)만 보이게 되면 살아 있는 하늘의 시트(대상, 정보)를 닫는다: 그 시트의 글과 "도감에 기록"은
     // 보이지 않는 살아 있는 하늘을 말한다(저장되는 것 = 보이는 것). 누름을 막는 것과 같은 조건(onSkyTap). "처음" 단추로 바뀌었으면
     // 초점은 그 단추에 둔다(누름이 단추에 초점을 주지 않는 브라우저도 있어 직접 준다). 창 크기로 나란히 → 번갈아가 되어도 같은 일이
-    // 생기므로 크기가 바뀔 때도 본다: 그때 단추는 아직 숨어 있을 수 있어, 시트 밖에 있던 초점만 그대로 두고 나머지는 시트의 돌아가기(캔버스)다.
+    // 생기므로 크기가 바뀔 때도 본다: 시트는 바로 닫는다. 그때 단추는 아직 숨어 있어(보이기는 크기 바뀜이 자리를 잡은 뒤에 바뀐다),
+    // 시트 밖에 있던 초점은 그대로 두고, 시트 안에 있던 초점은 보이기가 새 배치를 보인 뒤(onLayoutSettled) "처음"으로 옮긴다.
+    const firstToggle = () => {
+      const first = container.querySelector<HTMLElement>('.sky-compare-toggle .sct-frozen');
+      return first && !first.closest('[hidden]') ? first : null;
+    };
+    /** 크기 바뀜으로 닫은 시트가 초점을 갖고 있었다: 보이기가 자리를 잡으면 "처음"으로. */
+    let focusFirstWhenShown = false;
     const closeLiveSheetsUnderStill = (byToggle: boolean) => {
       if (!(sc.active() && sc.layout() === 'alternate' && sc.showing() === 'frozen')) return;
       if (!targetSheet.isOpen() && !infoSheet?.isOpen()) return;
       const active = document.activeElement;
       const outside = active instanceof HTMLElement && active !== document.body
         && !active.closest('.target-sheet, .info-sheet') ? active : null;
-      const first = container.querySelector<HTMLElement>('.sky-compare-toggle .sct-frozen');
-      const keep = byToggle && first && !first.closest('[hidden]') ? first : outside;
+      const first = byToggle ? firstToggle() : null;
+      const keep = first ?? outside;
       targetSheet.hide();
       infoSheet?.hide();
       keep?.focus();
+      if (!byToggle && !outside) focusFirstWhenShown = true;
     };
-    disposers.push(sc.subscribe(() => closeLiveSheetsUnderStill(true)));
+    /** 크기 바뀜 뒤에 닫힌 시트의 초점: 그 사이 다른 곳으로 옮겨 갔거나(캔버스나 <body> 가 아니면), 화면이 열렸거나, 더는 "처음"만 보이지 않으면 하지 않는다. */
+    focusAfterLayout = () => {
+      if (!focusFirstWhenShown) return;
+      focusFirstWhenShown = false;
+      if (!(sc.active() && sc.layout() === 'alternate' && sc.showing() === 'frozen')) return;
+      if (ov.anyScreenOpen() || ov.anyModalOpen()) return;
+      const active = document.activeElement;
+      if (active !== canvas && active !== document.body && active !== null) return;
+      firstToggle()?.focus();
+    };
+    disposers.push(sc.subscribe(() => {
+      if (!sc.active()) focusFirstWhenShown = false;
+      closeLiveSheetsUnderStill(true);
+    }));
     const onResizeUnderStill = () => closeLiveSheetsUnderStill(false);
     win.addEventListener('resize', onResizeUnderStill);
     disposers.push(() => win.removeEventListener('resize', onResizeUnderStill));

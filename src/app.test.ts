@@ -2561,6 +2561,65 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(app.overlays.isOpen('info-sheet')).toBe(false);
   });
 
+  /** 창 크기를 바꾸고 하늘 비교의 보이기가 자리를 잡을 때까지(150 ms) 기다린다. */
+  async function resizeTo(width: number, height: number, settle = true) {
+    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    if (!settle) return;
+    await new Promise((r) => setTimeout(r, 200));
+    pump();
+  }
+
+  test('E3: narrowing closes a live-side sheet that had the focus, and focus ends on the visible "처음" once the alternating layout is shown', async () => {
+    await resizeTo(360, 640, false);
+    openMenu();
+    click(menuItem('하늘 비교'));
+    click(byText('처음', q('.sky-compare-toggle')));
+    await resizeTo(1280, 720);
+    expect(sc().layout()).toBe('side');
+    expect(q('.sky-compare-toggle').hidden).toBe(true);
+    tapOrion();
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    expect(infoSheetEl().contains(document.activeElement)).toBe(true);
+    await resizeTo(360, 640, false);
+    expect(app.overlays.isOpen('info-sheet')).toBe(false); // 닫기는 바로
+    await new Promise((r) => setTimeout(r, 200));
+    pump();
+    const first = byText('처음', q('.sky-compare-toggle'));
+    expect(first.closest('[hidden]')).toBeNull();
+    expect(document.activeElement).toBe(first);
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('E3: the same for a target sheet', async () => {
+    await resizeTo(360, 640, false);
+    openMenu();
+    click(menuItem('하늘 비교'));
+    click(byText('처음', q('.sky-compare-toggle')));
+    await resizeTo(1280, 720);
+    tapTarget('orion-nebula');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    expect(q('.target-sheet').contains(document.activeElement)).toBe(true);
+    await resizeTo(360, 640);
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+    expect(document.activeElement).toBe(byText('처음', q('.sky-compare-toggle')));
+  });
+
+  test('E3: when the closed sheet did not have the focus, narrowing leaves the focus where it was', async () => {
+    await resizeTo(360, 640, false);
+    openMenu();
+    click(menuItem('하늘 비교'));
+    click(byText('처음', q('.sky-compare-toggle')));
+    await resizeTo(1280, 720);
+    tapOrion();
+    const elsewhere = byText('하루 ▶', q('.ctl-steps'));
+    elsewhere.focus();
+    await resizeTo(360, 640);
+    expect(app.overlays.isOpen('info-sheet')).toBe(false);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   test('wide: a constellation sheet opened on the live half stays open and records the live sky it describes', () => {
     openMenu();
     click(menuItem('하늘 비교'));
