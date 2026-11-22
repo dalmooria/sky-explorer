@@ -36,3 +36,49 @@ Fetch fresh responses (28 requests, at least one second apart, then parse):
     node tools/fetch-horizons.mjs
 
 Run the fetch by hand and only when the reference values really need to change. Do not call it from tests, CI or any scheduled job. The app and the tests only read the saved files. After a fetch, update the date in this file.
+
+# Horizon-crossing reference times
+
+`horizons-riseset.v1.json` holds the instants at which the Sun, the Moon,
+Jupiter and Saturn cross elevation 0° (centre of the body, no refraction),
+used to check the app's "below the horizon" boundary (design section 13:
+rise and set within ±2 minutes).
+
+- Source: JPL Horizons file API (`https://ssd.jpl.nasa.gov/api/horizons_file.api`), NASA/JPL Solar System Dynamics.
+- Fetched: 2026-11-22. 32 requests (4 places x 4 bodies x 2 dates).
+- Documentation read on 2026-11-22: https://ssd-api.jpl.nasa.gov/doc/horizons.html , https://ssd-api.jpl.nasa.gov/doc/horizons_file.html , https://ssd.jpl.nasa.gov/horizons/manual.html (Version 4.98e). The sentences relied on are quoted in the fixture's `source.documentation`.
+
+## Why not Horizons' rise/set option
+
+The rise/transit/set option (`R_T_S_ONLY`, or a `TVH`/`GEO`/`RAD` mode in
+`STEP_SIZE`) does not answer the app's question for the Sun and the Moon. The
+manual says: "Both Moon and Sun rise/set are based on when the refracted upper
+limb of the object reaches the specified elevation." The app uses the centre
+without refraction (`bodyState` in `src/astro/bodies.ts`, `altDeg < 0` in
+`src/astro/observability.ts`). So the reference is Horizons' own airless
+elevation (`QUANTITIES=4`, `APPARENT=AIRLESS`, like `horizons.v1.json`),
+sampled every minute. The `RAD` option would also have had only ±1 minute
+resolution.
+
+## Request
+
+- Same places and observer settings as `horizons.v1.json`. Bodies: sun 10, moon 301, jupiter 599, saturn 699. Dates: 2026-01-15, 2026-07-15.
+- The day runs from local mean midnight (00:00 UTC minus east longitude / 15 h, to the minute) for 24 hours.
+- Times (`TLIST`, calendar UT, `TIME_TYPE=UT`, `TLIST_TYPE=CAL`): every hour of the day, and every minute within 10 minutes of each crossing. The windows were placed with astronomy-engine; that only chooses where to sample.
+- The file API is used because the GET API answered HTTP 502 to the long `TLIST` URLs (about 2,000 characters). The API documentation says: "If URL-length limits are encountered when specifying long TLISTS, the file-based Horizons API provides an alternate input method".
+
+## Method
+
+A crossing is two samples one minute apart whose elevations have opposite
+signs. The reference time is the linear interpolation of elevation 0 between
+them, computed by the tool and stored as `refUtc`, with the two samples as
+`before` and `after`. The number of crossings must equal the number of sign
+changes between the hourly samples, so a crossing Horizons has but the windows
+missed stops the tool. A day without a crossing is stored as `kind: "none"`
+with the midnight and noon elevations.
+
+## Files and re-running
+
+- `raw/riseset/<place>-<body>-<date>.txt`: the original API responses.
+- Re-parse with no network: `node tools/fetch-horizons-riseset.mjs --parse-only`
+- Fetch again (32 requests, at least one second apart): `node tools/fetch-horizons-riseset.mjs`. Run it by hand only. The tests never call it.

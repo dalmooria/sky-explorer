@@ -1,0 +1,188 @@
+API VERSION: 1.0
+API SOURCE: NASA/JPL Horizons API
+
+
+
+*******************************************************************************
+Ephemeris / WWW_USER Sat Nov 21 19:25:13 2026 Pasadena, USA      / Horizons    
+*******************************************************************************
+Target body name: Jupiter (599)                   {source: jup365_merged}
+Center body name: Earth (399)                     {source: jup365_merged}
+Center-site name: (user defined site below)
+*******************************************************************************
+Start time      : A.D. 2026-Jul-14 15:32:00.0000 UT      
+Stop  time      : A.D. 2026-Jul-15 15:32:00.0000 UT      
+Step-size       : DISCRETE TIME-LIST
+*******************************************************************************
+Target pole/equ : IAU_JUPITER                     {West-longitude positive}
+Target radii    : 71492.0, 71492.0, 66854.0 km    {Equator_a, b, pole_c}       
+Center geodetic : 126.98, 37.57, .050             {E-lon(deg),Lat(deg),Alt(km)}
+Center cylindric: 126.98, 5061.71107, 3867.75537  {E-lon(deg),Dxy(km),Dz(km)}
+Center pole/equ : ITRF93                          {East-longitude positive}
+Center radii    : 6378.137, 6378.137, 6356.752 km {Equator_a, b, pole_c}       
+Target primary  : Sun
+Vis. interferer : MOON (R_eq= 1737.400) km        {source: DE441}
+Rel. light bend : Sun                             {source: jup365_merged}
+Rel. lght bnd GM: 1.3271E+11 km^3/s^2                                          
+Atmos refraction: NO (AIRLESS)
+RA format       : DEG
+Time format     : CAL 
+Calendar mode   : Mixed Julian/Gregorian
+EOP file        : eop.261120.p270216                                           
+EOP coverage    : DATA-BASED 1962-JAN-20 TO 2026-NOV-20. PREDICTS-> 2027-FEB-15
+Units conversion: 1 au= 149597870.700 km, c= 299792.458 km/s, 1 day= 86400.0 s 
+Table cut-offs 1: Elevation (-90.0deg=NO ),Airmass (>38.000=NO), Daylight (NO )
+Table cut-offs 2: Solar elongation (  0.0,180.0=NO ),Local Hour Angle( 0.0=NO )
+Table cut-offs 3: RA/DEC angular rate (     0.0=NO )                           
+Table format    : Comma Separated Values (spreadsheet)
+*******************************************************************************
+ Date__(UT)__HR:MN:SC.fff, , ,Azi_(a-app), Elev_(a-app),
+********************************************************
+$$SOE
+ 2026-Jul-14 15:32:00.000, , , 345.637557,   -31.234797,
+ 2026-Jul-14 16:32:00.000, , ,   2.224714,   -32.502258,
+ 2026-Jul-14 17:32:00.000, , ,  18.604900,   -30.341113,
+ 2026-Jul-14 18:32:00.000, , ,  33.446212,   -25.099509,
+ 2026-Jul-14 19:32:00.000,N, ,  46.218494,   -17.458019,
+ 2026-Jul-14 20:32:00.000,*, ,  57.099548,    -8.111011,
+ 2026-Jul-14 21:09:00.000,*,m,  63.076258,    -1.743914,
+ 2026-Jul-14 21:10:00.000,*,m,  63.231628,    -1.566769,
+ 2026-Jul-14 21:11:00.000,*,m,  63.386709,    -1.389381,
+ 2026-Jul-14 21:12:00.000,*,m,  63.541502,    -1.211753,
+ 2026-Jul-14 21:13:00.000,*,m,  63.696010,    -1.033886,
+ 2026-Jul-14 21:14:00.000,*,m,  63.850236,    -0.855782,
+ 2026-Jul-14 21:15:00.000,*,m,  64.004183,    -0.677443,
+ 2026-Jul-14 21:16:00.000,*,m,  64.157853,    -0.498869,
+ 2026-Jul-14 21:17:00.000,*,m,  64.311249,    -0.320064,
+ 2026-Jul-14 21:18:00.000,*,m,  64.464373,    -0.141029,
+ 2026-Jul-14 21:19:00.000,*,m,  64.617229,     0.038235,
+ 2026-Jul-14 21:20:00.000,*,m,  64.769819,     0.217726,
+ 2026-Jul-14 21:21:00.000,*,m,  64.922145,     0.397442,
+ 2026-Jul-14 21:22:00.000,*,m,  65.074210,     0.577382,
+ 2026-Jul-14 21:23:00.000,*,m,  65.226017,     0.757544,
+ 2026-Jul-14 21:24:00.000,*,m,  65.377569,     0.937926,
+ 2026-Jul-14 21:25:00.000,*,m,  65.528868,     1.118527,
+ 2026-Jul-14 21:26:00.000,*,m,  65.679917,     1.299345,
+ 2026-Jul-14 21:27:00.000,*,m,  65.830718,     1.480378,
+ 2026-Jul-14 21:28:00.000,*,m,  65.981274,     1.661625,
+ 2026-Jul-14 21:29:00.000,*,m,  66.131588,     1.843085,
+ 2026-Jul-14 21:32:00.000,*,m,  66.581104,     2.388721,
+ 2026-Jul-14 22:32:00.000,*,m,  75.230998,    13.638546,
+ 2026-Jul-14 23:32:00.000,*,m,  83.656726,    25.339058,
+ 2026-Jul-15 00:32:00.000,*,m,  92.621387,    37.233168,
+ 2026-Jul-15 01:32:00.000,*,m, 103.379227,    49.019544,
+ 2026-Jul-15 02:32:00.000,*,m, 118.600254,    60.150389,
+ 2026-Jul-15 03:32:00.000,*,m, 144.604834,    69.158754,
+ 2026-Jul-15 04:32:00.000,*,m, 187.314561,    72.182190,
+ 2026-Jul-15 05:32:00.000,*,m, 225.364566,    66.712172,
+ 2026-Jul-15 06:32:00.000,*,m, 246.955147,    56.756475,
+ 2026-Jul-15 07:32:00.000,*,m, 260.313882,    45.325221,
+ 2026-Jul-15 08:32:00.000,*,m, 270.311548,    33.461843,
+ 2026-Jul-15 09:32:00.000,*,m, 279.002438,    21.598141,
+ 2026-Jul-15 10:32:00.000,*,m, 287.426188,    10.008190,
+ 2026-Jul-15 11:17:00.000,C,m, 293.989721,     1.651752,
+ 2026-Jul-15 11:18:00.000,C,m, 294.140240,     1.470419,
+ 2026-Jul-15 11:19:00.000,C,m, 294.291005,     1.289299,
+ 2026-Jul-15 11:20:00.000,C,m, 294.442017,     1.108395,
+ 2026-Jul-15 11:21:00.000,C,m, 294.593280,     0.927708,
+ 2026-Jul-15 11:22:00.000,C,m, 294.744795,     0.747238,
+ 2026-Jul-15 11:23:00.000,C,m, 294.896566,     0.566989,
+ 2026-Jul-15 11:24:00.000,N,m, 295.048595,     0.386961,
+ 2026-Jul-15 11:25:00.000,N,m, 295.200884,     0.207157,
+ 2026-Jul-15 11:26:00.000,N,m, 295.353437,     0.027577,
+ 2026-Jul-15 11:27:00.000,N,m, 295.506257,    -0.151776,
+ 2026-Jul-15 11:28:00.000,N,m, 295.659345,    -0.330901,
+ 2026-Jul-15 11:29:00.000,N,m, 295.812704,    -0.509796,
+ 2026-Jul-15 11:30:00.000,N,m, 295.966338,    -0.688459,
+ 2026-Jul-15 11:31:00.000,N,m, 296.120248,    -0.866889,
+ 2026-Jul-15 11:32:00.000,N,m, 296.274438,    -1.045084,
+ 2026-Jul-15 11:33:00.000,N,m, 296.428910,    -1.223042,
+ 2026-Jul-15 11:34:00.000,N,m, 296.583666,    -1.400762,
+ 2026-Jul-15 11:35:00.000,N,m, 296.738710,    -1.578242,
+ 2026-Jul-15 11:36:00.000,N,m, 296.894044,    -1.755480,
+ 2026-Jul-15 11:37:00.000,N,m, 297.049671,    -1.932474,
+ 2026-Jul-15 12:32:00.000,A, , 306.137022,   -11.235954,
+ 2026-Jul-15 13:32:00.000, , , 317.570832,   -20.118206,
+ 2026-Jul-15 14:32:00.000, , , 331.006747,   -27.088127,
+ 2026-Jul-15 15:32:00.000, , , 346.442764,   -31.428474,
+$$EOE
+*******************************************************************************
+Column meaning:
+ 
+TIME
+
+  Times PRIOR to 1962 are UT1, a mean-solar time closely related to the
+prior but now-deprecated GMT. Times AFTER 1962 are in UTC, the current
+civil or "wall-clock" time-scale. UTC is kept within 0.9 seconds of UT1
+using integer leap-seconds for 1972 and later years.
+
+  Conversion from the internal Barycentric Dynamical Time (TDB) of solar
+system dynamics to the non-uniform civil UT time-scale requested for output
+has not been determined for UTC times after the next July or January 1st.
+Therefore, the last known leap-second is used as a constant over future
+intervals.
+
+  Time tags refer to the UT time-scale conversion from TDB on Earth
+regardless of observer location within the solar system, although clock
+rates may differ due to the local gravity field and no analog to "UT"
+may be defined for that location.
+
+  Any 'b' symbol in the 1st-column denotes a B.C. date. First-column blank
+(" ") denotes an A.D. date.
+ 
+CALENDAR SYSTEM
+
+  Mixed calendar mode was active such that calendar dates after AD 1582-Oct-15
+(if any) are in the modern Gregorian system. Dates prior to 1582-Oct-5 (if any)
+are in the Julian calendar system, which is automatically extended for dates
+prior to its adoption on 45-Jan-1 BC.  The Julian calendar is useful for
+matching historical dates. The Gregorian calendar more accurately corresponds
+to the Earth's orbital motion and seasons. A "Gregorian-only" calendar mode is
+available if such physical events are the primary interest.
+
+  NOTE: "n.a." in output means quantity "not available" at the print-time.
+ 
+SOLAR PRESENCE (OBSERVING SITE)
+  Time tag is followed by a blank, then a solar-presence symbol:
+
+       '*'  Daylight (refracted solar upper-limb on or above apparent horizon)
+       'C'  Civil twilight/dawn
+       'N'  Nautical twilight/dawn
+       'A'  Astronomical twilight/dawn
+       ' '  Night OR geocentric ephemeris
+
+LUNAR PRESENCE (OBSERVING SITE)
+  The solar-presence symbol is immediately followed by a lunar-presence symbol:
+
+       'm'  Refracted upper-limb of Moon on or above apparent horizon
+       ' '  Refracted upper-limb of Moon below apparent horizon OR geocentric
+            ephemeris
+ 
+ 'Azi_(a-app), Elev_(a-app),' =
+  Airless apparent azimuth and elevation of target center. Compensated
+for light-time, the gravitational deflection of light, stellar aberration,
+precession and nutation. Azimuth is measured clockwise from north:
+
+  North(0) -> East(90) -> South(180) -> West(270) -> North (360)
+
+Elevation angle is with respect to a plane perpendicular to the reference
+surface local zenith direction. TOPOCENTRIC ONLY.  Units: DEGREES
+
+Computations by ...
+
+    Solar System Dynamics Group, Horizons On-Line Ephemeris System
+    4800 Oak Grove Drive, Jet Propulsion Laboratory
+    Pasadena, CA  91109   USA
+
+    General site: https://ssd.jpl.nasa.gov/
+    Mailing list: https://ssd.jpl.nasa.gov/email_list.html
+    System news : https://ssd.jpl.nasa.gov/horizons/news.html
+    User Guide  : https://ssd.jpl.nasa.gov/horizons/manual.html
+    Connect     : browser        https://ssd.jpl.nasa.gov/horizons/app.html#/x
+                  API            https://ssd-api.jpl.nasa.gov/doc/horizons.html
+                  command-line   telnet ssd.jpl.nasa.gov 6775
+                  e-mail/batch   https://ssd.jpl.nasa.gov/ftp/ssd/horizons_batch.txt
+                  scripts        https://ssd.jpl.nasa.gov/ftp/ssd/SCRIPTS
+    Inquiries   : Jon.D.Giorgini@jpl.nasa.gov
+
+*******************************************************************************
