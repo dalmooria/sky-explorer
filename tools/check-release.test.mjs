@@ -17,6 +17,7 @@ import {
   isAllowedTextUrl,
   checkLicenses,
   loadAllowedUrls,
+  noticeSectionProblems,
 } from './check-release.mjs';
 import { collectNotices, renderLicenses, RULES, OUTPUT_NAME } from './third-party-licenses.mjs';
 
@@ -36,8 +37,9 @@ const ART = { 'aquila.webp': webp('aquila'), 'ara.webp': webp('ara') };
 const ORION = webp('orion-original');
 const FONT = Buffer.from('f'.repeat(100));
 // Stand-in notices (the real texts are not retyped anywhere; these only have the shape the tool looks for).
-const FAKE_THREE = 'The MIT License\n\nCopyright (c) test authors\n\nPermission is hereby granted, free of charge, to any person.\n';
-const FAKE_ASTRO = '/**\n    @preserve\n\n    MIT License\n\n    Copyright (c) test <someone@example.com>\n\n    Permission is hereby granted, free of charge.\n\n    SOFTWARE.\n*/\nexport const x = 1;\n';
+// They carry the four parts the tool requires of every MIT notice (missingMitParts), each as a short test phrase.
+const FAKE_THREE = 'The MIT License\n\nCopyright (c) test authors\n\nPermission is hereby granted, free of charge, to any person.\n\nThe above copyright notice and this permission notice shall be included, test.\n\nTHE SOFTWARE IS PROVIDED "AS IS", test.\n';
+const FAKE_ASTRO = '/**\n    @preserve\n\n    MIT License\n\n    Copyright (c) test <someone@example.com>\n\n    Permission is hereby granted, free of charge.\n\n    The above copyright notice and this permission notice shall be included, test.\n\n    THE SOFTWARE IS PROVIDED "AS IS", test. THE\n    SOFTWARE.\n*/\nexport const x = 1;\n';
 const rootOf = (dist) => path.dirname(dist);
 
 /**
@@ -557,6 +559,25 @@ describe('checkLicenses', () => {
     const d = fakeDist();
     fs.writeFileSync(path.join(rootOf(d), 'package.json'), JSON.stringify({ dependencies: { three: '1', 'new-lib': '1' } }));
     expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/new-lib: no rule/);
+  });
+  it('checks every section of the written file for the four MIT parts on its own (not through the extractor)', () => {
+    const full = FAKE_THREE;
+    const cut = full.slice(0, full.indexOf('The above'));
+    const text = renderLicenses([
+      { name: 'three', version: '1.2.3', license: 'MIT', source: 'node_modules/three/LICENSE', text: full },
+      { name: 'astronomy-engine', version: '2.0.0', license: 'MIT', source: 'node_modules/astronomy-engine/esm/astronomy.js', text: cut },
+    ]);
+    const problems = noticeSectionProblems(text);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/astronomy-engine 2\.0\.0.*"The above copyright notice.*"THE SOFTWARE IS PROVIDED"/);
+    expect(noticeSectionProblems(renderLicenses([{ name: 'three', version: '1.2.3', license: 'MIT', source: 's', text: full }]))).toEqual([]);
+    expect(noticeSectionProblems('no sections at all')).toEqual(['licences: dist/THIRD-PARTY-LICENSES.txt has no notice sections']);
+  });
+  it('fails when the written file holds a section without the four MIT parts, even if every installed notice is present', () => {
+    const d = fakeDist();
+    const extra = renderLicenses([{ name: 'extra', version: '1.0.0', license: 'MIT', source: 'node_modules/extra/LICENSE', text: 'Copyright (c) test\n' }]).slice(renderLicenses([]).length);
+    fs.writeFileSync(file(d), fs.readFileSync(file(d), 'utf8') + extra);
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/extra 1\.0\.0.*"Permission is hereby granted"/);
   });
   it('is part of checkRelease', () => {
     const d = fakeDist({ [OUTPUT_NAME]: null });

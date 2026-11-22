@@ -1,7 +1,7 @@
 // Writes dist/THIRD-PARTY-LICENSES.txt: for each runtime dependency of package.json, its name, the installed version and its licence text,
 // copied unchanged from the installed package (nothing is typed here). Run after `vite build` (npm run build does).
-// A dependency without a rule below, or a notice that does not look like an MIT notice, fails the build, so a new dependency or an upstream
-// change cannot ship without its notice.
+// A dependency without a rule below, or a notice without all four parts of an MIT notice (missingMitParts), fails the build, so a new dependency or an
+// upstream change cannot ship without its notice.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,8 @@ export const OUTPUT_NAME = 'THIRD-PARTY-LICENSES.txt';
 
 /**
  * Where each dependency's notice comes from, inside node_modules/<name>/.
- * 'file': the whole file. 'header': the licence lines of the comment at the top of a source file, from the line "MIT License" to the line "SOFTWARE.", lines unchanged.
+ * 'file': the whole file. 'header': the licence lines of the comment the source file starts with (only that comment), from the line "MIT License" to the
+ * line "SOFTWARE.", lines unchanged. A file that does not start with a comment holding both lines fails.
  */
 export const RULES = {
   three: { kind: 'file', file: 'LICENSE' },
@@ -20,12 +21,31 @@ export const RULES = {
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 
+/**
+ * The four parts every MIT notice has, checked on the text itself (not on how it was cut out): a line starting with "Copyright", and three phrases,
+ * compared with runs of white space made one space (the notices wrap and indent their lines). Returns the names of the missing parts.
+ */
+export const MIT_PARTS = [
+  { name: 'a "Copyright" line', present: (text) => /^[ \t]*Copyright\b/m.test(text) },
+  ...['Permission is hereby granted', 'The above copyright notice and this permission notice shall be included', 'THE SOFTWARE IS PROVIDED'].map((phrase) => ({
+    name: `"${phrase}"`,
+    present: (text) => text.replace(/\s+/g, ' ').includes(phrase),
+  })),
+];
+export const missingMitParts = (text) => MIT_PARTS.filter((p) => !p.present(text)).map((p) => p.name);
+
+/** The licence lines of the comment the file starts with (leading white space allowed). Anything after that comment is never read. */
 function extractHeader(text, where) {
-  const lines = text.split('\n');
+  const body = text.replace(/^\uFEFF/, '');
+  const open = body.match(/^\s*\/\*/);
+  if (!open) throw new Error(`${where} does not start with a comment, so it has no licence header`);
+  const close = body.indexOf('*/', open[0].length);
+  if (close < 0) throw new Error(`${where}: the comment at the top is not closed`);
+  const lines = body.slice(open[0].length, close).split('\n');
   const start = lines.findIndex((l) => /^\s*MIT License\s*$/.test(l));
-  if (start < 0) throw new Error(`${where}: no "MIT License" line`);
+  if (start < 0) throw new Error(`${where}: the comment at the top has no "MIT License" line`);
   const end = lines.findIndex((l, i) => i > start && /^\s*SOFTWARE\.\s*$/.test(l));
-  if (end < 0) throw new Error(`${where}: no closing "SOFTWARE." line`);
+  if (end < 0) throw new Error(`${where}: the comment at the top has no closing "SOFTWARE." line`);
   return lines.slice(start, end + 1).join('\n') + '\n';
 }
 
@@ -44,8 +64,9 @@ export function collectNotices(root = ROOT) {
     } catch (e) {
       throw new Error(`${name}: cannot read ${source} (${e.message})`);
     }
-    const text = rule.kind === 'header' ? extractHeader(raw, source) : raw;
-    if (!text.includes('Permission is hereby granted') || !/Copyright/.test(text)) throw new Error(`${name}: ${source} has no "Permission is hereby granted" and "Copyright" text`);
+    const text = rule.kind === 'header' ? extractHeader(raw, `${name}: ${source}`) : raw;
+    const missing = missingMitParts(text);
+    if (missing.length > 0) throw new Error(`${name}: the notice from ${source} is not a complete MIT notice: it has no ${missing.join(', no ')}`);
     return { name, version: pkg.version, license: pkg.license, source, text };
   });
 }

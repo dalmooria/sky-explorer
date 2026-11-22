@@ -2,7 +2,7 @@
 // Checks: (1) first-load size within the budget (reuses tools/measure-initial-load.mjs), (2) dist/data/art holds exactly the included illustrations byte for byte (names == alignment items == review, SHA-256 == pinned), no original's bytes and no unlisted image anywhere in dist, (3) no external address in a request position (html src/href, css url()/@import, string-literal argument of
 // fetch/import/new Worker/XMLHttpRequest.open/sendBeacon/WebSocket/EventSource in js), (4) every address that is only text is on the
 // allow list built from the source documents and the generated data, (5) no personal path or local address in any text file,
-// (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script, (7) dist/THIRD-PARTY-LICENSES.txt names every runtime dependency with its installed version and holds each licence text byte for byte as installed.
+// (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script, (7) dist/THIRD-PARTY-LICENSES.txt names every runtime dependency with its installed version, holds each licence text byte for byte as installed, and every section in it has the four parts of an MIT notice.
 // Limit: (3) sees string literals directly inside the listed calls only (see docs/deploy.md). The real
 // requests are counted in a browser (docs/verification). Usage: npm run build && npm run check:release
 import { createHash } from 'node:crypto';
@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUDGET, measureInitialLoad } from './measure-initial-load.mjs';
 import { parseHeadersFile } from './serve-dist.mjs';
-import { collectNotices, headerLine, OUTPUT_NAME, renderNotice } from './third-party-licenses.mjs';
+import { collectNotices, headerLine, missingMitParts, OUTPUT_NAME, renderNotice } from './third-party-licenses.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEXT_EXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.txt', '.md', '.svg', '.xml', '.webmanifest', '.map']);
@@ -401,6 +401,23 @@ export function checkHeaders(dist) {
  * from node_modules again. The notice contains its author's e-mail address (upstream's own text); no pattern of check 5 looks for e-mail addresses, so nothing is
  * allowed or loosened for it.
  */
+/**
+ * Each notice section of the written file, cut here from the file itself (between the 72-dash rules the tool writes), must hold the four parts of an
+ * MIT notice (missingMitParts). This does not go through collectNotices: a notice that the extractor cut short would still be byte-identical to
+ * what collectNotices returns, so the byte comparison below cannot see it.
+ */
+export function noticeSectionProblems(text) {
+  const parts = text.split(`\n${'-'.repeat(72)}\n`);
+  if (parts.length < 3) return [`licences: dist/${OUTPUT_NAME} has no notice sections`];
+  const out = [];
+  for (let i = 1; i + 1 < parts.length; i += 2) {
+    const head = parts[i].split('\n')[0];
+    const missing = missingMitParts(parts[i + 1]);
+    if (missing.length > 0) out.push(`licences: the notice of ${head} in dist/${OUTPUT_NAME} is not a complete MIT notice: it has no ${missing.join(', no ')}`);
+  }
+  return out;
+}
+
 export function checkLicenses(dist, root = ROOT) {
   let notices;
   try {
@@ -416,6 +433,7 @@ export function checkLicenses(dist, root = ROOT) {
     if (!have.includes(`\n${headerLine(n)}\n`)) out.push(`licences: dist/${OUTPUT_NAME} does not name ${headerLine(n)} (the installed version)`);
     else if (!have.includes(Buffer.from(renderNotice(n), 'utf8'))) out.push(`licences: the text of ${headerLine(n)} in dist/${OUTPUT_NAME} differs from the installed ${n.source}`);
   }
+  out.push(...noticeSectionProblems(have.toString('utf8')));
   return out;
 }
 
