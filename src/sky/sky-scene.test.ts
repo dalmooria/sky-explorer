@@ -1597,3 +1597,62 @@ describe('onRestored', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('frame statistics say what is true (final review C3)', () => {
+  /** 정지 화면을 받는 캔버스(옮기기는 가짜 2D 로). */
+  const into = () => {
+    const c = document.createElement('canvas');
+    const fake = createFakeContext();
+    c.getContext = (() => fake.ctx) as unknown as HTMLCanvasElement['getContext'];
+    return c;
+  };
+  const stillReq = (): StillRequest => ({
+    place: PLACES[0],
+    when: new Date('2026-01-15T12:00:00Z'),
+    view: { azDeg: 90, altDeg: 40, fovDeg: 60 },
+    options: { lines: false, names: false, art: false },
+  });
+
+  test('while 3D drawing runs: not paused, this frame’s calls and triangles', () => {
+    flushFrame(0);
+    flushFrame(16);
+    expect(scene.stats()).toMatchObject({ paused: false, drawCalls: 6, triangles: 23_044, lastRendered: { drawCalls: 6, triangles: 23_044 } });
+  });
+
+  test('while a full screen pauses 3D drawing: paused, nothing drawn, no fps; the last rendered frame is kept under its own name', () => {
+    flushFrame(0);
+    flushFrame(16);
+    flushFrame(32);
+    scene.setRendering(false);
+    const s = scene.stats();
+    expect(s.paused).toBe(true);
+    expect(s.drawCalls).toBe(0);
+    expect(s.triangles).toBe(0);
+    expect(s.fps).toBe(0);
+    expect(s.lastRendered).toEqual({ drawCalls: 6, triangles: 23_044 });
+  });
+
+  test('resuming starts a fresh fps window (the paused scene’s frame times are not mixed in)', () => {
+    flushFrame(0);
+    flushFrame(100); // 10 fps
+    scene.setRendering(false);
+    scene.setRendering(true);
+    flushFrame(1000);
+    flushFrame(1016);
+    flushFrame(1032);
+    expect(scene.stats().paused).toBe(false);
+    expect(scene.stats().fps).toBeCloseTo(62.5, 0);
+  });
+
+  test('a frame that takes a still reports its real total: still + live restore + the frame itself', () => {
+    flushFrame(0);
+    flushFrame(16);
+    const before = renderer.render.mock.calls.length;
+    expect(scene.captureStill(stillReq(), into())).toBe(true);
+    expect(renderer.render.mock.calls.length - before).toBe(2); // 정지 화면, 살아 있는 화면 되돌리기
+    flushFrame(32);
+    expect(scene.stats()).toMatchObject({ drawCalls: 18, triangles: 3 * 23_044 });
+    flushFrame(48);
+    expect(scene.stats()).toMatchObject({ drawCalls: 6, triangles: 23_044 });
+  });
+});

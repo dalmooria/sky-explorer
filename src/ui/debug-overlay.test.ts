@@ -12,7 +12,7 @@ const fakeCanvas = {
   removeEventListener: () => {},
 } as unknown as HTMLCanvasElement;
 const fakeScene = {
-  stats: () => ({ fps: 60, drawCalls: 10, triangles: 1000 }),
+  stats: () => ({ paused: false, fps: 60, drawCalls: 10, triangles: 1000, lastRendered: { drawCalls: 10, triangles: 1000 } }),
   maxPointSize: () => 64,
 } as unknown as SkyScene;
 
@@ -59,6 +59,27 @@ describe('debug overlay vs. controls', () => {
 
 const fakeExplorer = (mode: 'walk' | 'sky', x: number, z: number) =>
   ({ state: () => ({ walker: { x, z }, view: { azDeg: 0, altDeg: 0, fovDeg: 70 }, mode, blend: 0, nearTelescope: false }) }) as unknown as Explorer;
+
+describe('debug overlay frame statistics (final review C3)', () => {
+  const text = () => document.querySelector('.debug-overlay pre')!.textContent!;
+  test('while 3D drawing runs it shows fps, calls and triangles and no paused line', () => {
+    cleanup.push(createDebugOverlay(document.body, fakeCanvas, fakeScene));
+    expect(text()).toContain('fps 60.0 · 호출 10');
+    expect(text()).toContain('삼각형 1,000');
+    expect(text()).not.toContain('멈춤');
+  });
+
+  test('while a full screen pauses 3D drawing it says so and labels the kept numbers as the last drawn frame', () => {
+    const paused = {
+      stats: () => ({ paused: true, fps: 0, drawCalls: 0, triangles: 0, lastRendered: { drawCalls: 13, triangles: 9396 } }),
+      maxPointSize: () => 64,
+    } as unknown as SkyScene;
+    cleanup.push(createDebugOverlay(document.body, fakeCanvas, paused));
+    expect(text()).toContain('3D 그리기 멈춤');
+    expect(text()).toContain('마지막으로 그린 프레임: 호출 13 · 삼각형 9,396');
+    expect(text()).not.toContain('fps');
+  });
+});
 
 describe('debug overlay explorer line', () => {
   test('formatExplorerLine shows the view mode and coordinates to one decimal', () => {

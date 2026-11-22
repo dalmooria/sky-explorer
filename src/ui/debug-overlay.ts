@@ -137,9 +137,12 @@ export function createDebugOverlay(
 
   const refresh = () => {
     const s = scene.stats();
+    // 화면(관측, 도감, 지도…)이 3D 를 덮어 그리기를 멈췄으면 그렇다고 쓰고, 남은 수는 마지막으로 그린 프레임의 것이라고 밝힌다.
+    const frameLines = s.paused
+      ? ['3D 그리기 멈춤', `마지막으로 그린 프레임: 호출 ${s.lastRendered.drawCalls} · 삼각형 ${s.lastRendered.triangles.toLocaleString('en-US')}`]
+      : [`fps ${s.fps.toFixed(1)} · 호출 ${s.drawCalls}`, `삼각형 ${s.triangles.toLocaleString('en-US')}`];
     text.textContent = [
-      `fps ${s.fps.toFixed(1)} · 호출 ${s.drawCalls}`,
-      `삼각형 ${s.triangles.toLocaleString('en-US')}`,
+      ...frameLines,
       `점 크기 상한 ${scene.maxPointSize()}px${lost ? ' · 컨텍스트 잃음' : ''}`,
       ...(explorer ? [formatExplorerLine(explorer.state())] : []),
     ].join('\n');

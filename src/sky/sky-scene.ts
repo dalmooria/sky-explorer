@@ -196,7 +196,10 @@ export class SkyScene {
   private options: SkyOptions = { ...DEFAULT_SKY_OPTIONS };
   private lastFrameTime: number | null = null;
   private frameTimes: number[] = [];
+  /** 마지막으로 그린 살아 있는 프레임의 그리기 호출과 삼각형(그 프레임 전에 찍은 정지 화면의 것을 더한 값). */
   private lastStats = { drawCalls: 0, triangles: 0 };
+  /** 지난 살아 있는 그리기 뒤에 정지 화면(과 되돌리기)이 렌더러에 낸 것. 다음 살아 있는 그리기의 값에 더한다. */
+  private stillStats = { drawCalls: 0, triangles: 0 };
   /** 어둠 적응 0~1. 처음 불러올 때 0에서 시작한다. */
   private adaptation = 0;
   private effects: SkyEffects = { meteors: true };
@@ -339,8 +342,12 @@ export class SkyScene {
     this.rendering = on;
     if (!on) {
       this.stopLoop();
+      // 멈춘 동안 fps 는 0 이고, 다시 그릴 때 앞 장면의 프레임 간격이 섞이지 않게 비운다.
+      this.frameTimes = [];
       return;
     }
+    // 멈춘 동안 찍은 정지 화면은 다시 그리는 첫 프레임에 더하지 않는다(그 프레임의 일이 아니다).
+    this.stillStats = { drawCalls: 0, triangles: 0 };
     if (this.disposed || this.contextLost) return; // 컨텍스트가 되살아나면 그때 다시 돈다
     this.lastFrameTime = null;
     if (this.conditionsStale) this.applyConditions();
@@ -415,6 +422,7 @@ export class SkyScene {
       const stillArt = this.artLayer.update(this.artView(), options.art, layers.stars.gain(), this.clockSec * 1000, this.artLive.wanted, Infinity);
       this.artPinned = options.art ? stillArt.wanted : [];
       this.renderer.render(this.scene, this.camera);
+      this.countStill();
       if (this.glLost()) return false; // 컨텍스트를 잃었다: 붙든 것은 두고, 되살아난 뒤 다시 찍는다
       into.width = this.canvas.width;
       into.height = this.canvas.height;
@@ -536,10 +544,26 @@ export class SkyScene {
     if (this.rendering) this.renderNow();
   }
 
-  stats(): { drawCalls: number; triangles: number; fps: number } {
+  /**
+   * 그리기 통계(`?debug=1` 과 측정용).
+   * - paused: 화면(관측, 도감, 지도…)이 3D 를 덮어 그리기 루프를 멈췄다. 이때 drawCalls·triangles·fps 는 0 이다(그리지 않는다).
+   * - drawCalls, triangles: 그리는 동안, 마지막 프레임이 렌더러에 낸 것. 그 프레임 전에 찍은 정지 화면(하늘 비교)과
+   *   그 뒤의 되돌리기 그리기도 더한다. 멈춘 동안 찍은 정지 화면은 세지 않는다.
+   * - lastRendered: 마지막으로 그린 살아 있는 프레임의 값(멈춘 동안에도 남는다. 지금 화면의 값이 아니다).
+   */
+  stats(): { paused: boolean; drawCalls: number; triangles: number; fps: number; lastRendered: { drawCalls: number; triangles: number } } {
+    const lastRendered = { ...this.lastStats };
+    if (!this.rendering) return { paused: true, drawCalls: 0, triangles: 0, fps: 0, lastRendered };
     const n = this.frameTimes.length;
     const avg = n ? this.frameTimes.reduce((a, b) => a + b, 0) / n : 0;
-    return { ...this.lastStats, fps: avg > 0 ? 1000 / avg : 0 };
+    return { paused: false, ...lastRendered, fps: avg > 0 ? 1000 / avg : 0, lastRendered };
+  }
+
+  /** 정지 화면 쪽의 렌더러 호출 하나를 센다(렌더러는 render 마다 info 를 새로 센다). */
+  private countStill(): void {
+    if (!this.rendering) return;
+    const info = this.renderer.info.render;
+    this.stillStats = { drawCalls: this.stillStats.drawCalls + info.calls, triangles: this.stillStats.triangles + info.triangles };
   }
 
   /**
@@ -764,6 +788,7 @@ export class SkyScene {
     if (!this.rendering || this.disposed || this.contextLost || this.glLost()) return;
     try {
       this.renderer.render(this.scene, this.camera);
+      this.countStill();
     } catch (err) {
       console.warn(err);
     }
@@ -887,7 +912,8 @@ export class SkyScene {
     this.updateLiveArt();
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
-    this.lastStats = { drawCalls: info.calls, triangles: info.triangles };
+    this.lastStats = { drawCalls: info.calls + this.stillStats.drawCalls, triangles: info.triangles + this.stillStats.triangles };
+    this.stillStats = { drawCalls: 0, triangles: 0 };
   }
 
   private readonly onFrame = (time: number): void => {
