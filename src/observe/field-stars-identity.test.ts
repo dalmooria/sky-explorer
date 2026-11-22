@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import shippedStars from '../../public/data/stars.v1.json';
-import { starAtEpoch } from '../astro/stars';
+import { decAtEpoch, starAtEpoch, yearsSinceJ2000 } from '../astro/stars';
 import type { Star } from '../data/load';
 import { PLACES } from '../data/places';
 import { allEquipment, NAKED_EYE, type Equipment } from '../optics/equipment';
@@ -19,6 +19,18 @@ import { fillDot, starColor, starRadiusPx } from './star-dot';
 // 바꾸기 전과 똑같다. 기준(oracle)은 바꾸기 전(080aa76)의 fieldStarsAtEpoch 와 drawCluster 를 그대로 옮긴 것이다.
 
 const DEG = Math.PI / 180;
+/** 080aa76 의 starAtEpoch 본문(이 작업이 그 함수의 적위 식을 decAtEpoch 로 떼어 냈다). */
+const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+function oldStarAtEpoch(star: { raHours: number; decDeg: number; pmRaMasYr: number; pmDecMasYr: number }, when: Date) {
+  const years = (when.getTime() - J2000_MS) / (365.25 * 86400000);
+  if (star.pmRaMasYr === 0 && star.pmDecMasYr === 0) {
+    return { raHours: star.raHours, decDeg: star.decDeg };
+  }
+  const cosDec = Math.max(Math.cos(star.decDeg * DEG), 1e-9);
+  const dRaDeg = (star.pmRaMasYr / cosDec / 3.6e6) * years;
+  const dDecDeg = (star.pmDecMasYr / 3.6e6) * years;
+  return { raHours: star.raHours + dRaDeg / 15, decDeg: star.decDeg + dDecDeg };
+}
 function oldEastNorthArcsec(centre: { raHours: number; decDeg: number }, star: { raHours: number; decDeg: number }) {
   const o = offsetFromCentre(centre, star);
   const s = o.sepDeg * 3600;
@@ -28,7 +40,7 @@ function oldFieldStarsAtEpoch(input: DrawInput): EpochStar[] {
   const t = input.target;
   const seen = new Set<number>();
   const out: EpochStar[] = [];
-  const primary = t.star && t.double ? starAtEpoch(t.star, input.when) : null;
+  const primary = t.star && t.double ? oldStarAtEpoch(t.star, input.when) : null;
   const comps = primary ? componentOffsetsArcsec(t) : [];
   const nearComponent = (p: { raHours: number; decDeg: number }): boolean => {
     if (!primary) return false;
@@ -40,7 +52,7 @@ function oldFieldStarsAtEpoch(input: DrawInput): EpochStar[] {
     if (seen.has(s.id)) continue;
     seen.add(s.id);
     if (primary && t.star && s.id === t.star.id) continue;
-    const p = starAtEpoch(s, input.when);
+    const p = oldStarAtEpoch(s, input.when);
     if (nearComponent(p)) continue;
     out.push({ id: s.id, raHours: p.raHours, decDeg: p.decDeg, mag: s.mag, ci: s.ci });
   }
@@ -91,9 +103,21 @@ const cases = (): { eq: Equipment; zoom: Zoom }[] => [
   { eq: NAKED_EYE, zoom: 16 },
   { eq: { kind: 'binocular', binocularId: 'cometron-7x50' }, zoom: 4 },
 ];
-const centreOf = (t: Target, when: Date) => t.position ?? starAtEpoch(t.star!, when);
+const centreOf = (t: Target, when: Date) => t.position ?? oldStarAtEpoch(t.star!, when);
 
 describe('관측창의 별이 바꾸기 전과 같다(앱의 모든 별 대상, 모든 장비, 날짜 범위 전체)', () => {
+  it('starAtEpoch 와 decAtEpoch 가 앱의 별 8,920개 모두에서 바꾸기 전의 식과 같은 값이다(날짜 범위의 양 끝 포함)', () => {
+    expect(SKY).toHaveLength(8920);
+    for (const when of INSTANTS) {
+      const years = yearsSinceJ2000(when);
+      for (const s of SKY) {
+        const want = oldStarAtEpoch(s, when);
+        expect(starAtEpoch(s, when)).toEqual(want);
+        expect(decAtEpoch(s, years)).toBe(want.decDeg);
+      }
+    }
+  });
+
   it('대상이 21개이고 장비가 12가지다(목록이 줄어 시험이 비지 않게)', () => {
     expect(STAR_TARGETS).toHaveLength(21);
     expect(allEquipment()).toHaveLength(12);

@@ -207,4 +207,18 @@ describe('흘려보내기 동안의 이름표', () => {
     expect(perFrame.transform).toBeLessThanOrEqual(perFrame.visible);
     expect(perFrame.visible).toBeGreaterThan(10);
   });
+
+  test('아무것도 움직이지 않은 채 배치만 다시 하면(가리개를 다시 넘김) 자리와 보이기를 한 번도 쓰지 않는다', () => {
+    scene.update(SEOUL, new Date('2026-11-20T13:00:00Z'));
+    flushFrame();
+    const before = actualStyles();
+    expect(before.filter((s) => s.display === 'block').length).toBeGreaterThan(10);
+    writes.opacity = writes.transform = writes.display = 0;
+    for (let k = 0; k < 10; k++) {
+      scene.setLabelOccluders([]); // 다음 프레임에 이름표 배치를 다시 한다
+      flushFrame();
+    }
+    expect(writes).toEqual({ opacity: 0, transform: 0, display: 0 });
+    expect(actualStyles()).toEqual(before);
+  });
 });
