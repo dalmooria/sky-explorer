@@ -20,12 +20,11 @@
 }
 /*
  * 아주 낮은 화면(높이 340 이하): 막대를 조금 줄이고, 막대가 보이는 동안에는 낮 안내가 "망원경 보기"와 한 줄에 나란히 놓이도록
- * 글을 접는다(아니면 위 왼쪽 판 아래로 올라간다). 첫 사용 안내는 막대가 보이는 동안 쉰다(막대가 그 자리를 쓴다).
+ * 글을 접는다(아니면 위 왼쪽 판 아래로 올라간다).
  */
 @media (max-height: 340px) {
   .ctl-panel.activity-bar { padding: 2px 6px; font-size: 13px; }
   .ctl-dock-upper:has(> .activity-bar:not([hidden])) .ctl-guidance { flex: 1 1 0; min-width: 150px; }
-  body:has(.activity-bar:not([hidden])) .explore-hint { display: none; }
 }
 
 /*

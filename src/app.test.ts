@@ -341,19 +341,6 @@ describe('createApp: overlay coordinator', () => {
     expect(pressW()).toBe(true);
   });
 
-  test('the HUD hint follows the real input state', () => {
-    const hint = () => q('.explore-hint');
-    // 작업 19: 첫 사용 안내는 첫 안내(활동 막대)가 대신하므로 앱은 늘 숨겨 둔다(showHint: false). 입력 상태에 따른 사라짐은 explore-hud 시험이 본다.
-    const sheet = app.overlays.register('sheet', 'sheet', () => {});
-    sheet.opened();
-    key('keydown', 'KeyW');
-    expect(hint().hidden).toBe(true);
-    key('keyup', 'KeyW');
-    sheet.closed();
-    key('keydown', 'KeyW');
-    expect(hint().hidden).toBe(true);
-  });
-
   test('the daytime guidance is hidden for a screen or a modal, not for a sheet', () => {
     app.store.setInstant(new Date('2026-11-20T03:00:00Z'));
     const g = q('.ctl-guidance');
@@ -3882,12 +3869,11 @@ describe('createApp: 첫 안내 (task 19)', () => {
     Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
   });
 
-  test('first run: step 1 is shown, no Phase 2 first-use hint, and the guide exists', () => {
+  test('first run: step 1 is shown and the guide exists', () => {
     startGuide();
     expect(app.firstGuide).not.toBeNull();
     expect(guideShown()).toBe(true);
     expect(guideText()).toContain('걸어 보자. W, A, S, D 키로 움직여.');
-    expect(q('.explore-hint').hidden).toBe(true);
   });
 
   test('touch devices get the touch wording', () => {
@@ -3895,12 +3881,11 @@ describe('createApp: 첫 안내 (task 19)', () => {
     expect(guideText()).toContain('걸어 보자. 화면 왼쪽을 누르고 밀어 봐.');
   });
 
-  test('already done: no guide, no bar, no hint', () => {
+  test('already done: no guide, no bar', () => {
     startGuide({ initial: { [GUIDE_KEY]: '{"v":1,"done":true}' } });
     expect(app.firstGuide).toBeNull();
     expect(guideShown()).toBe(false);
     expect(q('.activity-bar').hidden).toBe(true);
-    expect(q('.explore-hint').hidden).toBe(true);
   });
 
   test('full flow: walk → step 2 → sky view → step 3 names the target → 관측하러 가기 opens its eyepiece → drew finishes it with ONE joined toast', () => {
@@ -3945,7 +3930,6 @@ describe('createApp: 첫 안내 (task 19)', () => {
     app.destroy();
     startGuide({ initial: Object.fromEntries(saved) });
     expect(app.firstGuide).toBeNull();
-    expect(q('.explore-hint').hidden).toBe(true);
   });
 
   test('"건너뛰기" pressed with keyboard focus on it: focus lands on the visible 메뉴 button, not <body> (fix wave C, 16)', () => {

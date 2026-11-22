@@ -385,9 +385,6 @@ export function createApp(deps: AppDeps): App {
     container,
     explorer: exp,
     zones,
-    touch: touchQuery?.matches ?? false,
-    showHint: false, // 첫 안내(활동 막대)가 대신 말한다: 끝낸 뒤에도 다시 보이지 않는다
-    inputEnabled: () => !(overlays?.inputPaused() ?? false),
     onMenu: () => toggleMenu(),
   });
   disposers.push(() => hud.destroy());

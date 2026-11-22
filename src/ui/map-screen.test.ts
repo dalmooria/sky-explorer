@@ -25,7 +25,7 @@ const setSceneActive = vi.fn<(a: boolean) => void>();
 /** 조율자는 진짜를 쓴다. 지도가 조율자에 제대로 알리는지는 거기서 나오는 결과로 본다. */
 function makeOverlays(): Overlays {
   overlays?.destroy();
-  overlays = createOverlays({ container: document.body, setSceneActive, setInputActive: () => {}, coveredByScreen: () => [...document.querySelectorAll<HTMLElement>('.ctl-top-right, .explore-hint')], coveredByModal: () => [] });
+  overlays = createOverlays({ container: document.body, setSceneActive, setInputActive: () => {}, coveredByScreen: () => [...document.querySelectorAll<HTMLElement>('.ctl-top-right')], coveredByModal: () => [] });
   return overlays;
 }
 let onTravel: Mock<(place: Place) => void>;
