@@ -2428,6 +2428,105 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(app.overlays.isOpen('target-sheet')).toBe(true);
   });
 
+  /** 빈 하늘을 눌러 오리온자리의 정보 시트를 연다(대상은 없다: pickSky 가 별자리를 돌려준다). */
+  function tapOrion() {
+    fake.scene.projectHorizontal.mockImplementation(() => null);
+    vi.mocked(pickSkyModule.pickSky).mockReturnValueOnce([{ type: 'constellation', iau: 'Ori' }]);
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(e, 'pointerId', { value: 22 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    }
+  }
+  const infoSheetEl = () => q('.info-sheet');
+  const foundRecords = () => app.journal.all().filter((r) => r.kind === 'found');
+
+  test('narrow: switching to "처음" closes a constellation sheet opened over "지금", so its record button cannot save a sky that is not shown', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    openMenu();
+    click(menuItem('하늘 비교'));
+    expect(sc().layout()).toBe('alternate');
+    tapOrion();
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    const first = byText('처음', q('.sky-compare-toggle'));
+    expect(first.closest('[inert]')).toBeNull(); // 시트가 열려 있어도 단추는 쓸 수 있다
+    first.focus();
+    click(first);
+    expect(sc().showing()).toBe('frozen');
+    expect(app.overlays.isOpen('info-sheet')).toBe(false);
+    expect(infoSheetEl().hidden).toBe(true);
+    expect(document.activeElement).toBe(first); // 초점은 누른 단추에 남는다
+    // 살아 있는 순간이 바뀌어도(날짜 넘기기) 보이지 않는 하늘은 기록되지 않는다
+    click(byText('하루 ▶', q('.ctl-steps')));
+    click(byText('도감에 기록', infoSheetEl()));
+    expect(foundRecords()).toHaveLength(0);
+  });
+
+  test('narrow: switching to "처음" also closes a target sheet opened over "지금"; focus stays on the toggle', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    openMenu();
+    click(menuItem('하늘 비교'));
+    tapTarget('orion-nebula');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    const first = byText('처음', q('.sky-compare-toggle'));
+    first.focus();
+    click(first);
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+    expect(document.activeElement).toBe(first);
+  });
+
+  test('narrow: "처음" with no sheet open leaves focus where it was; "지금" does not close a sheet', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    openMenu();
+    click(menuItem('하늘 비교'));
+    const first = byText('처음', q('.sky-compare-toggle'));
+    first.focus();
+    click(first);
+    expect(document.activeElement).toBe(first);
+    click(byText('지금', q('.sky-compare-toggle')));
+    tapOrion();
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    click(byText('지금', q('.sky-compare-toggle'))); // 이미 "지금": 그대로
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+  });
+
+  test('a sheet opened on the live half side by side closes when the window narrows while "처음" is still the chosen side', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    openMenu();
+    click(menuItem('하늘 비교'));
+    click(byText('처음', q('.sky-compare-toggle')));
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    expect(sc().layout()).toBe('side');
+    tapOrion(); // 나란히: 살아 있는 쪽이 보인다
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    Object.defineProperty(window, 'innerWidth', { value: 360, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    expect(sc().showing()).toBe('frozen');
+    expect(app.overlays.isOpen('info-sheet')).toBe(false);
+  });
+
+  test('wide: a constellation sheet opened on the live half stays open and records the live sky it describes', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    expect(sc().layout()).toBe('side');
+    tapOrion();
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    click(byText('하루 ▶', q('.ctl-steps')));
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    click(byText('도감에 기록', infoSheetEl()));
+    const recs = foundRecords();
+    expect(recs).toHaveLength(1);
+    expect(recs[0].state.instantIso).toBe(app.store.get().instant.toISOString());
+  });
+
   test('wide: taps on the live half still work while comparing side by side', () => {
     openMenu();
     click(menuItem('하늘 비교'));
