@@ -1,4 +1,5 @@
 import { NAKED_EYE, isValidEquipment, type Equipment } from '../optics/equipment';
+import { defaultStorage } from './default-storage';
 
 /**
  * 마지막으로 쓴 장비. 형식 번호와 장비 종류·id 만 적는다: {"v":1,"kind":...}. 다른 곳으로 보내지 않는다.
@@ -8,14 +9,6 @@ import { NAKED_EYE, isValidEquipment, type Equipment } from '../optics/equipment
  */
 export const EQUIPMENT_KEY = 'sky-explorer:equipment';
 export const EQUIPMENT_FORMAT = 1;
-
-function defaultStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 /** storage 를 생략하면 localStorage, null 이면 저장소 없음. 없거나 깨졌거나 끼울 수 없으면 맨눈. */
 export function loadEquipment(storage?: Pick<Storage, 'getItem'> | null): Equipment {

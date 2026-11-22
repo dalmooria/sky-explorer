@@ -1,6 +1,7 @@
 import { PLACES, placeById } from '../data/places';
 import type { Place } from '../astro/types';
 import { MY_LOCATION_ID, isValidTimeZone, myPlace, roundCoord } from '../location/my-location';
+import { defaultStorage } from './default-storage';
 
 /**
  * 마지막 장소. 버전 있는 JSON 한 줄이다(P9).
@@ -11,14 +12,6 @@ import { MY_LOCATION_ID, isValidTimeZone, myPlace, roundCoord } from '../locatio
 export const LAST_PLACE_KEY = 'sky-explorer:last-place';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
-
-function defaultStorage(): Store | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 /** 0.1 의 배수(부동소수 오차까지만 허용)이고 범위 안인가. */
 function isTenth(x: unknown, limit: number): x is number {

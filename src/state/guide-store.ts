@@ -1,13 +1,7 @@
+import { defaultStorage } from './default-storage';
+
 /** 첫 안내를 끝냈는지만 저장한다: {"v":1,"done":true}. 다른 곳으로 보내지 않는다. */
 export const GUIDE_KEY = 'sky-explorer:guide';
-
-function defaultStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 /** storage 를 생략하면 localStorage. null 이면 저장소가 없는 것으로 본다. 정확히 그 모양일 때만 true: 나머지는 모두 false(던지지 않는다). */
 export function loadGuideDone(storage?: Pick<Storage, 'getItem'> | null): boolean {

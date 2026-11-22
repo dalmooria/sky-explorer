@@ -1,3 +1,5 @@
+import { defaultStorage } from './default-storage';
+
 /**
  * 저장하는 설정: 자동 시점 전환 켬·끔과 어두운 하늘 알림(8-18)을 했는지. 다른 곳으로 보내지 않는다.
  * 형식: {"v":1,"autoSkyView":...,"darkSkyNoticeShown":...}. 형식 번호가 없는 예전 값도 읽는다(다음에 쓸 때 v:1 로 바뀐다).
@@ -15,14 +17,6 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = { autoSkyView: true, darkSkyNoticeShown: false };
-
-function defaultStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 /** storage 를 생략하면 localStorage. null 이면 저장소가 없는 것으로 본다. 던지지 않는다. */
 export function readSettings(storage?: Pick<Storage, 'getItem'> | null): { settings: Settings; newer: boolean } {

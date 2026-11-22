@@ -3,6 +3,7 @@
 // 모든 저장소 접근은 try 안에서 하고, 실패는 결과로 돌려준다.
 import { isValidComparison } from '../compare/compare';
 import { parseRecord, type JournalRecord } from './record';
+import { defaultStorage } from '../state/default-storage';
 
 export const JOURNAL_KEY = 'sky-explorer:journal';
 export const JOURNAL_BROKEN_KEY = 'sky-explorer:journal.broken';
@@ -35,14 +36,6 @@ export interface JournalStore {
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-function defaultStorage(): Store | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 type Parsed =
   | { kind: 'ok'; records: JournalRecord[]; pass: unknown[] }
