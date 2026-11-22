@@ -6,6 +6,8 @@ export interface MenuSheet {
   open(): void;
   close(): void;
   isOpen(): boolean;
+  /** 다른 곳에서 바뀐 설정을 눌림 단추에 비춘다(열려 있을 때도). 예: 정렬 자료가 와서 그림이 켜졌다. */
+  refresh(): void;
   destroy(): void;
 }
 
@@ -101,6 +103,9 @@ export function createMenuSheet(deps: MenuSheetDeps): MenuSheet {
   }
 
   return {
+    refresh() {
+      for (const sync of syncs) sync();
+    },
     open() {
       if (opened || !(deps.canOpen?.() ?? true)) return;
       for (const sync of syncs) sync(); // 다른 곳에서 바뀐 설정을 비춘다

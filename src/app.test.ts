@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ART_LOAD_FAIL_TEXT, createApp, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
+import { ART_LOAD_FAIL_TEXT, ART_LOADING_TEXT, createApp, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
 import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
@@ -3942,23 +3942,23 @@ describe('createApp: constellation illustrations (phase 5 task 6)', () => {
     expect('art' in next.state.options).toBe(false);
   });
 
-  test('alignment data still loading: the app is up, the switch shows the same toast and stays off; when it arrives the switch works and the count shows', () => {
+  test('alignment data still loading: the app is up, the switch says it is loading and stays off; when it arrives the requested pictures turn on and the count shows (fix wave B 1)', () => {
     start({}, { art: 'loading' });
     expect(app.artExcludedCount).toBeNull();
     openMenu();
     click(inMenu('별자리 그림'));
-    expect(q('.toast').textContent).toBe(ART_LOAD_FAIL_TEXT);
+    expect(q('.toast').textContent).toBe(ART_LOADING_TEXT);
     expect(app.controls.options().art).toBe(false);
-    // 그동안에도 앱은 쓸 수 있다
+    // 그동안에도 앱은 쓸 수 있다(다른 단추는 켜 달라는 뜻을 지우지 않는다)
     click(inMenu('별자리 이름'));
     expect(app.controls.options().names).toBe(false);
     app.menu.close();
     app.setArtData({ items: [], excludedCount: 9 });
     expect(app.artExcludedCount).toBe(9);
-    openMenu();
-    click(inMenu('별자리 그림'));
     expect(app.controls.options().art).toBe(true);
     expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: true });
+    openMenu();
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true');
     click(inMenu('자료 출처'));
     expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
   });
@@ -3973,5 +3973,162 @@ describe('createApp: constellation illustrations (phase 5 task 6)', () => {
     expect(app.controls.options().art).toBe(false);
     click(inMenu('자료 출처'));
     expect(q('.sources-screen').textContent).not.toContain('어린이에게 맞지 않아');
+  });
+});
+
+describe('createApp: the illustration option while its alignment data loads (fix wave B 1)', () => {
+  const inMenu = (text: string) => byText(text, q('.menu-sheet'));
+  const openMenu = () => click(byText('메뉴', q('.ctl-top-right')));
+  const DATA = { items: [], excludedCount: 9 };
+  let sky: SkyData;
+  beforeEach(async () => {
+    sky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+  });
+  /** 그림을 켜고(또는 끄고) 기록한 하늘 비교(같은 방향, 한 시간 차이). */
+  const skyRecord = (art: boolean): ComparisonRecord => {
+    const base = app.records.found('Ori').state;
+    const options = art ? { lines: true, names: false, art: true as const } : { lines: true, names: false };
+    const a: SavedState = { ...base, targetId: null, zoom: 1, view: { ...base.view, mode: 'sky' }, options };
+    const b: SavedState = { ...a, instantIso: new Date(new Date(a.instantIso).getTime() + 3600_000).toISOString() };
+    const r = app.records.comparison('sky', { type: 'sky' }, 'sameDirection', a, b);
+    if (!r) throw new Error('record refused');
+    return r;
+  };
+  const foundWith = (art: boolean): FoundRecord => {
+    const r = app.records.found('Ori');
+    return { ...r, state: { ...r.state, options: art ? { lines: true, names: false, art: true } : { lines: true, names: false } } };
+  };
+  const captures = () => fake.scene.captureStill.mock.calls as unknown as [{ options: { art: boolean } }, HTMLCanvasElement][];
+  const toastShows = (text: string, spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter((c) => String(c[0]).includes(text)).length;
+
+  test('the loading text is new copy; the failure text is unchanged', () => {
+    expect(ART_LOADING_TEXT).toBe('별자리 그림을 불러오는 중이야.');
+    expect(ART_LOAD_FAIL_TEXT).toBe('별자리 그림을 불러오지 못했어.');
+  });
+
+  test('menu while loading: the loading toast, the button stays unpressed; when the data arrives art turns on and an open menu shows it pressed', () => {
+    start({}, { art: 'loading', sky });
+    openMenu();
+    click(inMenu('별자리 그림'));
+    expect(q('.toast').textContent).toBe(ART_LOADING_TEXT);
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('false');
+    expect(app.controls.options().art).toBe(false);
+    expect(fake.scene.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ art: true }));
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(true);
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ art: true }));
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true'); // 열려 있던 메뉴도 맞춘다
+  });
+
+  test('loading → replay of a sky comparison with art: true → data arrives: art on, menu pressed, the comparison retaken once with art', () => {
+    start({}, { art: 'loading', sky });
+    app.replay(skyRecord(true));
+    expect(app.skyCompare!.active()).toBe(true);
+    expect(app.controls.options().art).toBe(false); // 아직 자료가 없다
+    const n = captures().length;
+    expect(captures().at(-1)![0].options.art).toBe(false);
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(true);
+    expect(captures().length).toBe(n + 1); // 바로 한 번(두 쪽 모두 지금의 표시 설정)
+    expect(captures().at(-1)![0].options.art).toBe(true);
+    expect(app.skyCompare!.snapshot()!.b.options).toStrictEqual({ lines: true, names: false, art: true });
+    openMenu();
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('loading → replay of a found record with art: true → data arrives: art on', () => {
+    start({}, { art: 'loading', sky });
+    app.replay(foundWith(true));
+    expect(app.controls.options().art).toBe(false);
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(true);
+  });
+
+  test('loading → replay with art: true → the user presses the switch → data arrives: art stays off', () => {
+    start({}, { art: 'loading', sky });
+    app.replay(skyRecord(true));
+    openMenu();
+    click(inMenu('별자리 그림'));
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(false);
+    expect(fake.scene.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ art: true }));
+  });
+
+  test('changing lines or names while loading keeps the request', () => {
+    start({}, { art: 'loading', sky });
+    openMenu();
+    click(inMenu('별자리 그림'));
+    click(inMenu('별자리 선'));
+    app.setArtData(DATA);
+    expect(app.controls.options()).toStrictEqual({ lines: false, names: true, art: true });
+  });
+
+  test('loading → the data fails: art stays off and the failure toast shows once', () => {
+    start({}, { art: 'loading', sky });
+    const show = vi.spyOn(app.toast, 'show');
+    app.replay(foundWith(true));
+    app.setArtData(null);
+    expect(app.controls.options().art).toBe(false);
+    expect(toastShows(ART_LOAD_FAIL_TEXT, show)).toBe(1);
+    expect(q('.toast').textContent).toContain(ART_LOAD_FAIL_TEXT);
+    app.setArtData(null); // 다시 알려도 또 띄우지 않는다
+    expect(toastShows(ART_LOAD_FAIL_TEXT, show)).toBe(1);
+  });
+
+  test('a later options application that says art off cancels the request: another replay', () => {
+    start({}, { art: 'loading', sky });
+    app.replay(foundWith(true));
+    app.replay(foundWith(false));
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(false);
+  });
+
+  test('the end of the replay comparison cancels a request that came from it', () => {
+    start({}, { art: 'loading', sky });
+    app.replay(skyRecord(true));
+    app.skyCompare!.stop();
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(false);
+  });
+
+  test('a new comparison that copies the current options (art off) cancels the request', () => {
+    start({}, { art: 'loading', sky });
+    openMenu();
+    click(inMenu('별자리 그림'));
+    click(inMenu('하늘 비교')); // 메뉴는 아직 열려 있다
+    expect(app.skyCompare!.active()).toBe(true);
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(false);
+  });
+
+  test('a record saved while the request is pending stores no art key (saved = shown)', () => {
+    start({}, { art: 'loading', sky });
+    openMenu();
+    click(inMenu('별자리 그림'));
+    const r = app.records.found('Ori');
+    expect(r.state.options).toStrictEqual({ lines: true, names: true });
+    expect('art' in r.state.options).toBe(false);
+  });
+
+  test('the data has failed: replaying an art: true record keeps art off and shows the failure toast once', () => {
+    start({}, { art: null, sky });
+    const show = vi.spyOn(app.toast, 'show');
+    app.replay(foundWith(true));
+    expect(app.controls.options().art).toBe(false);
+    expect(toastShows(ART_LOAD_FAIL_TEXT, show)).toBe(1);
+    expect(q('.toast').textContent).toContain(ART_LOAD_FAIL_TEXT);
+    app.replay(foundWith(false));
+    expect(toastShows(ART_LOAD_FAIL_TEXT, show)).toBe(1); // art 없는 기록은 알리지 않는다
+  });
+
+  test('the data has failed: the menu switch shows the failure toast (not the loading one)', () => {
+    start({}, { art: 'loading', sky });
+    app.setArtData(null);
+    openMenu();
+    click(inMenu('별자리 그림'));
+    expect(q('.toast').textContent).toBe(ART_LOAD_FAIL_TEXT);
   });
 });

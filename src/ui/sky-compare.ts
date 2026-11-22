@@ -58,8 +58,14 @@ export interface SkyCompare {
   stillFailed(): boolean;
   /** 지금 바로 다시 찍는다("다시 시도"). 화면이 열려 있으면 닫힐 때 찍는다. */
   retake(): void;
-  /** 표시 설정(별자리 선·이름)이 바뀌었다(앱이 메뉴·setOptions 뒤에 부른다). 두 쪽 모두 지금의 표시 설정을 쓰므로 한 번 다시 찍고(화면 규칙을 따른다) 알린다. */
+  /**
+   * 표시 설정(별자리 선·이름·그림)이 바뀌었다(앱이 메뉴·setOptions 뒤에 부른다). 살아 있는 쪽은 이미 바뀌었으므로 정지 화면을
+   * 100ms 규칙을 기다리지 않고 바로 다시 찍는다(두 쪽이 한 순간도 다른 표시 설정을 보이지 않게). 걸려 있던 찍기는 지운다.
+   * 화면이 열려 있으면 닫힐 때 찍는다. 찍지 못하면(컨텍스트를 잃음) stillFailed 가 되고 되살아날 때 다시 찍는다.
+   */
   optionsChanged(): void;
+  /** 정지 화면을 한 번 다시 찍기를 청한다(글꼴이 왔다 따위). 100ms 규칙 안에서 모아서 찍는다. */
+  requestRetake(): void;
 }
 
 export interface SkyCompareDeps {
@@ -692,8 +698,13 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     stillFailed: () => failed,
     optionsChanged() {
       if (!session) return;
-      requestCapture();
+      if (frameId !== null) cancelFrame(frameId);
+      frameId = null;
+      captureNow(); // 화면이 열려 있으면 dirty 로 남고 닫힐 때 찍는다
       refresh();
+    },
+    requestRetake() {
+      requestCapture();
     },
     retake() {
       if (!session) return;

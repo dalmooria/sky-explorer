@@ -54,53 +54,53 @@ describe('retakeStillWhenFontLoads', () => {
 
   test('asks for the font by its family name and retakes once after ready and load, only while a comparison is active', async () => {
     const f = fakeFonts();
-    const cmp = { active: vi.fn(() => true), optionsChanged: vi.fn() };
+    const cmp = { active: vi.fn(() => true), requestRetake: vi.fn() };
     retakeStillWhenFontLoads(f.fonts, cmp);
     expect(f.load).toHaveBeenCalledWith(`16px "${UI_FONT_FAMILY}"`);
     await flush();
-    expect(cmp.optionsChanged).not.toHaveBeenCalled();
+    expect(cmp.requestRetake).not.toHaveBeenCalled();
     f.resolveReady();
     await flush();
-    expect(cmp.optionsChanged).not.toHaveBeenCalled(); // load 가 아직
+    expect(cmp.requestRetake).not.toHaveBeenCalled(); // load 가 아직
     f.resolveLoad();
     await flush();
-    expect(cmp.optionsChanged).toHaveBeenCalledTimes(1);
+    expect(cmp.requestRetake).toHaveBeenCalledTimes(1);
   });
 
   test('does nothing when no comparison is active', async () => {
     const f = fakeFonts();
-    const cmp = { active: vi.fn(() => false), optionsChanged: vi.fn() };
+    const cmp = { active: vi.fn(() => false), requestRetake: vi.fn() };
     retakeStillWhenFontLoads(f.fonts, cmp);
     f.resolveReady();
     f.resolveLoad();
     await flush();
-    expect(cmp.optionsChanged).not.toHaveBeenCalled();
+    expect(cmp.requestRetake).not.toHaveBeenCalled();
   });
 
   test('does nothing, and throws nothing, when the font fails to load', async () => {
     const f = fakeFonts();
-    const cmp = { active: vi.fn(() => true), optionsChanged: vi.fn() };
+    const cmp = { active: vi.fn(() => true), requestRetake: vi.fn() };
     retakeStillWhenFontLoads(f.fonts, cmp);
     f.resolveReady();
     f.rejectLoad(new Error('network'));
     await flush();
-    expect(cmp.optionsChanged).not.toHaveBeenCalled();
+    expect(cmp.requestRetake).not.toHaveBeenCalled();
   });
 
   test('does nothing when the browser has no document.fonts', () => {
-    const cmp = { active: vi.fn(() => true), optionsChanged: vi.fn() };
+    const cmp = { active: vi.fn(() => true), requestRetake: vi.fn() };
     expect(() => retakeStillWhenFontLoads(undefined, cmp)).not.toThrow();
   });
 
   test('works with the (fake) document.fonts of jsdom', async () => {
     const f = fakeFonts();
     Object.defineProperty(document, 'fonts', { value: f.fonts, configurable: true });
-    const cmp = { active: () => true, optionsChanged: vi.fn() };
+    const cmp = { active: () => true, requestRetake: vi.fn() };
     retakeStillWhenFontLoads(document.fonts, cmp);
     f.resolveReady();
     f.resolveLoad();
     await flush();
-    expect(cmp.optionsChanged).toHaveBeenCalledTimes(1);
+    expect(cmp.requestRetake).toHaveBeenCalledTimes(1);
     Reflect.deleteProperty(document, 'fonts');
   });
 });

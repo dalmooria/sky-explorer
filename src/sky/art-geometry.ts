@@ -97,8 +97,12 @@ export function placeArt(item: ArtItem): ArtPlacement | null {
     if (!Number.isFinite(ang) || ang >= 90) return null;
     radiusDeg = Math.max(radiusDeg, ang);
   }
-  const grid: 8 | 16 | 32 = radiusDeg < 15 ? 8 : radiusDeg < 35 ? 16 : 32;
-  return { iau: item.iau, file: item.file, m, centre, radiusDeg, grid };
+  return { iau: item.iau, file: item.file, m, centre, radiusDeg, grid: gridForRadius(radiusDeg) };
+}
+
+/** 격자 칸 수: 반지름 < 15° → 8, < 35° → 16, 그 밖 32. */
+export function gridForRadius(radiusDeg: number): 8 | 16 | 32 {
+  return radiusDeg < 15 ? 8 : radiusDeg < 35 ? 16 : 32;
 }
 
 /** 격자. 꼭짓점은 J2000 단위 벡터, uv 는 그림 좌표(v 는 위가 0). 삼각형은 하늘 안쪽에서 볼 때 앞면이 되게 감는다. */
@@ -112,7 +116,9 @@ export function artMesh(p: ArtPlacement): { positions: Float32Array; uvs: Float3
     for (let i = 0; i <= n; i++) {
       const u = i / n;
       const k = j * side + i;
-      const d = normalize(apply(p.m, u, v)) ?? p.centre;
+      // placeArt 가 det(방향) ≠ 0 인 m 만 만들므로 (u, v, 1) 이 0 으로 가는 일은 없다. 그래도 생기면 숨기지 않고 던진다.
+      const d = normalize(apply(p.m, u, v));
+      if (!d) throw new Error(`artMesh: zero direction at (${u}, ${v}) for ${p.iau}`);
       positions.set(d, k * 3);
       uvs[k * 2] = u;
       uvs[k * 2 + 1] = v;

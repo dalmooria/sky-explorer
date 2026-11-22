@@ -143,6 +143,7 @@ export interface App {
   /** 정렬 자료가 뺀 그림의 수(출처 화면이 쓴다). 자료가 아직 없거나 불러오지 못했거나 주지 않았으면 null. */
   readonly artExcludedCount: number | null;
   /** 늦게 온 정렬 자료(또는 실패의 null). 그 뒤로 "별자리 그림"이 켜지고(자료가 있으면) 출처 화면의 수가 바뀐다. 장면에는 main.ts 가 넣는다. */
+  /** 정렬 자료가 왔다(또는 null: 불러오지 못했다). 오는 동안 켜 달라고 한 그림이 있으면 그때 켜거나(공통 표시 설정 길로), 실패를 한 번 알린다. */
   setArtData(data: ArtData | null): void;
   /** 다시 보기(작업 17): 기록의 조건과 시선을 넣고 알맞은 화면을 연다. 지금 자료에 없는 것이 있으면 아무것도 바꾸지 않고 알린다. 도감 화면의 "다시 보기"가 부른다. */
   replay(record: JournalRecord): void;
@@ -170,6 +171,8 @@ export const FIND_LOCKED_TEXT = '하늘 비교를 그만둔 뒤에 찾아볼 수
 export const SKY_COMPARE_START_FAIL_TEXT = '하늘 비교를 시작하지 못했어.';
 /** 별자리 그림의 정렬 자료를 불러오지 못했을 때 "별자리 그림"을 누르면. 새 문구, 사용자 확인 필요. */
 export const ART_LOAD_FAIL_TEXT = '별자리 그림을 불러오지 못했어.';
+/** 정렬 자료가 아직 오는 중에 "별자리 그림"을 누르면. 새 문구, 사용자 확인 필요. */
+export const ART_LOADING_TEXT = '별자리 그림을 불러오는 중이야.';
 /** "이전 기록과 나란히"는 같은 대상의 두 관측 기록만(도감은 그 짝만 내민다). */
 export const NOT_SAME_TARGET_TEXT = '같은 대상의 기록끼리만 나란히 볼 수 있어.';
 
@@ -211,7 +214,16 @@ export function createApp(deps: AppDeps): App {
   const disposers: Array<() => void> = [];
   /** 정렬 자료의 지금 상태. undefined 는 주지 않은 것(시험): 막지 않는다. */
   let artData: ArtData | null | 'loading' | undefined = deps.art;
-  const artAvailable = () => artData === undefined || (artData !== null && artData !== 'loading');
+  /** 정렬 자료의 세 상태: 쓸 수 있다(시험처럼 주지 않은 것도), 오는 중, 불러오지 못했다. */
+  const artStatus = (): 'available' | 'loading' | 'failed' =>
+    artData === undefined || (artData !== null && artData !== 'loading') ? 'available' : artData === 'loading' ? 'loading' : 'failed';
+  const artAvailable = () => artStatus() === 'available';
+  /**
+   * 자료가 오는 동안 켜 달라고 한 그림(메뉴, 다시 보기). 오면 공통 표시 설정 길로 켜고, 실패하면 지우고 한 번 알린다.
+   * 사용자가 그림 단추를 다시 누르거나, 뒤의 표시 설정(다른 다시 보기, 새 비교의 시작)이 그림 끔을 말하면 지운다.
+   * 'replayCompare' 는 다시 보기의 하늘 비교에서 왔다: 그 비교가 끝나면 지운다. 기다리는 동안 표시 설정은 끔(저장되는 것 = 보이는 것).
+   */
+  let artIntent: null | 'menu' | 'replay' | 'replayCompare' = null;
   const artExcludedCount = () => (artData && artData !== 'loading' ? artData.excludedCount : null);
 
   // 마지막으로 본 도시(없으면 서울)의 오늘 현지 21:00
@@ -714,8 +726,19 @@ export function createApp(deps: AppDeps): App {
   const menuControls: Pick<Controls, 'options' | 'setOptions'> = {
     options: () => controls.options(),
     setOptions: (o) => {
-      if (!artAvailable() && o.art && !controls.options().art) {
+      const pressedArt = o.art !== controls.options().art;
+      const status = artStatus();
+      if (status === 'failed' && o.art && !controls.options().art) {
         toast.show(ART_LOAD_FAIL_TEXT);
+        return;
+      }
+      if (status === 'loading' && pressedArt) {
+        // 자료가 오는 중: 켜 달라는 뜻을 적어 두고 단추는 눌리지 않은 채로 둔다. 다시 누르면 그 뜻을 지운다.
+        if (artIntent) artIntent = null;
+        else {
+          artIntent = 'menu';
+          toast.show(ART_LOADING_TEXT);
+        }
         return;
       }
       controls.setOptions(o);
@@ -776,6 +799,10 @@ export function createApp(deps: AppDeps): App {
       onSaved: (record) => missionPanel?.noteSaved(record), // 아이가 스스로 저장했다
     });
     skyCompare = sc;
+    // 다시 보기의 하늘 비교에서 온 "그림 켜기" 뜻은 그 비교가 끝나면 지운다
+    disposers.push(sc.subscribe(() => {
+      if (!sc.active() && artIntent === 'replayCompare') artIntent = null;
+    }));
     const view = createSkyCompareView({
       root: container,
       compare: sc,
@@ -801,6 +828,7 @@ export function createApp(deps: AppDeps): App {
     menu?.close();
     sheet?.hide();
     info?.hide();
+    artIntent = null; // 새 비교는 지금의 표시 설정(그림 끔)을 처음으로 얼린다
     if (!tryStartCompare(aim, subject)) toast.show(SKY_COMPARE_START_FAIL_TEXT);
   }
   /**
@@ -870,6 +898,7 @@ export function createApp(deps: AppDeps): App {
           menu?.close();
           sheet?.hide();
           info?.hide();
+          if (frozen === undefined) artIntent = null; // 지금의 표시 설정을 얼리는 시작
           if (!tryStartCompare(aim, subject, frozen)) toast.show(SKY_COMPARE_START_FAIL_TEXT); // 미션은 그대로 진행 중이다
         },
         active: () => sc.active(),
@@ -917,7 +946,15 @@ export function createApp(deps: AppDeps): App {
     if (skyCompare?.active()) skyCompare.stop();
   }
   /** 기록의 네 조건을 한 번에(구독자는 한 번만 불린다), 표시 설정과 시선을 맞춘다. 위치는 묻지 않는다(기록의 좌표로 장소를 만든다). */
-  function applyState(s: SavedState): void {
+  /** 마지막 applyState 가 정렬 자료가 없어(실패) 기록의 그림을 켜지 못했다: 다시 보기가 알림에 한 번 붙인다. */
+  let replayArtFailed = false;
+  function applyState(s: SavedState, fromCompare = false): void {
+    // 기록의 그림: 자료가 오는 중이면 켜 달라는 뜻으로 적고, 실패했으면 끈 채로 알리고, 끔이면 기다리던 뜻을 지운다.
+    const wantArt = s.options.art === true;
+    const status = artStatus();
+    if (!wantArt) artIntent = null;
+    else if (status === 'loading') artIntent = fromCompare ? 'replayCompare' : 'replay';
+    else if (status === 'failed') replayArtFailed = true;
     controls.stopPlayback();
     replaying = true;
     try {
@@ -936,6 +973,7 @@ export function createApp(deps: AppDeps): App {
       return;
     }
     leaveForReplay();
+    replayArtFailed = false;
     let said: string | null = null;
     if (plan.open === 'observe') {
       applyState(plan.apply);
@@ -957,11 +995,12 @@ export function createApp(deps: AppDeps): App {
         compareScreen.open({ mode: 'equipment', target, a: plan.a, b: plan.b, saveable: false, note: SKY_COMPARE_TEXT.replay });
       }
     } else {
-      applyState(plan.apply);
+      applyState(plan.apply, true);
       // 시작하지 못해도 이미 넣은 조건과 시선(기록의 b 쪽)은 그대로 둔다: 되돌리면 아이가 고른 기록과 다른 하늘이 된다
       if (skyCompare && !tryStartCompare(plan.aim, plan.subject, plan.frozen)) said = SKY_COMPARE_START_FAIL_TEXT;
     }
     if (plan.stale) said = said === null ? STALE_TEXT : `${said} ${STALE_TEXT}`;
+    if (replayArtFailed) said = said === null ? ART_LOAD_FAIL_TEXT : `${said} ${ART_LOAD_FAIL_TEXT}`;
     if (said !== null) toast.show(said);
   }
   function compareRecords(older: ObservationRecord, newer: ObservationRecord): void {
@@ -1067,6 +1106,13 @@ export function createApp(deps: AppDeps): App {
     },
     setArtData(data) {
       artData = data;
+      if (artIntent !== null) {
+        artIntent = null;
+        // 공통 표시 설정 길: 메뉴·장면·하늘 비교(두 쪽을 다시 찍는다)가 함께 본다
+        if (data) controls.setOptions({ ...controls.options(), art: true });
+        else toast.show(ART_LOAD_FAIL_TEXT);
+      }
+      menuSheet.refresh();
     },
     replay: (record) => replay(record),
     compareRecords: (older, newer) => compareRecords(older, newer),

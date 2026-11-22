@@ -1462,7 +1462,7 @@ describe('sky compare: pictures that finish loading (작업 7)', () => {
     expect(s.artLoaded.size).toBe(0);
   });
 
-  test('a load while a screen is open waits for the screen to close (one capture then)', () => {
+  test('regression guard (cannot fail on the load listener alone: closing a screen also retakes): a load while a screen is open waits for the screen to close (one capture then)', () => {
     const s = make();
     art(s);
     s.sc.start('sameDirection', SKY);
@@ -1478,7 +1478,7 @@ describe('sky compare: pictures that finish loading (작업 7)', () => {
     expect(s.captures).toHaveLength(n + 1);
   });
 
-  test('options changed (art on → off) retakes as before; the capture carries art: false', () => {
+  test('regression guard: options changed (art on → off) retakes; the capture carries art: false', () => {
     const s = make();
     art(s);
     s.sc.start('sameDirection', SKY);
@@ -1489,7 +1489,7 @@ describe('sky compare: pictures that finish loading (작업 7)', () => {
     expect(s.captures.at(-1)!.options).toStrictEqual({ lines: true, names: true, art: false });
   });
 
-  test('saving while pinned pictures are still loading is allowed', () => {
+  test('regression guard (nothing blocks saving today): saving while pinned pictures are still loading is allowed', () => {
     const s = make();
     art(s);
     s.sc.start('sameDirection', SKY);
@@ -1498,5 +1498,103 @@ describe('sky compare: pictures that finish loading (작업 7)', () => {
     s.settle();
     s.button('도감에 기록')!.click();
     expect(s.added).toHaveLength(1);
+  });
+});
+
+describe('sky compare: option changes retake the still at once (fix wave B 2)', () => {
+  test('a toggle 10 ms after a capture: the still is retaken synchronously with the new options (before the next frame)', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    const n = s.captures.length;
+    s.advance(10); // 마지막 찍기에서 10ms
+    s.setOptions({ lines: true, names: true, art: true });
+    s.sc.optionsChanged();
+    expect(s.captures).toHaveLength(n + 1); // 100ms 를 기다리지 않는다
+    expect(s.captures.at(-1)!.options).toStrictEqual({ lines: true, names: true, art: true });
+    s.advance(16); // 다음 프레임: 이미 새 표시 설정의 그림이다
+    expect(s.captures).toHaveLength(n + 1);
+    s.settle();
+    expect(s.captures).toHaveLength(n + 1); // 걸려 있던 찍기가 없다
+  });
+
+  test('many toggles in one tick: one capture per toggle at most, and the last options win', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    const n = s.captures.length;
+    const seq: SkyOptions[] = [
+      { lines: false, names: false, art: false },
+      { lines: true, names: false, art: true },
+      { lines: true, names: true, art: false },
+    ];
+    for (const o of seq) {
+      s.setOptions(o);
+      s.sc.optionsChanged();
+    }
+    expect(s.captures.length - n).toBeGreaterThan(0);
+    expect(s.captures.length - n).toBeLessThanOrEqual(seq.length);
+    expect(s.captures.at(-1)!.options).toStrictEqual(seq.at(-1));
+    s.settle();
+    expect(s.captures.at(-1)!.options).toStrictEqual(seq.at(-1));
+  });
+
+  test('an option change cancels a pending throttled retake (no second capture of the same still)', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    s.explorer.drag(3); // 찍기가 걸린다
+    s.advance(16);
+    const n = s.captures.length;
+    s.advance(10);
+    s.sc.optionsChanged();
+    const m = s.captures.length;
+    expect(m).toBeGreaterThan(n);
+    s.settle();
+    expect(s.captures.length).toBe(m);
+  });
+
+  test('an option change while the scene cannot capture (context lost) marks the still failed; the restore retakes', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    s.sceneState.result = false;
+    s.sc.optionsChanged();
+    expect(s.sc.stillFailed()).toBe(true);
+    s.sceneState.result = true;
+    for (const l of [...s.restored]) l();
+    s.settle();
+    expect(s.sc.stillFailed()).toBe(false);
+  });
+
+  test('requestRetake (font load and other notices) keeps the 100 ms rule and coalesces', () => {
+    const s = make();
+    s.sc.start('sameDirection', SKY);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    const n = s.captures.length;
+    s.advance(10);
+    s.sc.requestRetake();
+    s.sc.requestRetake();
+    expect(s.captures).toHaveLength(n);
+    s.advance(16);
+    expect(s.captures).toHaveLength(n);
+    s.settle();
+    expect(s.captures).toHaveLength(n + 1);
+  });
+
+  test('picture loads are still coalesced into one throttled retake after an option change', () => {
+    const s = make();
+    s.setOptions({ lines: true, names: true, art: true });
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    s.sc.optionsChanged();
+    const n = s.captures.length;
+    for (const f of ['a.webp', 'b.webp', 'c.webp']) s.pinned.add(f);
+    for (const f of ['a.webp', 'b.webp', 'c.webp']) s.loadArt(f);
+    expect(s.captures).toHaveLength(n);
+    s.settle();
+    expect(s.captures).toHaveLength(n + 1);
   });
 });

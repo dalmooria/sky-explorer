@@ -89,6 +89,8 @@ export const MILKY_WAY_RETRY_DELAYS_MS = [2000, 8000, 30_000] as const;
 const SKY_RADIUS = 1000;
 const ALIASED_POINT_SIZE_RANGE = 0x846d;
 const FPS_WINDOW = 60;
+/** 그림이 꺼져 있을 때 층에 넘기는 시선(층은 꺼짐 길에서 쓰지 않는다). */
+const NO_ART_VIEW: ArtView = { centre: [0, 0, -1], fovDeg: 70, aspect: 1 };
 /** 정지 화면의 반짝임 시계(초): 늘 같은 값으로 멈춘다. */
 const STILL_TWINKLE_SEC = 0;
 
@@ -224,6 +226,8 @@ export class SkyScene {
    * 모든 keep(살아 있는 그리기와 정지 화면)에 함께 들어가므로 줄에서 빠지지 않고, 다 받아지며, 붙들린 동안 버려지지 않는다.
    */
   private artPinned: string[] = [];
+  /** artView 가 프레임마다 새로 만들지 않게 다시 쓰는 그릇. */
+  private readonly artScratch = { dir: new THREE.Vector3(), up: new THREE.Vector3(), inverse: new THREE.Matrix3() };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -267,6 +271,7 @@ export class SkyScene {
       canvas.parentElement,
       data.constellations.map((c) => c.nameKo),
     );
+    this.labels.setShowNames(this.options.names); // 장면의 표시 설정과 같게 시작한다(앱 없이 쓸 때도)
 
     this.buildResources();
     orientCamera(this.camera, this.view);
@@ -368,8 +373,12 @@ export class SkyScene {
    * 하늘 시점으로 그 조건의 하늘을 한 번 그려 into 에 옮긴다(into 의 크기는 살아 있는 캔버스의 픽셀 크기).
    * 지형·캐릭터·별똥별 없이, 반짝임을 멈춘 값으로, 어둠 적응 1. 방위 글자와 (options.names 이면) 별자리 이름은
    * into 의 2D 로 살아 있는 이름표와 같은 자리·같은 글꼴 크기로 그린다. 한 번의 동기 호출 안에서 끝나고, 끝나면(실패해도)
-   * 살아 있는 상태를 그대로 되돌린다: 장소·순간·시선·카메라·표시 설정·효과·어둠 적응·층의 보이기·그리기 여부·이름표.
-   * 그리기가 켜져 있었으면 살아 있는 조건으로 한 번 더 그려 캔버스에 정지 화면의 하늘이 남지 않게 한다.
+   * 살아 있는 상태를 되돌린다: 장소·순간·시선·카메라·표시 설정·효과·어둠 적응·층의 보이기·그리기 여부·이름표,
+   * 그림 층의 고르기(살아 있는 시선으로 다시 고른다)와 밝기.
+   * 되돌리지 않는 것(그림): 정지 화면은 이미 받은 그림의 텍스처를 상한 없이 올리고, 텍스처는 보관소가 놓을 때까지 남는다.
+   * 그래서 살아 있는 쪽이 고른 그림 가운데 아직 올리지 못했던 것이 찍은 뒤 바로 보일 수 있다(살아 있는 쪽이 고르지 않은 그림은 보이지 않는다).
+   * 또 정지 화면이 고른 그림은 붙들어 둔다(releaseStillArt 까지). 그리기가 켜져 있었으면 살아 있는 조건으로 한 번 더 그려
+   * 캔버스에 정지 화면의 하늘이 남지 않게 한다.
    * 그리기 루프를 시작하거나 멈추지 않고, 반짝임의 시계나 별똥별의 상태를 바꾸지 않는다.
    * WebGL 컨텍스트를 잃은 동안이거나, 살아 있는 장소·순간이 아직 없거나, 그리기·옮기기에 실패하면 false.
    */
@@ -848,18 +857,20 @@ export class SkyScene {
    * 밝기 계수는 이 그리기에서 별 층에 들어 있는 값 그대로다.
    */
   private artView(): ArtView {
-    const dir = this.camera.getWorldDirection(new THREE.Vector3());
-    const inverse = new THREE.Matrix3().setFromMatrix4(this.skyGroup.matrix).transpose();
+    const dir = this.camera.getWorldDirection(this.artScratch.dir);
+    const inverse = this.artScratch.inverse.setFromMatrix4(this.skyGroup.matrix).transpose();
     dir.applyMatrix3(inverse).normalize();
     // 천정(장면의 +Y)을 J2000 으로: 통째로 지평선 아래인 그림은 고르지 않는다.
-    const up = new THREE.Vector3(0, 1, 0).applyMatrix3(inverse).normalize();
+    const up = this.artScratch.up.set(0, 1, 0).applyMatrix3(inverse).normalize();
     return { centre: [dir.x, dir.y, dir.z], fovDeg: this.camera.fov, aspect: this.camera.aspect, up: [up.x, up.y, up.z] };
   }
 
   /** maxUploads: 정지 화면 뒤에 살아 있는 상태를 되돌릴 때는 0(한 번의 captureStill 안에서 텍스처를 더 만들지 않는다). */
   private updateLiveArt(maxUploads?: number): void {
     if (!this.layers) return;
-    this.artLive = this.artLayer.update(this.artView(), this.options.art, this.layers.stars.gain(), this.clockSec * 1000, this.artPinned, maxUploads);
+    // 그림이 꺼져 있으면(기본) 시선 계산을 건너뛴다. 층은 꺼짐 길에서 시선을 쓰지 않고 숨기기와 keep 만 한다.
+    const view = this.options.art ? this.artView() : NO_ART_VIEW;
+    this.artLive = this.artLayer.update(view, this.options.art, this.layers.stars.gain(), this.clockSec * 1000, this.artPinned, maxUploads);
   }
 
   private renderNow(): void {

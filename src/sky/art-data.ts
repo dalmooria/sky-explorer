@@ -38,7 +38,7 @@ function parseAnchor(raw: unknown): ArtAnchor | null {
   const { u, v, hip, raDeg, decDeg } = raw;
   if (!isFiniteNum(u) || u < UV_MIN || u > UV_MAX) return null;
   if (!isFiniteNum(v) || v < UV_MIN || v > UV_MAX) return null;
-  if (!isFiniteNum(hip) || !Number.isInteger(hip)) return null;
+  if (!isFiniteNum(hip) || !Number.isSafeInteger(hip) || hip < 1) return null; // 히파르코스 번호는 1 이상의 안전한 정수
   if (!isFiniteNum(raDeg) || raDeg < 0 || raDeg >= 360) return null;
   if (!isFiniteNum(decDeg) || decDeg < -90 || decDeg > 90) return null;
   return { u, v, hip, raDeg, decDeg };

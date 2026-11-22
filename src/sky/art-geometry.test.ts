@@ -4,7 +4,7 @@ import shippedStars from '../../public/data/stars.v1.json';
 import type { Star } from '../data/load';
 import { parseArtData, type ArtItem } from './art-data';
 import artDataSrc from './art-data.ts?raw';
-import { artMesh, j2000Dir, placeArt, type ArtPlacement, type Vec3 } from './art-geometry';
+import { artMesh, gridForRadius, j2000Dir, placeArt, type ArtPlacement, type Vec3 } from './art-geometry';
 import artGeometrySrc from './art-geometry.ts?raw';
 // 테스트에서만 하늘 층의 별 벡터와 비교한다(star-field 는 three 를 들인다).
 import { starVectors } from './star-field';
@@ -116,6 +116,9 @@ describe('parseArtData', () => {
     ['anchor u far outside', mutate((r) => (anchor0(r).u = 1.6))],
     ['anchor v far outside', mutate((r) => (anchor0(r).v = -0.6))],
     ['anchor hip fraction', mutate((r) => (anchor0(r).hip = 1.5))],
+    ['anchor hip zero', mutate((r) => (anchor0(r).hip = 0))],
+    ['anchor hip negative', mutate((r) => (anchor0(r).hip = -1))],
+    ['anchor hip unsafe integer', mutate((r) => (anchor0(r).hip = 2 ** 53))],
     ['anchor ra 360', mutate((r) => (anchor0(r).raDeg = 360))],
     ['anchor ra negative', mutate((r) => (anchor0(r).raDeg = -1))],
     ['anchor dec > 90', mutate((r) => (anchor0(r).decDeg = 90.5))],
@@ -207,6 +210,16 @@ describe('placeArt on all shipped pictures', () => {
     expect(largest).toBe('Hya');
   });
 
+  test('grid thresholds (synthetic radii just below and above 15° and 35°)', () => {
+    expect(gridForRadius(0)).toBe(8);
+    expect(gridForRadius(14.999)).toBe(8);
+    expect(gridForRadius(15)).toBe(16);
+    expect(gridForRadius(15.001)).toBe(16);
+    expect(gridForRadius(34.999)).toBe(16);
+    expect(gridForRadius(35)).toBe(32);
+    expect(gridForRadius(35.001)).toBe(32);
+  });
+
   test('grid follows the radius rule (<15 → 8, <35 → 16, else 32)', () => {
     const counts = { 8: 0, 16: 0, 32: 0 };
     for (const it of items) {
@@ -275,33 +288,36 @@ describe('artMesh on all shipped pictures', () => {
     }
   });
 
-  test('barycentric interpolation on the grid reaches each anchor within 0.06°', () => {
+  test('barycentric interpolation in the indexed triangles reaches each anchor within 0.06°', () => {
     let worst = 0;
     let worstIau = '';
+    let anchors = 0;
     for (const it of items) {
-      const p = placed(it.iau);
-      const n = p.grid;
-      const mesh = artMesh(p);
-      const V = (i: number, j: number): Vec3 => {
-        const k = (j * (n + 1) + i) * 3;
-        return [mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]];
-      };
+      const mesh = artMesh(placed(it.iau));
+      const P = (i: number): Vec3 => [mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]];
+      const UV = (i: number): [number, number] => [mesh.uvs[i * 2], mesh.uvs[i * 2 + 1]];
       for (const a of it.anchors) {
-        const i = Math.min(n - 1, Math.max(0, Math.floor(a.u * n)));
-        const j = Math.min(n - 1, Math.max(0, Math.floor(a.v * n)));
-        const fu = a.u * n - i;
-        const fv = a.v * n - j;
-        const p00 = V(i, j);
-        const p10 = V(i + 1, j);
-        const p01 = V(i, j + 1);
-        const p11 = V(i + 1, j + 1);
-        // 대각선은 (i,j)–(i+1,j+1). fu ≥ fv 면 (p00, p10, p11), 아니면 (p00, p11, p01).
-        const w: [Vec3, number][] =
-          fu >= fv
-            ? [[p00, 1 - fu], [p10, fu - fv], [p11, fv]]
-            : [[p00, 1 - fv], [p01, fv - fu], [p11, fu]];
+        // 그리는 삼각형(mesh.indices) 가운데 그 uv 를 품은 것을 찾는다. 그림 밖의 앵커(−0.5 … 1.5)는 가장 가까운 삼각형으로 늘려 잰다.
+        let best: { tri: number; w: [number, number, number]; min: number } | null = null;
+        for (let t = 0; t < mesh.indices.length; t += 3) {
+          const [ia, ib, ic] = [mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]];
+          const [au, av] = UV(ia);
+          const [bu, bv] = UV(ib);
+          const [cu, cv] = UV(ic);
+          const det = (bu - au) * (cv - av) - (cu - au) * (bv - av);
+          const wb = ((a.u - au) * (cv - av) - (cu - au) * (a.v - av)) / det;
+          const wc = ((bu - au) * (a.v - av) - (a.u - au) * (bv - av)) / det;
+          const w: [number, number, number] = [1 - wb - wc, wb, wc];
+          const min = Math.min(...w);
+          if (!best || min > best.min) best = { tri: t, w, min };
+        }
+        const { tri, w } = best!;
         const s: Vec3 = [0, 0, 0];
-        for (const [q, k] of w) for (let x = 0; x < 3; x++) s[x] += q[x] * k;
+        for (let k = 0; k < 3; k++) {
+          const q = P(mesh.indices[tri + k]);
+          for (let x = 0; x < 3; x++) s[x] += q[x] * w[k];
+        }
+        anchors++;
         const err = angleDeg(norm(s), j2000Dir(a.raDeg, a.decDeg));
         if (err > worst) {
           worst = err;
@@ -310,6 +326,7 @@ describe('artMesh on all shipped pictures', () => {
         expect(err).toBeLessThan(0.06);
       }
     }
+    expect(anchors).toBe(items.length * 3);
     expect(worstIau).toBe(WORST_INTERP);
   });
 });
@@ -372,7 +389,8 @@ describe('no three.js in the art modules', () => {
   });
 });
 
-// 실제 자료로 계산해 고정한 값(보고서 참조).
+// 실제 자료로 계산해 고정한 값(보고서 참조). 이 수는 지금 실은 76장의 자료에 대한 확인일 뿐이다(규칙 자체는 위의 합성 경계 시험).
+// 용자리(Dra)의 radiusDeg 는 35.03° 로 35° 경계 바로 위라 32 칸이다: 자료가 조금만 바뀌어도 16 과 32 의 수가 바뀔 수 있다.
 const GRID_8 = 49;
 const GRID_16 = 22;
 const GRID_32 = 5;

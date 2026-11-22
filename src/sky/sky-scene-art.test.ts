@@ -763,6 +763,45 @@ describe('pictures in frozen sky pictures (작업 7)', () => {
     expect(fetched().length).toBe(n); // 다시 받지 않는다
   });
 
+  test('a still of the live view while live pictures are only partly uploaded: the live side may gain already-loaded pictures, never others; the rest is restored (fix wave B 3)', async () => {
+    make({ copyTo: vi.fn() });
+    scene.setArtData(ART);
+    scene.setOptions({ lines: true, names: true, art: true });
+    scene.setView(liveView);
+    frame(); // 고르고 받기를 시작한다
+    for (let i = 0; i < 30 && pending.size > 0; i++) {
+      for (const [f, p] of [...pending]) {
+        pending.delete(f);
+        p.resolve();
+      }
+      await settle(); // 프레임 없이 다 받는다(올리기는 프레임마다 둘)
+    }
+    frame();
+    const before = scene.artState();
+    expect(before.drawn.length).toBe(2); // 한 프레임에 둘만 올렸다
+    expect(before.wanted.length).toBeGreaterThan(2);
+    type Layers = { world: { object: THREE.Object3D }; meteors: { object: THREE.Object3D }; lines: { object: THREE.Object3D } };
+    const layers = (scene as unknown as { layers: Layers }).layers;
+    const vis = () => [layers.world.object.visible, layers.meteors.object.visible, layers.lines.object.visible];
+    const visBefore = vis();
+    const quat = scene.camera.quaternion.clone();
+    const optionsBefore = scene.artState().on;
+    const c = capture({ place: seoul, when: night, view: liveView, options: { lines: false, names: false, art: true } });
+    expect(c.ok).toBe(true);
+    const after = scene.artState();
+    // 정지 화면이 함께 올린 텍스처 때문에 살아 있는 쪽이 더 그릴 수 있다(이미 받은 그림이 먼저 보일 뿐)
+    expect(after.drawn.length).toBeGreaterThan(before.drawn.length);
+    for (const f of before.drawn) expect(after.drawn).toContain(f);
+    for (const f of after.drawn) expect(before.wanted).toContain(f); // 살아 있는 쪽이 고르지 않은 그림은 보이지 않는다
+    expect(after.wanted).toEqual(before.wanted);
+    const back = renderer.snapshots.at(-1)!; // 되돌린 살아 있는 그리기
+    expect(back.art.map((a) => a.name.slice(4)).sort()).toEqual([...after.drawn].sort());
+    for (const a of back.art) expect(a.gain).toBe(ART_OPACITY * back.starGain);
+    expect(scene.camera.quaternion.equals(quat)).toBe(true);
+    expect(vis()).toEqual(visBefore);
+    expect(scene.artState().on).toBe(optionsBefore);
+  });
+
   test('dispose while pinned pictures load does not throw; late loads are ignored', async () => {
     capture();
     expect(() => scene.dispose()).not.toThrow();

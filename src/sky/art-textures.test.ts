@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
   ART_BUDGET_BYTES,
   ART_IDLE_MS,
+  ART_FETCH_TIMEOUT_MS,
   createArtTextureStore,
   mipBytes,
   fetchImageInBrowser,
@@ -456,7 +457,7 @@ describe('fetchImageInBrowser (mocked globals smoke test)', () => {
     vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
     vi.stubGlobal('OffscreenCanvas', class { constructor(public w: number, public h: number) {} getContext() { return ctx; } });
     const out = await fetchImageInBrowser('/art/a.webp');
-    expect(fetchMock).toHaveBeenCalledWith('/art/a.webp', { credentials: 'same-origin' });
+    expect(fetchMock).toHaveBeenCalledWith('/art/a.webp', { credentials: 'same-origin', signal: expect.any(AbortSignal) });
     expect(out).toEqual({ width: 2, height: 1, rgba: data });
     expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
     expect(close).toHaveBeenCalledTimes(1);
@@ -525,5 +526,66 @@ describe('fetchImageInBrowser (mocked globals smoke test)', () => {
     expect(out.rgba).toBe(data);
     expect(close).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe('a download that never settles (fix wave B 4)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  /** 응답이 오지 않는 fetch: 신호가 끊기면 그때 거부한다(브라우저와 같이). */
+  const hangingFetch = () => vi.fn((_url: string, init?: { signal?: AbortSignal }) => new Promise((_res, rej) => {
+    init?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
+  }));
+
+  it('the app-chosen timeout is 20 s', () => {
+    expect(ART_FETCH_TIMEOUT_MS).toBe(20_000);
+  });
+
+  it('rejects after ART_FETCH_TIMEOUT_MS and aborts the request', async () => {
+    vi.useFakeTimers();
+    const fetchMock = hangingFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const p = fetchImageInBrowser('/art/a.webp');
+    const seen = p.then(() => 'resolved', (e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(ART_FETCH_TIMEOUT_MS - 1);
+    let done = false;
+    void seen.then(() => (done = true));
+    await Promise.resolve();
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await seen).toMatch(/timed out/);
+    const signal = (fetchMock.mock.calls[0]![1] as { signal: AbortSignal }).signal;
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('a finished download leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    const data = new Uint8ClampedArray([1, 1, 1, 255]);
+    const ctx = { drawImage: vi.fn(), getImageData: vi.fn(() => ({ data })) };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) })));
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })));
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return ctx; } });
+    await fetchImageInBrowser('/art/a.webp');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('in the store: four hung downloads free their slots after the timeout, count as failed, and the fifth file is fetched', async () => {
+    vi.useFakeTimers();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = hangingFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const store = createArtTextureStore({ baseUrl: '/art/', fetchImage: (u) => fetchImageInBrowser(u), maxSide: 1024 });
+    const files = ['a.webp', 'b.webp', 'c.webp', 'd.webp', 'e.webp'];
+    for (const f of files) store.want(f);
+    store.keep(files, 0);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(ART_FETCH_TIMEOUT_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock.mock.calls[4]![0]).toBe('/art/e.webp');
+    expect(err).toHaveBeenCalledTimes(4); // 실패로 다룬다(한 장에 한 번)
+    expect(store.want('a.webp')).toBeNull();
+    err.mockRestore();
   });
 });

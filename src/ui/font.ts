@@ -14,8 +14,8 @@ interface FontsLike {
 
 interface CompareLike {
   active(): boolean;
-  /** 이미 있는 "100ms 안에서 모아 한 번 다시 찍기" 입구(표시 설정이 바뀔 때와 같은 길). */
-  optionsChanged(): void;
+  /** 이미 있는 "100ms 안에서 모아 한 번 다시 찍기" 입구(그림 받기와 같은 규칙). */
+  requestRetake(): void;
 }
 
 /**
@@ -32,7 +32,7 @@ export function retakeStillWhenFontLoads(fonts: FontsLike | undefined, compare: 
   }
   pending.then(
     () => {
-      if (compare.active()) compare.optionsChanged();
+      if (compare.active()) compare.requestRetake();
     },
     () => {},
   );

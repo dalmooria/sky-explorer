@@ -543,6 +543,16 @@ describe('constellation names follow the star gain', () => {
     expect(shown.some((el) => ['북', '동', '남', '서'].includes(el.textContent!))).toBe(true);
   });
 
+  test('a scene used alone starts with its default options: names shown without any setOptions call (fix wave B 5)', () => {
+    const when = new Date('2026-01-20T13:00:00Z');
+    const h = starHorizontal(orion, PLACES[0], when);
+    scene.update(PLACES[0], when);
+    scene.resize(800, 400, 1);
+    scene.setView({ azDeg: h.azDeg, altDeg: h.altDeg, fovDeg: 70 });
+    flushFrame();
+    expect(nameEl().style.display).toBe('block');
+  });
+
   test('shown at night with full opacity', () => {
     lookAtOrion(new Date('2026-01-20T13:00:00Z')); // 서울 22:00
     expect(nameEl().style.display).toBe('block');

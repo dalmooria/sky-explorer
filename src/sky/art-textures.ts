@@ -3,6 +3,8 @@
 
 export const ART_BUDGET_BYTES = 12 * 1024 * 1024;
 export const ART_IDLE_MS = 10_000;
+/** 그림 한 장을 받고 푸는 데 기다리는 시간. 넘으면 받기를 끊고 실패로 다룬다(멈춘 받기가 네 자리 가운데 하나를 계속 잡지 않게). 이 앱이 정한 값. */
+export const ART_FETCH_TIMEOUT_MS = 20_000;
 const MAX_IN_FLIGHT = 4;
 const FILE_RE = /^[a-z0-9_-]+\.webp$/;
 
@@ -211,7 +213,26 @@ export function createArtTextureStore(deps: {
  */
 export async function fetchImageInBrowser(url: string): Promise<RgbaImage> {
   if (new URL(url, location.href).origin !== location.origin) throw new Error('cross-origin illustration URL refused');
-  const res = await fetch(url, { credentials: 'same-origin' });
+  // ART_FETCH_TIMEOUT_MS 안에 끝나지 않으면 받기를 끊고(AbortController) 거부한다. 푸는 단계가 멈춰도 같은 시간에 거부한다.
+  const ctrl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_res, rej) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      rej(new Error('illustration request timed out'));
+    }, ART_FETCH_TIMEOUT_MS);
+  });
+  const work = fetchAndDecode(url, ctrl.signal);
+  work.catch(() => {}); // 시간이 넘은 뒤의 거부는 아무도 기다리지 않는다
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchAndDecode(url: string, signal: AbortSignal): Promise<RgbaImage> {
+  const res = await fetch(url, { credentials: 'same-origin', signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   if (typeof createImageBitmap === 'undefined') throw new Error('createImageBitmap is not available');
   const bitmap = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
