@@ -848,8 +848,9 @@ export function createApp(deps: AppDeps): App {
     // 번갈아 보기에서 "처음"(정지 화면)만 보이게 되면 살아 있는 하늘의 시트(대상, 정보)를 닫는다: 그 시트의 글과 "도감에 기록"은
     // 보이지 않는 살아 있는 하늘을 말한다(저장되는 것 = 보이는 것). 누름을 막는 것과 같은 조건(onSkyTap). "처음" 단추로 바뀌었으면
     // 초점은 그 단추에 둔다(누름이 단추에 초점을 주지 않는 브라우저도 있어 직접 준다). 창 크기로 나란히 → 번갈아가 되어도 같은 일이
-    // 생기므로 크기가 바뀔 때도 본다: 시트는 바로 닫는다. 그때 단추는 아직 숨어 있어(보이기는 크기 바뀜이 자리를 잡은 뒤에 바뀐다),
-    // 시트 밖에 있던 초점은 그대로 두고, 시트 안에 있던 초점은 보이기가 새 배치를 보인 뒤(onLayoutSettled) "처음"으로 옮긴다.
+    // 생기므로 크기가 바뀔 때도 본다: 시트는 바로 닫는다. 시트 밖에 있던 초점은 그대로 두고, 시트 안에 있던 초점은 "처음"으로 옮긴다.
+    // 시트가 닫히면 조율자가 알리고 보이기가 곧바로 번갈아를 그리므로(정지 화면이 캔버스를 덮는다) 단추는 대개 닫은 바로 뒤에 보인다.
+    // 아직 숨어 있으면 보이기가 크기 바뀜이 자리를 잡아 새 배치를 보인 뒤(onLayoutSettled) 옮긴다.
     const firstToggle = () => {
       const first = container.querySelector<HTMLElement>('.sky-compare-toggle .sct-frozen');
       return first && !first.closest('[hidden]') ? first : null;
@@ -866,8 +867,12 @@ export function createApp(deps: AppDeps): App {
       const keep = first ?? outside;
       targetSheet.hide();
       infoSheet?.hide();
-      keep?.focus();
-      if (!byToggle && !outside) focusFirstWhenShown = true;
+      if (keep) keep.focus();
+      else if (!byToggle) {
+        const shown = firstToggle();
+        if (shown) shown.focus();
+        else focusFirstWhenShown = true;
+      }
     };
     /** 크기 바뀜 뒤에 닫힌 시트의 초점: 그 사이 다른 곳으로 옮겨 갔거나(캔버스나 <body> 가 아니면), 화면이 열렸거나, 더는 "처음"만 보이지 않으면 하지 않는다. */
     focusAfterLayout = () => {

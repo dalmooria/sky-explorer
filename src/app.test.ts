@@ -2584,6 +2584,9 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(infoSheetEl().contains(document.activeElement)).toBe(true);
     await resizeTo(360, 640, false);
     expect(app.overlays.isOpen('info-sheet')).toBe(false); // 닫기는 바로
+    // 닫힐 때 조율자가 알리고 보이기가 바로 번갈아를 그린다(정지 화면이 캔버스를 덮는다): 초점은 그때 이미 "처음"에 있어야 한다
+    expect(q('.sky-compare-toggle').hidden).toBe(false);
+    expect(document.activeElement).toBe(byText('처음', q('.sky-compare-toggle')));
     await new Promise((r) => setTimeout(r, 200));
     pump();
     const first = byText('처음', q('.sky-compare-toggle'));
