@@ -55,10 +55,11 @@ describe('compareLayout', () => {
     for (const vw of vals) for (const vh of vals) for (const aw of vals) for (const ah of vals) for (const f of fixed) {
       const r = compareLayout({ viewportW: vw, viewportH: vh, availW: aw, availH: ah, fixedRowsH: f });
       cases += 1;
+      // Each predicate is as strict as the per-case expect of d752a39: isInteger, >= 200 (false for NaN), the two modes, and scroll exactly false when side > 200.
       const ok = Number.isInteger(r.side)
         && r.side >= 200
         && (r.mode === 'side' || r.mode === 'flip')
-        && !(r.side > 200 && r.scroll);
+        && (r.side <= 200 || r.scroll === false);
       if (!ok && failures.length < 10) failures.push(`${JSON.stringify([vw, vh, aw, ah, f])} -> ${JSON.stringify(r)}`);
     }
     expect(cases).toBe(vals.length ** 4 * fixed.length);
