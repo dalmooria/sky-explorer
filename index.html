@@ -6,15 +6,23 @@
     <title>Sky Explorer</title>
     <link rel="icon" href="data:," />
     <style>
+      /* 한글 픽셀 글꼴(Galmuri11, SIL OFL 1.1, 원본 그대로). 같은 출처의 파일만 가리키고, 늦게 와도 먼저 시스템 글꼴로 보인다. 조건: public/fonts/LICENSE.md */
+      @font-face {
+        font-family: "Galmuri11";
+        src: url("./fonts/Galmuri11.woff2") format("woff2");
+        font-display: swap;
+      }
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       body { height: 100dvh; }
       body {
         position: relative;
-        font-family: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+        font-family: "Galmuri11", system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
         -webkit-user-select: none;
         user-select: none;
       }
       /* 캔버스는 body(이름표 층과 같은 상자)를 꽉 채운다. main.ts 는 이 캔버스의 clientWidth/clientHeight 로 그린다. */
+      /* 버튼·입력칸은 기본으로 시스템 글꼴을 쓰므로 글꼴 이름만 물려받게 한다(크기는 건드리지 않는다). */
+      button, input, select, textarea { font-family: inherit; }
       #sky { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
       #sky:active { cursor: grabbing; }
       /* 입력이 3.5초 없으면 body.quiet: 조작 도구(.idle-fade)를 흐리게. */

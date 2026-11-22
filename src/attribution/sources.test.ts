@@ -68,6 +68,17 @@ describe('ATTRIBUTION.md ↔ SOURCES', () => {
     expect(align.licence).toContain('Text and data: CC BY-SA');
   });
 
+  test('the bundled font is listed with the upstream licence text, the pinned commit and "unmodified"', () => {
+    const f = SOURCES.find((s) => s.id === 'galmuri-font')!;
+    expect(f).toBeDefined();
+    expect(f.author).toContain('Lee Minseo');
+    expect(f.licence).toContain('SIL Open Font License, Version 1.1');
+    expect(f.urls.some((u) => u.includes('bdb86ae89466a361eb8df861222736b81ff975ef'))).toBe(true);
+    expect(f.changesKo).toBe('바꾸지 않았어.');
+    expect(cellsOf('galmuri-font')[4]).toMatch(/^없음/);
+    expect(cellsOf('galmuri-font')[0]).toContain('Galmuri11');
+  });
+
   test('NOTES_KO are the four fixed sentences', () => {
     expect(NOTES_KO).toEqual([
       '별똥별은 계산이 아니라 꾸밈이야.',

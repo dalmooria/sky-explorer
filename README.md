@@ -113,6 +113,7 @@ node tools/build-constellation-art.mjs --fetch  # 별자리 그림(원본 그대
 - 별 목록과 별자리 선, 별자리 한국어 이름은 CC BY-SA이다. 이 자료를 가져다 쓰면 같은 조건으로 공개해야 한다.
 - 은하수 그림은 NASA 자료로 공공 저작물이다. 크레디트 요청이 있다.
 - 별자리 그림(`public/data/art/`)은 Stellarium 스카이컬처 저장소의 원본 파일 그대로이다. 원본 문구와 조건은 `public/data/art/LICENSE.md`와 ATTRIBUTION.md에 있다.
+- 한글 픽셀 글꼴 Galmuri11(`public/fonts/Galmuri11.woff2`)은 원본 저장소(quiple/galmuri, 태그 v2.40.4)의 웹 글꼴 파일을 고치지 않고 그대로 싣는다. 조건은 SIL Open Font License 1.1이고, 원문은 `public/fonts/LICENSE.md`에 있다. 글꼴을 불러오지 못하면 기기의 글꼴로 보인다.
 
 출처와 조건은 [ATTRIBUTION.md](ATTRIBUTION.md)와 각 데이터 파일에 적는다.
 

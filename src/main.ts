@@ -21,6 +21,7 @@ import './ui/sky-compare.css';
 import './ui/mission-panel.css';
 import './ui/first-guide.css';
 import { createDebugOverlay, installDebugHook, type DebugHooks } from './ui/debug-overlay';
+import { retakeStillWhenFontLoads } from './ui/font';
 import { loadWithRetry, runStartup, showMessage } from './ui/load-error';
 
 declare global {
@@ -56,6 +57,9 @@ async function start(): Promise<void> {
     scene.setArtData(art);
     app.setArtData(art);
   });
+
+  // 글꼴이 오면 정지 화면의 이름표를 한 번 다시 찍는다(비교 중일 때만, 100ms 규칙 안에서).
+  if (app.skyCompare) retakeStillWhenFontLoads(document.fonts, app.skyCompare);
 
   if (debug) createDebugOverlay(document.body, canvas, scene, app.explorer);
   installDebugHook(window, debug, { scene, store: app.store, explorer: app.explorer, activityBar: app.activityBar, toast: app.toast, ...(app.skyCompare ? { skyCompare: app.skyCompare } : {}),

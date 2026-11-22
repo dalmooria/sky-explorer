@@ -91,6 +91,19 @@ export const SOURCES: readonly Source[] = [
     checked: '2026-11-22',
   },
   {
+    id: 'galmuri-font',
+    nameKo: '한글 픽셀 글꼴(Galmuri11)',
+    author: 'Lee Minseo (원본 dist/LICENSE.txt 첫 줄: "Copyright (c) 2019–2025 Lee Minseo (quiple@quiple.dev)")',
+    licence: 'SIL Open Font License, Version 1.1 (원본 dist/LICENSE.txt: "This font software is licensed under the SIL Open Font License, Version 1.1."). 저작권 줄 뒤에 Reserved Font Name 지정은 없음. 조건 2: "Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license." 사용 조건 원문은 public/fonts/LICENSE.md에 함께 둔다',
+    urls: [
+      'https://github.com/quiple/galmuri/tree/bdb86ae89466a361eb8df861222736b81ff975ef',
+      'https://raw.githubusercontent.com/quiple/galmuri/bdb86ae89466a361eb8df861222736b81ff975ef/dist/Galmuri11.woff2',
+      'https://raw.githubusercontent.com/quiple/galmuri/bdb86ae89466a361eb8df861222736b81ff975ef/dist/LICENSE.txt',
+    ],
+    changesKo: '바꾸지 않았어.',
+    checked: '2026-11-22',
+  },
+  {
     id: 'places-30',
     nameKo: '도시 30곳의 위도와 경도',
     author: 'Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso 외 기여자)',

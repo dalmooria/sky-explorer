@@ -1,6 +1,6 @@
 // Measures what the built app loads on first open: dist/index.html, every script,
 // stylesheet and modulepreload it references, and the files listed in DATA_MANIFEST
-// (stars, constellations, Milky Way image, constellation art data; nothing else under dist/data counts).
+// (stars, constellations, Milky Way image, constellation art data, the pixel font; nothing else under dist/data counts).
 // Sizes are raw bytes and gzip bytes (node:zlib, level 9) per file. Budget: 3 MB gzip.
 // Usage: npm run build && npm run measure:size
 import fs from 'node:fs';
@@ -15,13 +15,14 @@ export const BUDGET = 3 * 1024 * 1024;
  * The files under dist/ that the app fetches on first open besides what index.html references.
  * Nothing else under dist/data counts (licence notes, sub-folders such as data/art/).
  * `required: false` means: counted when present, not an error when missing.
- * The CSS font entry is added here by the task that bundles the font.
+ * The font is fetched by the @font-face rule in index.html, which the HTML scan below does not see, so it is listed here.
  */
 export const DATA_MANIFEST = [
   { file: 'data/stars.v1.json', required: true },
   { file: 'data/constellations.v1.json', required: true },
   { file: 'data/milky-way.jpg', required: true },
   { file: 'data/constellation-art.v1.json', required: true },
+  { file: 'fonts/Galmuri11.woff2', required: true },
 ];
 
 const gzipLen = (buf) => zlib.gzipSync(buf, { level: 9 }).length;

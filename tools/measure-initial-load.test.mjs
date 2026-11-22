@@ -15,6 +15,9 @@ function fakeDist({ withArtJson = true } = {}) {
   fs.writeFileSync(path.join(d, 'assets/a.css'), 'body{}');
   fs.writeFileSync(path.join(d, 'assets/a.js'), 'console.log(1)');
   for (const f of ['stars.v1.json', 'constellations.v1.json', 'milky-way.jpg']) fs.writeFileSync(path.join(d, 'data', f), 'x'.repeat(100));
+  fs.mkdirSync(path.join(d, 'fonts'));
+  fs.writeFileSync(path.join(d, 'fonts/Galmuri11.woff2'), 'f'.repeat(300));
+  fs.writeFileSync(path.join(d, 'fonts/LICENSE.md'), 'licence');
   if (withArtJson) fs.writeFileSync(path.join(d, 'data/constellation-art.v1.json'), '{}');
   fs.writeFileSync(path.join(d, 'data/stars.LICENSE.md'), 'licence');
   fs.writeFileSync(path.join(d, 'data/art/LICENSE.md'), 'licence');
@@ -33,6 +36,7 @@ describe('measureInitialLoad', () => {
       'data/constellations.v1.json',
       'data/milky-way.jpg',
       'data/stars.v1.json',
+      'fonts/Galmuri11.woff2',
       'index.html',
     ]);
   });
@@ -59,5 +63,6 @@ describe('measureInitialLoad', () => {
 
   it('lists the constellation art data as required', () => {
     expect(DATA_MANIFEST).toContainEqual({ file: 'data/constellation-art.v1.json', required: true });
+    expect(DATA_MANIFEST).toContainEqual({ file: 'fonts/Galmuri11.woff2', required: true });
   });
 });

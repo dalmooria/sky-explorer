@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import type { Horizontal } from '../astro/types';
+import { UI_FONT_STACK } from '../ui/font';
 import { horizontalToScene } from './orientation';
 
 /**
  * 동·서·남·북 글자와 별자리 이름. 캔버스 위의 HTML 층에 두고 카메라 투영으로 자리를 잡는다.
- * 그리기 호출이 하나도 늘지 않고, 외부 글꼴 없이 기기의 글꼴로 한글을 쓴다.
+ * 그리기 호출이 하나도 늘지 않는다. 글꼴은 앱과 함께 싣는 픽셀 글꼴(src/ui/font.ts)이고, 불러오지 못하면 기기의 글꼴이다.
  * 자리는 시각·장소·시선·화면 크기가 바뀔 때만 다시 계산한다.
  */
 
-export const SYSTEM_FONT =
-  'system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif';
+/** 이름은 그대로 두고(다른 파일이 쓴다) 값은 앱의 글꼴 목록 한 곳이다. */
+export const SYSTEM_FONT = UI_FONT_STACK;
 
 const DEG = Math.PI / 180;
 

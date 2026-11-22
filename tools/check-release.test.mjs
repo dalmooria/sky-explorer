@@ -39,6 +39,8 @@ function fakeDist(files = {}) {
     'data/art/aquila.webp': 'w',
     'data/art/ara.webp': 'w',
     'data/art/LICENSE.md': 'licence',
+    'fonts/Galmuri11.woff2': 'f'.repeat(100),
+    'fonts/LICENSE.md': 'licence',
     '_headers': `/*\n  Content-Security-Policy: ${POLICY}; frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n`,
   };
   for (const [f, content] of Object.entries({ ...base, ...files })) {
