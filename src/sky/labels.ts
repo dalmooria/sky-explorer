@@ -96,6 +96,9 @@ interface Item {
   text: string;
   kind: LabelSpot['kind'];
   h: Horizontal;
+  /** 마지막으로 쓴 transform·display 글(값이 같으면 다시 쓰지 않는다). 문서에서 읽어 견주지 않는다: 브라우저는 읽을 때 글을 고쳐 쓴다. */
+  transform: string | null;
+  display: string | null;
 }
 
 /** 화면(뷰포트) 좌표의 사각형. DOMRect 와 같은 모양이지만 조절 화면 모듈을 알 필요가 없다. */
@@ -151,17 +154,19 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
   const cardinals: Item[] = CARDINAL_LABELS.map((c) => {
     const el = makeLabel(c.text, style('cardinal'));
     layer.appendChild(el);
-    return { el, text: c.text, kind: 'cardinal', h: c.h };
+    return { el, text: c.text, kind: 'cardinal', h: c.h, transform: null, display: null };
   });
   const names: Item[] = constellationNames.map((text) => {
     const el = makeLabel(text, style('constellation'));
     layer.appendChild(el);
-    return { el, text, kind: 'constellation', h: { azDeg: 0, altDeg: -90 } };
+    return { el, text, kind: 'constellation', h: { azDeg: 0, altDeg: -90 }, transform: null, display: null };
   });
 
   let occluders: OccluderRect[] = [];
   let showNames = false;
   let nameGain = 1;
+  /** 이름에 마지막으로 쓴 opacity 글. 세기가 그대로면(밤 내내 1) 프레임마다 88개를 다시 쓰지 않는다. */
+  let nameOpacity: string | null = null;
 
   const place = (
     item: Item,
@@ -175,9 +180,13 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
     if (spot) {
       const { x, y } = spot;
       show = !occluders.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
-      if (show) item.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      if (show) {
+        const transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+        if (transform !== item.transform) item.el.style.transform = item.transform = transform;
+      }
     }
-    item.el.style.display = show ? 'block' : 'none';
+    const display = show ? 'block' : 'none';
+    if (display !== item.display) item.el.style.display = item.display = display;
   };
 
   return {
@@ -197,6 +206,8 @@ export function createSkyLabels(host: HTMLElement | null, constellationNames: st
     setNameGain(gain) {
       nameGain = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 0;
       const opacity = nameGain >= 1 ? '' : nameGain.toFixed(3);
+      if (opacity === nameOpacity) return;
+      nameOpacity = opacity;
       for (const item of names) item.el.style.opacity = opacity;
     },
     layout(camera, width, height) {

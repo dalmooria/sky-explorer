@@ -157,6 +157,8 @@ export class SkyScene {
   private readonly skyGroup = new THREE.Group();
   private readonly labels: SkyLabels;
   private readonly anchors: Anchor[];
+  /** 이름 자리를 쓰는 벡터, anchors 와 같은 순서(applyConditions 가 프레임마다 다시 쓴다). */
+  private readonly anchorDirs: THREE.Vector3[];
   private readonly requestFrame: (cb: FrameRequestCallback) => number;
   private readonly cancelFrame: (id: number) => void;
   private readonly random: () => number;
@@ -267,6 +269,7 @@ export class SkyScene {
       const vectors = hips.map((hip) => starVectors(data.byHip.get(hip)!));
       return { dirs: vectors.map((v) => v.dir), pms: vectors.map((v) => v.pm) };
     });
+    this.anchorDirs = this.anchors.map(() => new THREE.Vector3());
     this.labels = createSkyLabels(
       canvas.parentElement,
       data.constellations.map((c) => c.nameKo),
@@ -715,7 +718,9 @@ export class SkyScene {
     this.labels.setNameGain(sky.gain);
     this.applyLook();
 
-    this.labels.setConstellationDirections(this.anchors.map((a) => anchorDirection(a, sky.years, sky.matrix)));
+    // 이름마다 제 벡터에 쓴다(한 벡터를 함께 쓰면 88개가 모두 마지막 값이 된다).
+    for (let i = 0; i < this.anchors.length; i++) anchorDirection(this.anchors[i], sky.years, sky.matrix, this.anchorDirs[i]);
+    this.labels.setConstellationDirections(this.anchorDirs);
     this.labelsDirty = true;
   }
 
@@ -979,14 +984,20 @@ export class SkyScene {
   };
 }
 
-/** 별자리 이름 자리: 선에 쓰인 별들의 그 해 방향을 평균해 회전한 단위 벡터. */
-function anchorDirection(anchor: Anchor, years: number, m: THREE.Matrix4): THREE.Vector3 {
-  const sum = new THREE.Vector3();
-  anchor.dirs.forEach((d, i) => {
+/** anchorDirection 의 별 하나의 방향(한 번의 호출 안에서만 쓴다). */
+const anchorStar = new THREE.Vector3();
+
+/**
+ * 별자리 이름 자리: 선에 쓰인 별들의 그 해 방향을 평균해 회전한 단위 벡터. out 에 써서 돌려준다(없으면 새로 만든다).
+ * 흘려보내기의 프레임마다 88개를 구하므로 별마다 벡터를 새로 만들지 않는다.
+ */
+function anchorDirection(anchor: Anchor, years: number, m: THREE.Matrix4, out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  const sum = out.set(0, 0, 0);
+  for (let i = 0; i < anchor.dirs.length; i++) {
+    const d = anchor.dirs[i];
     const p = anchor.pms[i];
-    const v = new THREE.Vector3(d[0] + p[0] * years, d[1] + p[1] * years, d[2] + p[2] * years).normalize();
-    sum.add(v);
-  });
+    sum.add(anchorStar.set(d[0] + p[0] * years, d[1] + p[1] * years, d[2] + p[2] * years).normalize());
+  }
   if (sum.lengthSq() === 0) sum.set(0, 0, 1);
   return sum.normalize().applyMatrix4(m).normalize();
 }
