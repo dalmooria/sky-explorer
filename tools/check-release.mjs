@@ -47,6 +47,22 @@ export function checkBudget(dist) {
   return r.gz > BUDGET ? [`budget: first load is ${r.gz} bytes gzip, over the budget of ${BUDGET} bytes`] : [];
 }
 
+// ---------- 1b. symbolic links ----------
+/** A build never produces a symbolic link; one (to a file or a folder, even a dangling one) is a failure. Links are not followed. */
+export function checkSymlinks(dist) {
+  const out = [];
+  const visit = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isSymbolicLink()) out.push(`symlink: ${rel(dist, p)} is a symbolic link (not allowed anywhere in dist)`);
+      else if (e.isDirectory()) visit(p);
+    }
+  };
+  visit(dist);
+  return out;
+}
+
 // ---------- 2. illustrations and other images: bytes, not names ----------
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 const rel = (dist, p) => path.relative(dist, p).split(path.sep).join('/');
@@ -381,6 +397,7 @@ export function checkHeaders(dist) {
 export function checkRelease(dist, { root = ROOT, allowedUrls } = {}) {
   const allowed = allowedUrls ?? loadAllowedUrls(root);
   const failures = [
+    ...checkSymlinks(dist),
     ...checkBudget(dist),
     ...checkArt(dist, root),
     ...checkImages(dist, root),

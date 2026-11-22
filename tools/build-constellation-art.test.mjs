@@ -8,6 +8,7 @@ import {
   ART_SOURCE,
   buildArt,
   hashChanges,
+  planHashWrite,
   hygPositions,
   licenceText,
   parseWebpSize,
@@ -410,5 +411,35 @@ describe('provenance of the two tool data files', () => {
   it('the review file says which fields are this project\'s own judgments', () => {
     const r = read('tools/constellation-art-review.json');
     expect(r.source.ownJudgments).toEqual(expect.arrayContaining(['criterion', 'items[].include', 'items[].reason', 'items[].basis', 'reviewed']));
+  });
+});
+
+describe('planHashWrite: the gate of --hash', () => {
+  const old = { commit: 'c1', files: { 'a.webp': '1', 'b.webp': '2' } };
+  it('no change: writes nothing and succeeds, with or without the flag', () => {
+    for (const confirmed of [false, true]) {
+      const r = planHashWrite(old, { commit: 'c1', files: { ...old.files } }, confirmed);
+      expect(r).toMatchObject({ write: false, ok: true, report: [] });
+    }
+  });
+  it('a hash change without the flag: reported, not written, not ok', () => {
+    const r = planHashWrite(old, { commit: 'c1', files: { 'a.webp': 'X', 'b.webp': '2' } }, false);
+    expect(r.ok).toBe(false);
+    expect(r.write).toBe(false);
+    expect(r.report).toEqual(['changed: a.webp']);
+  });
+  it('a commit change without the flag: reported, not written, not ok', () => {
+    const r = planHashWrite(old, { commit: 'c2', files: { ...old.files } }, false);
+    expect(r.ok).toBe(false);
+    expect(r.write).toBe(false);
+    expect(r.report).toEqual(['commit: c1 -> c2']);
+  });
+  it('with the flag: a change is written and ok', () => {
+    const r = planHashWrite(old, { commit: 'c2', files: { 'a.webp': 'X', 'b.webp': '2', 'c.webp': '3' } }, true);
+    expect(r).toMatchObject({ write: true, ok: true });
+    expect(r.report).toEqual(['commit: c1 -> c2', 'changed: a.webp', 'added: c.webp']);
+  });
+  it('the first pin (no existing file) is written', () => {
+    expect(planHashWrite(null, { commit: 'c1', files: { 'a.webp': '1' } }, false)).toMatchObject({ write: true, ok: true });
   });
 });

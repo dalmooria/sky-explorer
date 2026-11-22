@@ -9,6 +9,7 @@ import {
   checkFont,
   checkImages,
   checkHeaders,
+  checkSymlinks,
   checkLocalPatterns,
   checkRelease,
   checkRequestUrls,
@@ -457,5 +458,55 @@ describe('checkRelease', () => {
 describe.skipIf(!fs.existsSync(path.join(ROOT, 'dist/index.html')))('the real build (when dist exists)', () => {
   it('has no local or personal pattern, including the 172.16-31 range and the IPv6 loopback', () => {
     expect(checkLocalPatterns(path.join(ROOT, 'dist'))).toEqual([]);
+  });
+});
+
+describe('symbolic links', () => {
+  const linked = (name, target, type) => {
+    const d = fakeDist();
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'check-release-link-'));
+    made.push(out);
+    fs.mkdirSync(path.join(out, 'folder'));
+    fs.writeFileSync(path.join(out, 'folder/orion.webp'), ORION);
+    fs.writeFileSync(path.join(out, 'orion.webp'), ORION);
+    fs.symlinkSync(path.join(out, target), path.join(d, name), type);
+    return d;
+  };
+  it('passes a dist without links', () => {
+    expect(checkSymlinks(fakeDist())).toEqual([]);
+  });
+  it('fails on a link to a file, with its path', () => {
+    const d = linked('data/art/orion.webp', 'orion.webp', 'file');
+    expect(checkSymlinks(d).join('\n')).toContain('data/art/orion.webp');
+    expect(checkRelease(d, { root: rootOf(d), allowedUrls: allowed }).failures.join('\n')).toContain('data/art/orion.webp');
+  });
+  it('fails on a link to a folder, with its path', () => {
+    const d = linked('data/more', 'folder', 'dir');
+    expect(checkSymlinks(d).join('\n')).toContain('data/more');
+    expect(checkRelease(d, { root: rootOf(d), allowedUrls: allowed }).failures.join('\n')).toContain('data/more');
+  });
+  it('fails on a dangling link', () => {
+    const d = fakeDist();
+    fs.symlinkSync(path.join(d, 'nowhere'), path.join(d, 'dangling'));
+    expect(checkSymlinks(d).join('\n')).toContain('dangling');
+  });
+});
+
+describe('checkRelease runs every check (wiring)', () => {
+  const run = (files) => {
+    const d = fakeDist(files);
+    return checkRelease(d, { root: rootOf(d), allowedUrls: allowed }).failures.join('\n');
+  };
+  it('checkImages: an excluded original planted elsewhere fails through checkRelease', () => {
+    expect(run({ 'assets/planted.bin': ORION })).toMatch(/images: assets\/planted\.bin/);
+  });
+  it('checkFont: an altered font fails through checkRelease', () => {
+    expect(run({ 'fonts/Galmuri11.woff2': 'altered' })).toMatch(/font: /);
+  });
+  it('checkArt: a wrong illustration fails through checkRelease', () => {
+    expect(run({ 'data/art/ara.webp': ORION })).toMatch(/art: /);
+  });
+  it('a good dist has none', () => {
+    expect(run({})).toBe('');
   });
 });

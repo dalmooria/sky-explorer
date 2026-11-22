@@ -11,7 +11,7 @@
 // Usage:
 //   node tools/build-constellation-art.mjs           build from data-src, verifying the pinned hashes
 //   node tools/build-constellation-art.mjs --fetch   download the originals from the pinned commit first
-//   node tools/build-constellation-art.mjs --hash    only prints which pinned hashes WOULD change (exit 1 if any)
+//   node tools/build-constellation-art.mjs --hash    prints what would change (hashes, files, pinned commit): nothing changes -> writes nothing, exit 0; something changes -> writes nothing, exit 1
 //   node tools/build-constellation-art.mjs --hash --i-verified-upstream   rewrite the pins (only after checking the files against the pinned upstream commit)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -252,24 +252,36 @@ function hashLocalOriginals(dir, index) {
 }
 
 /**
- * Regenerating the pins is not validation: it would bless whatever is in data-src. Without `confirmed` it only reports the
- * names whose pin would change and returns false (the caller exits non-zero). The first pin (no hashes file yet) is allowed.
+ * The gate of --hash. `old` is the existing pins ({ commit, files }) or null, `next` the pins that would be written.
+ * - nothing would change: nothing is written, ok (exit 0), with or without `confirmed`;
+ * - a changed hash, a new or removed file, or a changed commit: reported; written and ok only with `confirmed`, otherwise not written and not ok (exit 1);
+ * - no existing pins (the first pin): written.
  */
+export function planHashWrite(old, next, confirmed) {
+  if (!old) return { write: true, ok: true, report: [] };
+  const report = [];
+  if (old.commit !== next.commit) report.push(`commit: ${old.commit} -> ${next.commit}`);
+  const { changed, added, removed } = hashChanges(old.files, next.files);
+  for (const [label, list] of [['changed', changed], ['added', added], ['removed', removed]]) for (const f of list) report.push(`${label}: ${f}`);
+  if (report.length === 0) return { write: false, ok: true, report };
+  return { write: confirmed, ok: confirmed, report };
+}
+
+/** Regenerating the pins is not validation: it would bless whatever is in data-src (see planHashWrite). Returns true when ok. */
 function writeHashes(dir, index, confirmed) {
-  const sorted = hashLocalOriginals(dir, index);
-  const existing = fs.existsSync(HASHES_FILE) ? JSON.parse(fs.readFileSync(HASHES_FILE, 'utf8')).files : null;
-  if (existing) {
-    const { changed, added, removed } = hashChanges(existing, sorted);
-    const n = changed.length + added.length + removed.length;
-    for (const [label, list] of [['changed', changed], ['added', added], ['removed', removed]]) for (const f of list) console.log(`  ${label}: ${f}`);
-    if (n === 0) console.log('no pinned hash would change');
-    if (n > 0 && !confirmed) {
-      console.error(`${n} pinned hash(es) would change. Refusing to rewrite ${path.relative(ROOT, HASHES_FILE)}. Compare the files with the pinned upstream commit first, then add --i-verified-upstream.`);
-      return false;
-    }
+  const files = hashLocalOriginals(dir, index);
+  const old = fs.existsSync(HASHES_FILE) ? JSON.parse(fs.readFileSync(HASHES_FILE, 'utf8')) : null;
+  const plan = planHashWrite(old, { commit: STELLARIUM_SHA, files }, confirmed);
+  for (const line of plan.report) console.log(`  ${line}`);
+  if (plan.report.length === 0 && old) console.log('no pinned hash or commit would change; nothing written');
+  if (!plan.ok) {
+    console.error(`${plan.report.length} pin change(s). Refusing to rewrite ${path.relative(ROOT, HASHES_FILE)}. Compare the files with the pinned upstream commit first, then add --i-verified-upstream.`);
+    return false;
   }
-  fs.writeFileSync(HASHES_FILE, JSON.stringify({ source: ART_SOURCE, commit: STELLARIUM_SHA, files: sorted }, null, 1) + '\n');
-  console.log(`${Object.keys(sorted).length} hashes -> ${path.relative(ROOT, HASHES_FILE)}`);
+  if (plan.write) {
+    fs.writeFileSync(HASHES_FILE, JSON.stringify({ source: ART_SOURCE, commit: STELLARIUM_SHA, files }, null, 1) + '\n');
+    console.log(`${Object.keys(files).length} hashes -> ${path.relative(ROOT, HASHES_FILE)}`);
+  }
   return true;
 }
 

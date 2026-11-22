@@ -107,7 +107,7 @@ node tools/build-constellation-art.mjs --fetch  # 별자리 그림(원본 그대
 - `build-stars.mjs`는 `constellations.v1.json`을 읽으므로 `build-constellations.mjs`를 먼저 실행한다.
 - `fetch-horizons.mjs --parse-only`는 이미 받은 응답만 다시 해석한다. 앱과 자동 테스트는 Horizons를 호출하지 않는다.
 - `build-constellation-art.mjs`는 `data-src/`의 원본 그림 85개를 `tools/constellation-art-hashes.json`의 SHA-256과 대조하고, 검토표(`tools/constellation-art-review.json`)를 통과한 그림만 `public/data/art/`에 그대로 복사한다. 그 폴더는 먼저 비운다. 별 좌표는 `hyg_v44.csv.gz`에서 읽으므로 `build-stars.mjs`처럼 `data-src/`에 HYG 파일이 있어야 한다.
-- 고정한 해시를 다시 쓰는 것은 검증과 따로다. `node tools/build-constellation-art.mjs --hash`는 `data-src/`의 그림이 고정한 값과 달라질 이름(바뀐 것, 새것, 사라진 것)만 찍고 파일을 쓰지 않은 채 종료 코드 1로 끝난다. 원본을 고정한 커밋의 것과 대조해 확인한 뒤에만 `--hash --i-verified-upstream`을 함께 주어 다시 쓴다. 일반 빌드는 해시를 확인만 하고 쓰지 않는다. 배포 점검(`npm run check:release`)은 `dist`의 그림을 이 해시와 바이트로 대조한다.
+- 고정한 해시를 다시 쓰는 것은 검증과 따로다. `node tools/build-constellation-art.mjs --hash`는 `data-src/`의 그림과 고정한 커밋이 지금의 고정값과 달라지는 것(바뀐 해시, 새 파일, 사라진 파일, 바뀐 커밋)을 찍는다. 달라지는 것이 없으면 아무것도 쓰지 않고 종료 코드 0으로 끝난다. 달라지는 것이 있으면 파일을 쓰지 않고 종료 코드 1로 끝난다. 원본을 고정한 커밋의 것과 대조해 확인한 뒤에만 `--hash --i-verified-upstream`을 함께 주어 다시 쓴다(종료 코드 0). 일반 빌드는 해시를 확인만 하고 쓰지 않는다. 배포 점검(`npm run check:release`)은 `dist`의 그림을 이 해시와 바이트로 대조한다.
 - 은하수 그림 `public/data/milky-way.jpg`는 스크립트 없이 직접 넣은 파일이다. 출처는 `ATTRIBUTION.md`에 있다.
 
 ## 자료 출처
