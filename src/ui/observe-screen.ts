@@ -53,9 +53,13 @@ const ORIENTATION_TEXT: Record<ImageOrientation, string> = {
   mirrored: '좌우가 뒤집힌 상',
   rotated180: '위아래와 좌우가 모두 뒤집힌 상',
 };
+/**
+ * 뒤집혀 보이는 상의 안내와 그 이유 한 문장(설계 9절, 9-24). 이유는 설계가 적은 사실만 쓴다: 뉴턴식은 180° 회전, 대각 거울은 좌우 반전.
+ * 바로 선 상(맨눈, 쌍안경, 바로 선 상을 주는 대각 프리즘의 굴절 망원경)은 문장이 없다. 이유 문장은 새 문구, 사용자 확인 필요.
+ */
 const ORIENTATION_NOTE: Partial<Record<ImageOrientation, string>> = {
-  mirrored: '이 망원경은 좌우가 뒤집혀 보여.',
-  rotated180: '이 망원경은 위아래와 좌우가 모두 뒤집혀 보여.',
+  mirrored: '이 망원경은 좌우가 뒤집혀 보여. 비스듬한 거울에 한 번 비쳐서 좌우가 바뀌어서 그래.',
+  rotated180: '이 망원경은 위아래와 좌우가 모두 뒤집혀 보여. 거울이 빛을 모으면서 위아래와 좌우가 함께 뒤집혀서 그래.',
 };
 const ZOOM_BUTTON: Record<Zoom, string> = { 1: '가까이 보기', 4: '더 가까이', 16: '실제 크기로' };
 

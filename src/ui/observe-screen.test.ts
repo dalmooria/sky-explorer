@@ -514,12 +514,16 @@ describe('수치', () => {
 });
 
 describe('상의 방향 안내', () => {
+  // 9-24: 뒤집혀 보이면 그 이유를 한 문장 더한다(설계 9절의 사실만: 뉴턴식은 180° 회전, 대각 거울은 좌우 반전). 바로 선 상은 문장이 없다.
+  const SCOPE_8: Equipment = { kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'starsense-8-25mm' };
+  const ROTATED = '이 망원경은 위아래와 좌우가 모두 뒤집혀 보여. 거울이 빛을 모으면서 위아래와 좌우가 함께 뒤집혀서 그래.';
   test.each([
-    [SCOPE_70, null],
+    [SCOPE_70, null], // 굴절: 바로 선 상을 주는 대각 프리즘(equipment.ts)
     [BINO, null],
     [NAKED_EYE, null],
-    [SCOPE_5SE, '이 망원경은 좌우가 뒤집혀 보여.'],
-    [SCOPE_130, '이 망원경은 위아래와 좌우가 모두 뒤집혀 보여.'],
+    [SCOPE_5SE, '이 망원경은 좌우가 뒤집혀 보여. 비스듬한 거울에 한 번 비쳐서 좌우가 바뀌어서 그래.'],
+    [SCOPE_130, ROTATED],
+    [SCOPE_8, ROTATED],
   ])('%j', (eq, want) => {
     screen.destroy(); overlays.destroy(); document.body.replaceChildren();
     build({ equipment: eq });
