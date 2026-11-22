@@ -407,7 +407,7 @@ describe('art layer in the sky scene', () => {
     expect(sv.up[2]).toBeCloseTo(wantUp.z, 9);
     expect(still.out.wanted[0]).toBe(target.file); // 정지 화면의 회전으로 고른다
     expect(still.args[4]).toEqual(before.wanted); // 살아 있는 그림을 붙들어 둔다
-    expect(still.args[5] ?? 2).toBe(2);
+    expect(still.args[5]).toBe(Infinity); // 작업 7: 정지 화면은 불러온 그림을 모두 올린다
     const stillDraw = renderer.snapshots[0];
     for (const a of stillDraw.art) expect(a.gain).toBe(ART_OPACITY * stillDraw.starGain);
 
@@ -416,7 +416,7 @@ describe('art layer in the sky scene', () => {
     const rv = restore.args[0] as { up: number[] };
     expect(rv.up[1]).toBeCloseTo(up(liveMatrix).y, 9);
     // 살아 있는 상태: 고른 것·그린 것·보관한 바이트가 그대로이고, 마지막 그리기는 살아 있는 그림 층이다.
-    expect(scene.artState()).toEqual(before);
+    expect(scene.artState()).toEqual({ ...before, pinned: still.out.wanted }); // 작업 7: 정지 화면이 고른 것을 붙든다
     const back = renderer.snapshots.at(-1)!;
     expect(back.art.map((a) => a.name).sort()).toEqual(before.drawn.map((f) => `art:${f}`).sort());
     flushFrame(t + 16);
@@ -515,5 +515,249 @@ describe('low quality', () => {
     const high = read('high');
     expect(read('low')).toEqual(high);
     expect(high.count).toBe(stars.length);
+  });
+});
+
+describe('pictures in frozen sky pictures (작업 7)', () => {
+  const sydney = PLACES.find((p) => p.id === 'sydney')!;
+  /** 살아 있는 화면: 서울에서 북쪽. 정지 화면: 시드니에서 남쪽 높이(고르는 그림이 다르다). */
+  const liveView = { azDeg: 0, altDeg: 30, fovDeg: 70 };
+  const stillReq = (art = true, place = sydney, view = { azDeg: 180, altDeg: 50, fovDeg: 70 }) =>
+    ({ place, when: night, view, options: { lines: false, names: false, art } });
+  const into = () => {
+    const c = document.createElement('canvas');
+    c.getContext = (() => ({ save() {}, restore() {}, fillRect() {}, fillText() {} })) as unknown as HTMLCanvasElement['getContext'];
+    return c;
+  };
+  let pending: Map<string, { resolve: () => void; reject: (e: Error) => void }>;
+  let failing: Set<string>;
+  let t = 0;
+  const frame = () => flushFrame((t += 16));
+  /** 걸려 있는 받기를 모두 끝낸다(실패로 정한 파일은 404). 사이사이 살아 있는 프레임을 돌린다(그 keep 이 줄을 정리한다). */
+  const finishLoads = async (rounds = 30) => {
+    for (let i = 0; i < rounds; i++) {
+      for (const [f, p] of [...pending]) {
+        pending.delete(f);
+        if (failing.has(f)) p.reject(new Error('HTTP 404'));
+        else p.resolve();
+      }
+      await settle();
+      frame();
+    }
+  };
+  const fetched = () => fetchArtImage.mock.calls.map((c) => c[0].split('/').pop()!);
+  const capture = (req = stillReq()) => {
+    renderer.snapshots.length = 0;
+    const ok = scene.captureStill(req, into());
+    return { ok, still: renderer.snapshots[0], drawn: (renderer.snapshots[0]?.art ?? []).map((a) => a.name.slice(4)) };
+  };
+  type StoreInternals = { artStore: { keep: (files: readonly string[], nowMs: number) => void } };
+  const keepCalls = () => {
+    const store = (scene as unknown as StoreInternals).artStore;
+    const real = store.keep.bind(store);
+    const calls: string[][] = [];
+    store.keep = (files, nowMs) => {
+      calls.push([...files]);
+      real(files, nowMs);
+    };
+    return calls;
+  };
+  const errorSpy = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  beforeEach(async () => {
+    pending = new Map();
+    failing = new Set();
+    t = 0;
+    fetchArtImage = vi.fn((url: string) => new Promise<RgbaImage>((res, rej) => {
+      pending.set(url.split('/').pop()!, { resolve: () => res(grey(64, 64)), reject: rej });
+    }));
+    make({ copyTo: vi.fn() });
+    scene.setArtData(ART);
+    scene.setOptions({ lines: true, names: true, art: true });
+    scene.setView(liveView);
+    frame();
+    await finishLoads();
+  });
+
+  test('setup: the still (Sydney, south) and the live view (Seoul, north) choose different pictures; the live side is loaded', () => {
+    const live = scene.artState();
+    expect(live.drawn).toEqual(live.wanted);
+    expect(live.wanted.length).toBeGreaterThan(0);
+    const c = capture();
+    expect(c.ok).toBe(true);
+    const stillOnly = scene.artState().pinned.filter((f) => !live.wanted.includes(f));
+    expect(stillOnly.length).toBeGreaterThan(2);
+  });
+
+  test('captureStill wants every picture chosen for the still\'s own conditions; pinned = those files; live state comes back exactly', () => {
+    const live = scene.artState();
+    const before = fetched().length;
+    const c = capture();
+    const s = scene.artState();
+    expect(s.pinned.length).toBeGreaterThan(0);
+    expect(s.pinned.length).toBeLessThanOrEqual(ART_MAX_DRAWN);
+    // 정지 화면의 것 가운데 살아 있는 화면에 없던 것은 모두 받기 시작했다(줄에 서 있거나 받는 중)
+    const stillOnly = s.pinned.filter((f) => !live.wanted.includes(f));
+    expect(new Set([...fetched().slice(before), ...[...pending.keys()]])).toEqual(new Set(fetched().slice(before)));
+    expect(fetched().slice(before).every((f) => stillOnly.includes(f))).toBe(true);
+    // 그린 것은 이미 불러온 것뿐(겹치는 살아 있는 그림)
+    expect(c.drawn.every((f) => live.wanted.includes(f))).toBe(true);
+    expect({ on: s.on, wanted: s.wanted, drawn: s.drawn }).toEqual({ on: live.on, wanted: live.wanted, drawn: live.drawn });
+    const back = renderer.snapshots.at(-1)!;
+    expect(back.art.map((a) => a.name.slice(4)).sort()).toEqual([...live.drawn].sort());
+  });
+
+  test('pinned files stay queued while live frames run, load, and the next still uploads ALL of them in one call (more than 2)', async () => {
+    const live = scene.artState();
+    capture();
+    const pinned = scene.artState().pinned;
+    const stillOnly = pinned.filter((f) => !live.wanted.includes(f));
+    expect(stillOnly.length).toBeGreaterThan(2);
+    for (let i = 0; i < 5; i++) frame(); // 살아 있는 프레임의 keep 이 붙든 파일을 줄에서 빼지 않는다
+    await finishLoads();
+    expect(new Set(fetched())).toEqual(new Set([...live.wanted, ...pinned]));
+    const c = capture();
+    expect(c.drawn.sort()).toEqual([...pinned].sort());
+    // 살아 있는 화면은 그대로
+    expect(scene.artState().drawn).toEqual(live.drawn);
+  });
+
+  test('every keep call — the still, the restore and later live frames — lists live wanted ∪ pinned', async () => {
+    const live = scene.artState().wanted;
+    const calls = keepCalls();
+    capture();
+    const pinned = scene.artState().pinned;
+    const both = new Set([...live, ...pinned]);
+    frame();
+    frame();
+    await finishLoads(3);
+    expect(calls.length).toBeGreaterThan(3);
+    for (const c of calls) expect(new Set(c)).toEqual(both);
+    // 그림을 끈 살아 있는 프레임(낮과 같은 길)도 붙든 것은 놓지 않는다
+    scene.setOptions({ lines: true, names: true, art: false });
+    calls.length = 0;
+    frame();
+    expect(calls.map((c) => new Set(c))).toEqual([new Set(pinned)]);
+  });
+
+  test('the pinned list is replaced on every capture, never accumulated', () => {
+    capture();
+    const first = scene.artState().pinned;
+    capture(stillReq(true, seoul, { azDeg: 90, altDeg: 20, fovDeg: 40 }));
+    const second = scene.artState().pinned;
+    expect(second).not.toEqual(first);
+    expect(second.length).toBeLessThanOrEqual(ART_MAX_DRAWN);
+    expect(second.some((f) => first.includes(f) && !second.includes(f))).toBe(false);
+    capture(stillReq(true, seoul, { azDeg: 90, altDeg: 20, fovDeg: 40 }));
+    expect(scene.artState().pinned).toEqual(second);
+  });
+
+  test('emptied by a capture with art off, by a failed capture and by releaseStillArt()', () => {
+    capture();
+    expect(scene.artState().pinned.length).toBeGreaterThan(0);
+    capture(stillReq(false));
+    expect(scene.artState().pinned).toEqual([]);
+
+    capture();
+    expect(scene.artState().pinned.length).toBeGreaterThan(0);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    make({ copyTo: () => { throw new Error('copy failed'); } });
+    scene.setArtData(ART);
+    scene.setOptions({ lines: true, names: true, art: true });
+    scene.setView(liveView);
+    frame();
+    expect(capture().ok).toBe(false);
+    expect(scene.artState().pinned).toEqual([]);
+    warn.mockRestore();
+
+    make({ copyTo: vi.fn() });
+    scene.setArtData(ART);
+    scene.setOptions({ lines: true, names: true, art: true });
+    scene.setView(liveView);
+    frame();
+    capture();
+    expect(scene.artState().pinned.length).toBeGreaterThan(0);
+    scene.releaseStillArt();
+    expect(scene.artState().pinned).toEqual([]);
+  });
+
+  test('pinned pictures are not released after the idle time; after releaseStillArt() they are, and only live pictures stay', async () => {
+    const liveBytes = scene.artState().bytes;
+    capture();
+    await finishLoads();
+    const withPinned = scene.artState().bytes;
+    expect(withPinned).toBeGreaterThan(liveBytes);
+    t += 11_000;
+    frame();
+    expect(scene.artState().bytes).toBe(withPinned);
+    scene.releaseStillArt();
+    frame();
+    t += 11_000;
+    frame();
+    expect(scene.artState().bytes).toBe(liveBytes);
+    expect(scene.artState().drawn).toEqual(scene.artState().wanted);
+  });
+
+  test('stillArtPinned(file) answers membership in the pinned list', () => {
+    capture();
+    const pinned = scene.artState().pinned;
+    expect(pinned.every((f) => scene.stillArtPinned(f))).toBe(true);
+    const other = ART.items.map((i) => i.file).find((f) => !pinned.includes(f))!;
+    expect(scene.stillArtPinned(other)).toBe(false);
+    scene.releaseStillArt();
+    expect(pinned.some((f) => scene.stillArtPinned(f))).toBe(false);
+  });
+
+  test('onArtLoaded fires once per successful load of a pinned file; a 404 fires nothing; a retake of loaded files fires nothing', async () => {
+    const err = errorSpy();
+    const live = scene.artState().wanted;
+    capture();
+    const pinned = scene.artState().pinned;
+    const stillOnly = pinned.filter((f) => !live.includes(f));
+    failing.add(stillOnly[0]);
+    const loaded: string[] = [];
+    scene.onArtLoaded((f) => loaded.push(f));
+    await finishLoads();
+    expect([...loaded].sort()).toEqual(stillOnly.slice(1).sort());
+    loaded.length = 0;
+    const n = fetched().length;
+    const c = capture();
+    await finishLoads();
+    expect(loaded).toEqual([]);
+    expect(fetched().length).toBe(n); // 404 의 파일도 붙들려 있는 동안은 다시 받지 않는다
+    expect(c.drawn.sort()).toEqual(pinned.filter((f) => f !== stillOnly[0]).sort());
+    err.mockRestore();
+  });
+
+  test('context loss while pinned pictures load, then the real restore path: pinned list and store survive; the next still has all of them', async () => {
+    const live = scene.artState();
+    capture();
+    const pinned = scene.artState().pinned;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    // 잃은 동안 받기가 끝나고, 비교가 다시 찍으려 해도 던지지 않는다
+    await finishLoads();
+    expect(() => capture()).not.toThrow();
+    expect(capture().ok).toBe(false);
+    expect(scene.artState().pinned).toEqual(pinned);
+    const bytes = scene.artState().bytes;
+    expect(bytes).toBeGreaterThan(live.bytes);
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(scene.artState().pinned).toEqual(pinned);
+    expect(scene.artState().bytes).toBe(bytes);
+    const n = fetched().length;
+    const c = capture();
+    expect(c.ok).toBe(true);
+    expect(c.drawn.sort()).toEqual([...pinned].sort());
+    for (let i = 0; i < 20; i++) frame();
+    expect(scene.artState().drawn).toEqual(live.drawn); // 살아 있는 그림도 돌아온다
+    expect(fetched().length).toBe(n); // 다시 받지 않는다
+  });
+
+  test('dispose while pinned pictures load does not throw; late loads are ignored', async () => {
+    capture();
+    expect(() => scene.dispose()).not.toThrow();
+    await finishLoads();
+    expect(scene.artState().pinned).toEqual([]);
+    expect(scene.artState().bytes).toBe(0);
   });
 });

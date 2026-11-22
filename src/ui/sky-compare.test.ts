@@ -106,6 +106,11 @@ function setup(opts: {
   const captures: StillRequest[] = [];
   const restored = new Set<() => void>();
   const sceneState = { result: true };
+  /** 장면이 붙들어 둔 파일(마지막 정지 화면이 고른 것)과 그림 받기를 듣는 쪽 */
+  const pinned = new Set<string>();
+  const artLoaded = new Set<(file: string) => void>();
+  /** releaseStillArt 을 부른 횟수(잠금의 순서를 보는 log 와 따로 센다) */
+  const artReleases = { n: 0 };
   const scene = {
     captureStill(req: StillRequest, into: HTMLCanvasElement) {
       log.push('captureStill');
@@ -120,6 +125,19 @@ function setup(opts: {
       restored.add(l);
       return () => void restored.delete(l);
     },
+    onArtLoaded(l: (file: string) => void) {
+      artLoaded.add(l);
+      return () => void artLoaded.delete(l);
+    },
+    stillArtPinned: (file: string) => pinned.has(file),
+    releaseStillArt() {
+      artReleases.n++;
+      pinned.clear();
+    },
+  };
+  /** 장면이 그림 한 장을 다 받았다 */
+  const loadArt = (file: string) => {
+    for (const l of [...artLoaded]) l(file);
   };
   let options: SkyOptions = { lines: true, names: false, art: false };
   const controls = {
@@ -211,7 +229,7 @@ function setup(opts: {
   const statusLine = () => slot.querySelector<HTMLElement>('.sc-state')!.textContent;
   const result = () => slot.querySelector<HTMLElement>('[role="status"]')!.textContent;
   return {
-    sc, log, store, explorer, scene, sceneState, captures, restored, controls,
+    sc, log, store, explorer, scene, sceneState, captures, restored, controls, pinned, artLoaded, loadArt, artReleases,
     setOptions: (o: SkyOptions) => (options = o), ov, setScreen, added, journalState, frames, clock, container, slot, journal, stored, journalListeners,
     counts, advance, settle, buttons, button, lines, statusLine, result,
   };
@@ -1354,5 +1372,131 @@ describe('sky compare: 그림(art) 은 저장할 때 두 쪽에 같게', () => {
     s.sc.start('sameSubject', ORION, frozen);
     expect(s.captures[0].options).toStrictEqual({ lines: true, names: true, art: false });
     expect(s.sc.snapshot()!.a.options).toStrictEqual({ lines: true, names: true });
+  });
+});
+
+describe('sky compare: pictures that finish loading (작업 7)', () => {
+  const art = (s: ReturnType<typeof setup>) => s.setOptions({ lines: true, names: true, art: true });
+
+  test('a pinned picture that finishes loading schedules one retake through the 100 ms rule, with the same still request', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameSubject', ORION);
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    const n = s.captures.length;
+    const last = s.captures.at(-1)!;
+    s.pinned.add('orion.webp');
+    s.advance(10); // 마지막 찍기에서 100ms 가 지나지 않았다
+    s.loadArt('orion.webp');
+    expect(s.captures).toHaveLength(n); // 듣는 함수 안에서 찍지 않는다
+    s.advance(16);
+    expect(s.captures).toHaveLength(n); // 100ms 규칙
+    s.settle();
+    expect(s.captures).toHaveLength(n + 1);
+    expect(s.captures.at(-1)).toStrictEqual(last); // 같은 정지 화면(장소·순간·시선·표시 설정)
+  });
+
+  test('many loads within the window → one retake (coalesced)', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    const n = s.captures.length;
+    for (const f of ['a.webp', 'b.webp', 'c.webp', 'd.webp']) s.pinned.add(f);
+    for (const f of ['a.webp', 'b.webp', 'c.webp', 'd.webp']) s.loadArt(f);
+    s.settle();
+    expect(s.captures).toHaveLength(n + 1);
+    // 다시 찍기 뒤에 더 받을 것이 없으면 아무것도 걸리지 않는다
+    s.settle();
+    expect(s.frames.size).toBe(0);
+    expect(s.captures).toHaveLength(n + 1);
+  });
+
+  test('a loaded file that is not pinned (only the live side wanted it) does not retake', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    const n = s.captures.length;
+    s.loadArt('live-only.webp');
+    s.settle();
+    expect(s.captures).toHaveLength(n);
+  });
+
+  test('stop releases the still art once and stops listening; a load after stop captures nothing and does not throw', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameSubject', ORION);
+    s.pinned.add('orion.webp');
+    expect(s.artLoaded.size).toBe(1);
+    s.sc.stop();
+    expect(s.artReleases.n).toBe(1);
+    expect(s.pinned.size).toBe(0);
+    expect(s.artLoaded.size).toBe(0);
+    const n = s.captures.length;
+    expect(() => s.loadArt('orion.webp')).not.toThrow();
+    s.settle();
+    expect(s.captures).toHaveLength(n);
+  });
+
+  test('stop while a load-triggered retake is pending: nothing is captured afterwards', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameSubject', ORION);
+    s.pinned.add('orion.webp');
+    s.loadArt('orion.webp');
+    const n = s.captures.length;
+    s.sc.stop();
+    s.settle();
+    expect(s.captures).toHaveLength(n);
+  });
+
+  test('a start that throws releases the still art too', () => {
+    const s = make();
+    s.scene.captureStill = () => {
+      throw new Error('boom');
+    };
+    expect(() => s.sc.start('sameSubject', ORION)).toThrow('boom');
+    expect(s.artReleases.n).toBe(1);
+    expect(s.artLoaded.size).toBe(0);
+  });
+
+  test('a load while a screen is open waits for the screen to close (one capture then)', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    const n = s.captures.length;
+    s.setScreen(true);
+    s.pinned.add('a.webp');
+    s.loadArt('a.webp');
+    s.settle();
+    expect(s.captures).toHaveLength(n);
+    s.setScreen(false);
+    s.settle();
+    expect(s.captures).toHaveLength(n + 1);
+  });
+
+  test('options changed (art on → off) retakes as before; the capture carries art: false', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameDirection', SKY);
+    s.advance(1000);
+    s.setOptions({ lines: true, names: true, art: false });
+    s.sc.optionsChanged();
+    s.settle();
+    expect(s.captures.at(-1)!.options).toStrictEqual({ lines: true, names: true, art: false });
+  });
+
+  test('saving while pinned pictures are still loading is allowed', () => {
+    const s = make();
+    art(s);
+    s.sc.start('sameDirection', SKY);
+    s.pinned.add('a.webp'); // 아직 받는 중
+    s.store.setPlace(SYDNEY);
+    s.settle();
+    s.button('도감에 기록')!.click();
+    expect(s.added).toHaveLength(1);
   });
 });

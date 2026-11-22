@@ -71,6 +71,9 @@ export type AppScene = Pick<
   | 'captureStill'
   | 'setSteadyView'
   | 'onRestored'
+  | 'onArtLoaded'
+  | 'stillArtPinned'
+  | 'releaseStillArt'
 >;
 
 export interface AppDeps {

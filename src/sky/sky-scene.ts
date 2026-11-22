@@ -218,6 +218,12 @@ export class SkyScene {
   private artData: ArtData | null = null;
   /** 마지막 살아 있는 그리기에서 고르고 그린 그림. */
   private artLive: ArtFrame = { wanted: [], drawn: [] };
+  /**
+   * 붙들어 둔 그림: 마지막 정지 화면이 고른 파일들(ART_MAX_DRAWN 장까지). 찍을 때마다 바꾸고(쌓지 않는다),
+   * 그림을 끄고 찍거나, 찍기가 깨지거나, releaseStillArt() 에서 비운다. 컨텍스트를 잃어 찍지 못한 것은 비우지 않는다.
+   * 모든 keep(살아 있는 그리기와 정지 화면)에 함께 들어가므로 줄에서 빠지지 않고, 다 받아지며, 붙들린 동안 버려지지 않는다.
+   */
+  private artPinned: string[] = [];
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -393,9 +399,11 @@ export class SkyScene {
       layers.lines.object.visible = options.lines;
       orientCamera(this.camera, view);
       // 그림은 살아 있는 그리기와 같은 길로: 정지 화면의 회전과 밝기 계수. 살아 있는 그림을 놓지 않게 함께 keep 한다.
-      this.artLayer.update(this.artView(), options.art, layers.stars.gain(), this.clockSec * 1000, this.artLive.wanted);
+      // 이미 불러온 것은 이 한 번에 모두 올린다(상한 없음). 고른 것은 붙들어 두고(되돌리는 keep 보다 먼저), 다 받아지면 비교가 다시 찍는다.
+      const stillArt = this.artLayer.update(this.artView(), options.art, layers.stars.gain(), this.clockSec * 1000, this.artLive.wanted, Infinity);
+      this.artPinned = options.art ? stillArt.wanted : [];
       this.renderer.render(this.scene, this.camera);
-      if (this.glLost()) return false;
+      if (this.glLost()) return false; // 컨텍스트를 잃었다: 붙든 것은 두고, 되살아난 뒤 다시 찍는다
       into.width = this.canvas.width;
       into.height = this.canvas.height;
       this.copyTo(this.canvas, into);
@@ -405,6 +413,7 @@ export class SkyScene {
       this.drawStillLabels(ctx, sky, options);
       ok = true;
     } catch (err) {
+      this.artPinned = [];
       console.warn('하늘의 정지 화면을 만들지 못했어요.', err);
     } finally {
       this.restoreLive(visible);
@@ -443,14 +452,28 @@ export class SkyScene {
     this.artLayer.setData(data);
   }
 
-  /** 별자리 그림 한 장을 다 받았을 때. 그리기 루프가 도는 동안에는 다음 프레임에 보인다. 푸는 함수를 돌려준다. */
+  /**
+   * 별자리 그림 한 장을 다 받았을 때(받기에 성공할 때마다 한 번, 파일 이름). 실패한 받기(404 따위)는 알리지 않는다.
+   * 이미 받은 그림을 다시 쓰는 것(다시 찍기)은 알리지 않는다. 버려졌다가 다시 받은 그림은 다시 알린다.
+   * 그리기 루프가 도는 동안에는 다음 프레임에 보인다. 푸는 함수를 돌려준다.
+   */
   onArtLoaded(listener: (file: string) => void): () => void {
     return this.artLayer.onLoaded(listener);
   }
 
-  /** 별자리 그림의 지금 상태(`?debug=1` 과 테스트용). pinned 는 아직 없다(정지 화면이 붙들기 시작하면 채운다). */
+  /** 그 파일이 마지막 정지 화면이 고른(붙들어 둔) 그림인가. 하늘 비교가 onArtLoaded 에서 다시 찍을지 정한다. */
+  stillArtPinned(file: string): boolean {
+    return this.artPinned.includes(file);
+  }
+
+  /** 붙들어 둔 그림을 놓는다(하늘 비교를 그만둘 때). 다음 살아 있는 그리기부터 살아 있는 그림만 keep 한다. */
+  releaseStillArt(): void {
+    this.artPinned = [];
+  }
+
+  /** 별자리 그림의 지금 상태(`?debug=1` 과 테스트용). pinned 는 마지막 정지 화면이 고른 파일들. */
   artState(): { on: boolean; wanted: string[]; drawn: string[]; bytes: number; pinned: string[] } {
-    return { on: this.options.art, wanted: [...this.artLive.wanted], drawn: [...this.artLive.drawn], bytes: this.artStore.bytes(), pinned: [] };
+    return { on: this.options.art, wanted: [...this.artLive.wanted], drawn: [...this.artLive.drawn], bytes: this.artStore.bytes(), pinned: [...this.artPinned] };
   }
 
   /**
@@ -552,6 +575,7 @@ export class SkyScene {
     this.artLayer.dispose();
     this.skyGroup.remove(this.artLayer.group);
     this.artLive = { wanted: [], drawn: [] };
+    this.artPinned = [];
     this.renderer.dispose();
   }
 
@@ -835,7 +859,7 @@ export class SkyScene {
   /** maxUploads: 정지 화면 뒤에 살아 있는 상태를 되돌릴 때는 0(한 번의 captureStill 안에서 텍스처를 더 만들지 않는다). */
   private updateLiveArt(maxUploads?: number): void {
     if (!this.layers) return;
-    this.artLive = this.artLayer.update(this.artView(), this.options.art, this.layers.stars.gain(), this.clockSec * 1000, [], maxUploads);
+    this.artLive = this.artLayer.update(this.artView(), this.options.art, this.layers.stars.gain(), this.clockSec * 1000, this.artPinned, maxUploads);
   }
 
   private renderNow(): void {

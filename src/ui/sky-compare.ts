@@ -69,7 +69,11 @@ export interface SkyCompareDeps {
   setActive(on: boolean): void;
   store: ConditionStore;
   explorer: Pick<Explorer, 'state' | 'setView' | 'lockLook' | 'setModeLocked' | 'onView'>;
-  scene: Pick<SkyScene, 'captureStill' | 'setSteadyView' | 'onRestored'>;
+  /**
+   * 정지 화면의 그림(작업 7): 장면이 마지막 정지 화면이 고른 그림을 붙들어 둔다. 그 가운데 한 장을 다 받으면(onArtLoaded, stillArtPinned)
+   * 같은 정지 화면을 한 번 다시 찍는다(100ms 규칙 안에서 모아서). 비교를 그만두면(시작이 깨져도) releaseStillArt.
+   */
+  scene: Pick<SkyScene, 'captureStill' | 'setSteadyView' | 'onRestored' | 'onArtLoaded' | 'stillArtPinned' | 'releaseStillArt'>;
   setViewButtonEnabled(on: boolean): void;
   controls: Pick<Controls, 'options' | 'setPlaybackLocked'>;
   sky: SkyData;
@@ -565,6 +569,10 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
       ss.offs.push(scene.onRestored(() => {
         if (session === ss) requestCapture();
       }));
+      // 붙든 그림이 다 받아지면 같은 정지 화면을 다시 찍는다. 다시 찍기는 받은 그림을 쓰기만 하므로 알림이 다시 오지 않는다(되풀이 없음).
+      ss.offs.push(scene.onArtLoaded((file) => {
+        if (session === ss && scene.stillArtPinned(file)) requestCapture();
+      }));
       ss.offs.push(deps.journal.subscribe(() => onJournalChanged(ss)));
 
       captureNow();
@@ -590,6 +598,7 @@ export function createSkyCompare(deps: SkyCompareDeps): SkyCompare {
     deps.setActive(false);
     deps.slot.replaceChildren();
     stillCanvas.hidden = true;
+    scene.releaseStillArt();
   }
   /** 멈춤과 깨진 시작이 함께 쓰는 정리. s 가 null 이면(세션을 만들기 전에 깨졌다) 잠금만 푼다. */
   function teardown(s: Session | null): void {

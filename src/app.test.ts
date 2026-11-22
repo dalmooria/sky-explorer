@@ -70,6 +70,9 @@ function fakeScene() {
     captureStill: vi.fn(() => true),
     setSteadyView: vi.fn(),
     onRestored: vi.fn(() => () => {}),
+    onArtLoaded: vi.fn(() => () => {}),
+    stillArtPinned: vi.fn(() => false),
+    releaseStillArt: vi.fn(),
   };
   return { scene: scene as unknown as AppScene & typeof scene, frame: (dtMs = 16, n = 1) => { for (let i = 0; i < n; i++) for (const l of [...listeners]) l(dtMs); } };
 }
@@ -2556,6 +2559,26 @@ describe('createApp: 다시 보기와 두 기록 나란히 (task 17)', () => {
     click(journalBtn('다시 보기', phase4.id)!);
     expect(app.controls.options()).toStrictEqual({ lines: false, names: true, art: false });
     expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: false, names: true, art: false });
+  });
+
+  test('replaying a sky comparison record with art: true turns art on and both stills ask for pictures; a Phase 4 comparison turns it off (작업 7)', () => {
+    const withArt = skyRec();
+    withArt.a.options = { lines: true, names: false, art: true };
+    withArt.b.options = { lines: true, names: false, art: true };
+    app.replay(withArt);
+    expect(app.skyCompare!.active()).toBe(true);
+    expect(app.controls.options().art).toBe(true);
+    expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: true });
+    const captureOptions = () => (fake.scene.captureStill.mock.calls.at(-1) as unknown as [{ options: { art: boolean } }])[0].options;
+    expect(captureOptions().art).toBe(true);
+    // 기록이 고른 쪽으로 다시 보기를 바꾸면 앞의 비교는 그만두고 붙든 그림을 놓는다
+    const released = fake.scene.releaseStillArt.mock.calls.length;
+    app.replay(skyRec()); // 4단계 기록(art 없음)
+    expect(fake.scene.releaseStillArt.mock.calls.length).toBe(released + 1);
+    expect(app.controls.options().art).toBe(false);
+    expect(captureOptions().art).toBe(false);
+    app.skyCompare!.stop();
+    expect(fake.scene.releaseStillArt.mock.calls.length).toBe(released + 2);
   });
 
   test('the journal shows "다시 보기" on every record and "이전 기록과 나란히" on the newer observation of a target', () => {
