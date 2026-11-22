@@ -80,8 +80,17 @@ export function reach(starts) {
   return { files: [...files].map(rel), packages: [...packages], dom: [...dom], edges };
 }
 
+/** dir 와 그 아래 모든 폴더의 소스(.ts, 시험 제외). */
 const sourcesIn = (dir) =>
-  fs.readdirSync(path.join(ROOT, dir)).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts')).map((n) => path.join(ROOT, dir, n));
+  fs
+    .readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+    .flatMap((d) =>
+      d.isDirectory()
+        ? sourcesIn(`${dir}/${d.name}`)
+        : d.name.endsWith('.ts') && !d.name.endsWith('.test.ts')
+          ? [path.join(ROOT, dir, d.name)]
+          : [],
+    );
 
 const forbidden = (g) => ({
   screen: g.files.filter((f) => f.startsWith('src/ui/') || f.startsWith('src/sky/')),
