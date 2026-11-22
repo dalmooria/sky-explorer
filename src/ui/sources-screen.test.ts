@@ -8,8 +8,8 @@ let overlays: Overlays;
 let screen: SourcesScreen;
 let trigger: HTMLButtonElement;
 
-function make(excluded: number) {
-  screen = createSourcesScreen({ container: document.body, overlays, excludedArtCount: excluded, returnFocus: () => trigger.focus() });
+function make(excluded: number, shipped = 76) {
+  screen = createSourcesScreen({ container: document.body, overlays, artCounts: { shipped: excluded > 0 ? shipped : 0, excluded }, returnFocus: () => trigger.focus() });
 }
 beforeEach(() => {
   trigger = document.createElement('button');
@@ -117,25 +117,47 @@ describe('sources screen', () => {
   test('the excluded-illustration sentence uses the count; with 0 it is absent', () => {
     make(9);
     screen.open();
-    expect(root().textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(root().textContent).toContain('원본의 별자리 그림 85장 가운데 9장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.');
   });
 
   test('a count getter is read each time the screen opens (the alignment data can arrive later)', () => {
     let n = 0;
-    screen = createSourcesScreen({ container: document.body, overlays, excludedArtCount: () => n, returnFocus: () => trigger.focus() });
+    screen = createSourcesScreen({ container: document.body, overlays, artCounts: () => ({ shipped: 76, excluded: n }), returnFocus: () => trigger.focus() });
     screen.open();
-    expect(root().textContent).not.toContain('어린이에게 맞지 않아');
+    expect(root().textContent).not.toContain('까닭은 저장소의 검토표');
     screen.close();
     n = 9;
     screen.open();
-    expect(root().textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(root().textContent).toContain('원본의 별자리 그림 85장 가운데 9장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.');
     expect(root().querySelectorAll('.ss-excluded')).toHaveLength(1);
+  });
+
+  test('the sentence states only the two counts: total = shipped + excluded, and no reason', () => {
+    make(2, 10);
+    screen.open();
+    expect(root().querySelector('.ss-excluded')!.textContent).toBe('원본의 별자리 그림 12장 가운데 2장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.');
+    expect(root().textContent).not.toContain('어린이');
+  });
+
+  test('the "자세히" buttons have unique accessible names "<item name> 자세히" and keep aria-expanded/aria-controls working', () => {
+    make(9);
+    screen.open();
+    const labels = items().map((i) => detailBtn(i).getAttribute('aria-label'));
+    expect(new Set(labels).size).toBe(SOURCES.length);
+    items().forEach((i, k) => {
+      const b = detailBtn(i);
+      expect(b.getAttribute('aria-label')).toBe(`${SOURCES[k].nameKo} 자세히`);
+      expect(b.textContent).toBe('자세히');
+      click(b);
+      expect(b.getAttribute('aria-expanded')).toBe('true');
+      expect(document.getElementById(b.getAttribute('aria-controls')!)!.hidden).toBe(false);
+    });
   });
 
   test('with 0 excluded the sentence is absent', () => {
     make(0);
     screen.open();
-    expect(root().textContent).not.toContain('어린이에게 맞지 않아');
+    expect(root().textContent).not.toContain('까닭은 저장소의 검토표');
   });
 
   test('"닫기" and Escape close it and focus returns to the trigger', () => {

@@ -598,7 +598,7 @@ export function createApp(deps: AppDeps): App {
   const sourcesScreen = createSourcesScreen({
     container,
     overlays: ov,
-    excludedArtCount: () => artExcludedCount() ?? 0,
+    artCounts: () => (artData && artData !== 'loading' ? { shipped: artData.items.length, excluded: artData.excludedCount } : { shipped: 0, excluded: 0 }),
     returnFocus: () => hud.menuButton.focus(),
   });
   disposers.push(() => sourcesScreen.destroy());

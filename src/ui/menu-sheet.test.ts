@@ -70,7 +70,7 @@ describe('menu sheet', () => {
     expect(btn('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('false');
   });
 
-  test('the three toggles act like before, update their pressed state and do not close the menu', () => {
+  test('the toggles 별자리 이름, 별자리 선 and 올려다보면 하늘 보기 act like before (별자리 그림 is tested below), update their pressed state and do not close the menu', () => {
     menu.open();
     click(btn('별자리 이름'));
     expect(controls.setOptions).toHaveBeenLastCalledWith({ lines: true, names: true, art: false });

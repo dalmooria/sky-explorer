@@ -12,11 +12,19 @@ export interface SourcesScreen {
   destroy(): void;
 }
 
+export interface ArtCounts {
+  shipped: number;
+  excluded: number;
+}
+
 export interface SourcesScreenDeps {
   container: HTMLElement;
   overlays: Pick<Overlays, 'register'>;
-  /** 어린이에게 맞지 않아 넣지 않은 별자리 그림의 수(정렬 자료의 excludedCount, 못 불러왔으면 0). 함수면 열 때마다 읽는다(정렬 자료가 늦게 올 수 있다). */
-  excludedArtCount: number | (() => number);
+  /**
+   * 별자리 그림의 수: 앱에 실은 장수(정렬 자료의 items.length)와 넣지 않은 장수(excludedCount). 자료가 없으면 둘 다 0.
+   * 함수면 열 때마다 읽는다(정렬 자료가 늦게 올 수 있다).
+   */
+  artCounts: ArtCounts | (() => ArtCounts);
   /** 사용자가 닫았을 때(닫기, Escape) 초점을 돌려줄 곳: "메뉴" 단추. 다른 화면이 밀어낸 때는 옮기지 않는다. */
   returnFocus?: () => void;
 }
@@ -51,6 +59,7 @@ export function createSourcesScreen(deps: SourcesScreenDeps): SourcesScreen {
     const li = el('li', 'ss-item');
     const detailsId = `${uid}-d${i}`;
     const more = button('ctl-btn ss-more', '자세히');
+    more.setAttribute('aria-label', `${s.nameKo} 자세히`);
     more.setAttribute('aria-expanded', 'false');
     more.setAttribute('aria-controls', detailsId);
     const details = div('ss-details');
@@ -82,9 +91,10 @@ export function createSourcesScreen(deps: SourcesScreenDeps): SourcesScreen {
   const excluded = el('p', 'ss-excluded');
   scroll.append(excluded);
   const syncExcluded = () => {
-    const n = typeof deps.excludedArtCount === 'function' ? deps.excludedArtCount() : deps.excludedArtCount;
+    const { shipped, excluded: n } = typeof deps.artCounts === 'function' ? deps.artCounts() : deps.artCounts;
     excluded.hidden = !(n > 0);
-    excluded.textContent = n > 0 ? `별자리 그림 ${n}장은 어린이에게 맞지 않아 넣지 않았어.` : '';
+    // 장수만 말한다: 까닭은 저장소의 검토표(tools/constellation-art-review.json)에 있고, 이 화면은 풀이하지 않는다.
+    excluded.textContent = n > 0 ? `원본의 별자리 그림 ${shipped + n}장 가운데 ${n}장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.` : '';
   };
   syncExcluded();
 

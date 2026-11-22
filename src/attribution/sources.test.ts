@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import attribution from '../../ATTRIBUTION.md?raw';
+import artData from '../../public/data/constellation-art.v1.json';
 import { NOT_IN_APP, NOTES_KO, SOURCES } from './sources';
 
 /** ATTRIBUTION.md 의 표의 줄(머리줄과 구분줄은 뺀다)과 그 줄의 id. */
@@ -77,6 +78,15 @@ describe('ATTRIBUTION.md ↔ SOURCES', () => {
     expect(f.changesKo).toBe('바꾸지 않았어.');
     expect(cellsOf('galmuri-font')[4]).toMatch(/^없음/);
     expect(cellsOf('galmuri-font')[0]).toContain('Galmuri11');
+  });
+
+  test('the number of illustrations in the item text equals the shipped data and the files on disk', () => {
+    const art = SOURCES.find((s) => s.id === 'constellation-art')!;
+    const n = Number(/(\d+)장/.exec(art.nameKo)![1]);
+    expect(n).toBe((artData as { items: unknown[] }).items.length);
+    const files = Object.keys(import.meta.glob('../../public/data/art/*.webp'));
+    expect(files).toHaveLength(n);
+    expect(rowOf('constellation-art')).toContain(`별자리 그림 ${n}장`);
   });
 
   test('NOTES_KO are the four fixed sentences', () => {

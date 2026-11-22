@@ -1131,6 +1131,9 @@ describe('createApp: observe screen (task 10)', () => {
   });
 });
 
+/** 정렬 자료의 그림 n장(모양만 맞춘 것). */
+const shippedArt = (n: number) => Array.from({ length: n }, (_, i) => ({ iau: `T${i}`, file: `t${i}.webp`, pixel: [1, 1] as [number, number], anchors: [] }));
+
 describe('createApp: menu, activity bar and toast (task 11)', () => {
   beforeEach(() => start());
   const menuBtn = () => byText('메뉴', q('.ctl-top-right'));
@@ -1240,14 +1243,14 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     Object.defineProperty(canvas, 'clientWidth', { value: 800 });
     Object.defineProperty(canvas, 'clientHeight', { value: 400 });
     document.body.append(canvas);
-    start({}, { art: { items: [], excludedCount: 9 } });
+    start({}, { art: { items: shippedArt(76), excludedCount: 9 } });
     openMenu();
     click(inMenu('자료 출처'));
-    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(q('.sources-screen').textContent).toContain('원본의 별자리 그림 85장 가운데 9장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.');
     expect(q('.ss-excluded').hidden).toBe(false);
     app.sourcesScreen.close();
     app.sourcesScreen.open();
-    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(q('.sources-screen').textContent).toContain('원본의 별자리 그림 85장 가운데 9장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.');
   });
 
   test('the sources screen updates when the alignment data arrives while it is open, after reopening', () => {
@@ -1260,17 +1263,17 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     document.body.append(canvas);
     start({}, { art: 'loading' });
     app.sourcesScreen.open();
-    expect(q('.sources-screen').textContent).not.toContain('어린이에게 맞지 않아');
-    app.setArtData({ items: [], excludedCount: 9 });
+    expect(q('.sources-screen').textContent).not.toContain('까닭은 저장소의 검토표');
+    app.setArtData({ items: shippedArt(76), excludedCount: 9 });
     app.sourcesScreen.close();
     app.sourcesScreen.open();
-    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(q('.sources-screen').textContent).toContain('원본의 별자리 그림 85장 가운데 9장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.');
   });
 
   test('the sources screen shows the excluded-illustration sentence only when the count is above 0', () => {
     openMenu();
     click(inMenu('자료 출처'));
-    expect(q('.sources-screen').textContent).not.toContain('어린이에게 맞지 않아'); // 시험의 앱은 그림 자료 없이 뜬다(0장)
+    expect(q('.sources-screen').textContent).not.toContain('까닭은 저장소의 검토표'); // 시험의 앱은 그림 자료 없이 뜬다(0장)
   });
 
   test('the menu does not open while a screen or a modal is open', () => {
@@ -3911,7 +3914,7 @@ describe('createApp: constellation illustrations (phase 5 task 6)', () => {
   });
 
   test('loaded alignment data: the switch turns the illustrations on and off; the excluded count is on the app', () => {
-    start({}, { art: { items: [], excludedCount: 9 } });
+    start({}, { art: { items: shippedArt(76), excludedCount: 9 } });
     expect(app.artExcludedCount).toBe(9);
     openMenu();
     click(inMenu('별자리 그림'));
@@ -3953,14 +3956,14 @@ describe('createApp: constellation illustrations (phase 5 task 6)', () => {
     click(inMenu('별자리 이름'));
     expect(app.controls.options().names).toBe(false);
     app.menu.close();
-    app.setArtData({ items: [], excludedCount: 9 });
+    app.setArtData({ items: shippedArt(76), excludedCount: 9 });
     expect(app.artExcludedCount).toBe(9);
     expect(app.controls.options().art).toBe(true);
     expect(fake.scene.setOptions).toHaveBeenLastCalledWith({ lines: true, names: false, art: true });
     openMenu();
     expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true');
     click(inMenu('자료 출처'));
-    expect(q('.sources-screen').textContent).toContain('별자리 그림 9장은 어린이에게 맞지 않아 넣지 않았어.');
+    expect(q('.sources-screen').textContent).toContain('원본의 별자리 그림 85장 가운데 9장은 넣지 않았어. 까닭은 저장소의 검토표에 적혀 있어.');
   });
 
   test('alignment data that fails after loading: the switch still shows the toast and stays off; the sources screen has no count', () => {
@@ -3972,14 +3975,14 @@ describe('createApp: constellation illustrations (phase 5 task 6)', () => {
     expect(q('.toast').textContent).toBe(ART_LOAD_FAIL_TEXT);
     expect(app.controls.options().art).toBe(false);
     click(inMenu('자료 출처'));
-    expect(q('.sources-screen').textContent).not.toContain('어린이에게 맞지 않아');
+    expect(q('.sources-screen').textContent).not.toContain('까닭은 저장소의 검토표');
   });
 });
 
 describe('createApp: the illustration option while its alignment data loads (fix wave B 1)', () => {
   const inMenu = (text: string) => byText(text, q('.menu-sheet'));
   const openMenu = () => click(byText('메뉴', q('.ctl-top-right')));
-  const DATA = { items: [], excludedCount: 9 };
+  const DATA = { items: shippedArt(76), excludedCount: 9 };
   let sky: SkyData;
   beforeEach(async () => {
     sky ??= await loadSkyData((async (input: RequestInfo | URL) => {
