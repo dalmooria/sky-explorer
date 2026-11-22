@@ -4857,3 +4857,126 @@ describe('createApp: the date picker and the bag in pick mode (final review, A4 
     expect(app.overlays.isOpen('observe-screen')).toBe(false);
   });
 });
+
+/** 초점이 보이는 곳에 있다: <body> 가 아니고, 숨은([hidden]) 것이나 막힌([inert]) 것 안이 아니다(jsdom 은 배치를 모르므로 이것만 본다). */
+function focusVisible(): boolean {
+  const a = document.activeElement;
+  return a instanceof HTMLElement && a !== document.body && a.closest('[hidden]') === null && a.closest('[inert]') === null;
+}
+
+describe('createApp: a sky tap with the equipment bag open (final review, E1)', () => {
+  // 360×640 에서 가방(z 12, x 8–328, y 139–465) 옆이나 아래의 하늘을 누르면 시트(z 7)가 가방 밑에 열려 첫 Escape 를 받았다.
+  const SKY: SkyData = {
+    stars: [],
+    byHip: new Map(),
+    names: new Map(),
+    constellations: [{ iau: 'Aaa', nameKo: '가나자리', lines: [] }],
+  };
+  const eq = () => q('.ctl-equipment');
+  const bagOpen = () => app.overlays.isOpen('equipment-bag');
+  function tapAt(x: number, y: number) {
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+      Object.defineProperty(e, 'pointerId', { value: 31 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    }
+  }
+  /** 가짜 장면이 그 대상의 지금 방향에 (334, 300) 을 주게 하고 그 자리를 누른다. */
+  function tapTarget(id: string) {
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById(id)!, place, instant);
+    expect(want.altDeg).toBeGreaterThan(0);
+    fake.scene.projectHorizontal.mockImplementation((h) =>
+      Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 334, y: 300 } : null,
+    );
+    tapAt(334, 300);
+  }
+  /** 대상이 없는 자리를 눌러 pickSky 가 별자리를 돌려주게 한다. */
+  function tapConstellation() {
+    fake.scene.projectHorizontal.mockImplementation(() => null);
+    vi.mocked(pickSkyModule.pickSky).mockReturnValueOnce([{ type: 'constellation', iau: 'Aaa' }]);
+    tapAt(334, 300);
+  }
+  beforeEach(() => start({}, { sky: SKY }));
+
+  test('bag → tap a target: the bag closes first, the target sheet is the only sheet and has the focus; Escape closes it and focus is on the canvas', () => {
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    tapTarget('saturn');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    expect(bagOpen()).toBe(false);
+    expect(q('.equipment-bag').hidden).toBe(true);
+    expect(eq().getAttribute('aria-expanded')).toBe('false');
+    expect(q('.target-sheet').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(canvas);
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('bag → tap a constellation: the bag closes first, the info sheet is the only sheet and has the focus; Escape closes it and focus is on the canvas', () => {
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    tapConstellation();
+    expect(app.overlays.isOpen('info-sheet')).toBe(true);
+    expect(bagOpen()).toBe(false);
+    expect(q('.equipment-bag').hidden).toBe(true);
+    expect(eq().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(q('.info-sheet .is-name'));
+    escape();
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(canvas);
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('target sheet → equipment button (intended): the bag opens over the sheet and takes Escape first, focus returns to the equipment button; the next Escape closes the sheet', () => {
+    tapTarget('saturn');
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    expect(app.overlays.isOpen('target-sheet')).toBe(true); // 대상 시트는 장비를 따라간다(target-sheet.ts)
+    expect(q('.equipment-bag').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(bagOpen()).toBe(false);
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    expect(document.activeElement).toBe(eq());
+    expect(focusVisible()).toBe(true);
+    escape();
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(canvas);
+  });
+
+  test('target sheet → bag → tap another target: the bag closes and the sheet (now on top) shows the new target with the focus', () => {
+    tapTarget('saturn');
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    tapTarget('orion-nebula');
+    expect(bagOpen()).toBe(false);
+    expect(q('.target-sheet .ts-name').textContent).not.toBe('토성');
+    expect(q('.target-sheet').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(canvas);
+  });
+
+  test('a tap on empty sky with the bag open leaves the bag open (the bag is not closed by tapping outside)', () => {
+    click(eq());
+    fake.scene.projectHorizontal.mockImplementation(() => null);
+    vi.mocked(pickSkyModule.pickSky).mockReturnValueOnce([]);
+    tapAt(334, 300);
+    expect(bagOpen()).toBe(true);
+    expect(app.overlays.isOpen('target-sheet') || app.overlays.isOpen('info-sheet')).toBe(false);
+  });
+
+  test('the bag in pick mode lives over the observe screen, where sky taps open nothing: the pick stays and no sheet opens', () => {
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(byText('장비 비교', q('.observe-screen')));
+    expect(q('.equipment-bag').classList.contains('is-pick')).toBe(true);
+    tapTarget('saturn');
+    expect(bagOpen()).toBe(true);
+    expect(q('.equipment-bag').classList.contains('is-pick')).toBe(true);
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+  });
+});

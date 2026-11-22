@@ -1085,6 +1085,9 @@ export function createApp(deps: AppDeps): App {
       menu?.close(); // 메뉴와 대상 시트와 정보 시트와 미션 패널은 한 번에 하나
       infoSheet?.hide();
       missionPanel?.close();
+      // 장비 가방(z 12)도 닫는다: 하늘을 눌러 연 시트(z 7)가 가방 밑에서 초점과 첫 Escape 를 받지 않게. 고르기 가방은 접안경 화면
+      // 위에만 있고 화면 위에서는 누름이 여기 오지 않는다. 반대 순서(시트 다음에 장비 버튼)는 그대로: 가방이 위에서 Escape 를 먼저 받는다.
+      bag?.close();
       targetSheet.show(ids);
       return;
     }
@@ -1104,6 +1107,7 @@ export function createApp(deps: AppDeps): App {
         menu?.close();
         targetSheet.hide();
         missionPanel?.close();
+        bag?.close(); // 대상 시트와 같은 까닭
         infoSheet.show(hits);
         return;
       }
