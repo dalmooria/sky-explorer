@@ -208,9 +208,13 @@ export const NOT_IN_APP: readonly string[] = [
   'horizons-fixtures',
 ];
 
+/** 하늘 보기에서 처음 밤하늘을 볼 때 한 번 알리는 문장(설계 8절, 8-18). 출처 화면에서 다시 읽을 수 있다. */
+export const DARK_SKY_NOTICE_TEXT = '여기는 불빛이 없는 아주 어두운 곳의 하늘이야. 도시에서는 별이 이만큼 많이 보이지 않아.';
+
 export const NOTES_KO: readonly string[] = [
   '별똥별은 계산이 아니라 꾸밈이야.',
   '망원경 화면은 눈으로 보는 모습을 어림한 거야.',
   '미션의 설명과 스탬프 이름은 이 앱이 쓴 글이야.',
   '도감은 이 기기에만 저장돼.',
+  DARK_SKY_NOTICE_TEXT,
 ];

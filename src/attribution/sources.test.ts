@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import attribution from '../../ATTRIBUTION.md?raw';
 import artData from '../../public/data/constellation-art.v1.json';
-import { NOT_IN_APP, NOTES_KO, SOURCES } from './sources';
+import { DARK_SKY_NOTICE_TEXT, NOT_IN_APP, NOTES_KO, SOURCES } from './sources';
 
 /** ATTRIBUTION.md 의 표의 줄(머리줄과 구분줄은 뺀다)과 그 줄의 id. */
 const rows = attribution
@@ -89,12 +89,14 @@ describe('ATTRIBUTION.md ↔ SOURCES', () => {
     expect(rowOf('constellation-art')).toContain(`별자리 그림 ${n}장`);
   });
 
-  test('NOTES_KO are the four fixed sentences', () => {
+  test('NOTES_KO are the five fixed sentences; the last is the one-time dark-sky notice (8-18), so it can be read again', () => {
     expect(NOTES_KO).toEqual([
       '별똥별은 계산이 아니라 꾸밈이야.',
       '망원경 화면은 눈으로 보는 모습을 어림한 거야.',
       '미션의 설명과 스탬프 이름은 이 앱이 쓴 글이야.',
       '도감은 이 기기에만 저장돼.',
+      '여기는 불빛이 없는 아주 어두운 곳의 하늘이야. 도시에서는 별이 이만큼 많이 보이지 않아.',
     ]);
+    expect(NOTES_KO.at(-1)).toBe(DARK_SKY_NOTICE_TEXT);
   });
 });

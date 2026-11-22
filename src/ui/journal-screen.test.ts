@@ -68,7 +68,7 @@ let journal: JournalStore;
 let screen: JournalScreen;
 let storage: ReturnType<typeof memoryStorage>;
 let trigger: HTMLButtonElement;
-let toast: { show: ReturnType<typeof vi.fn<(text: string, opts?: { ms?: number }) => void>>; append: ReturnType<typeof vi.fn<(text: string, opts?: { ms?: number }) => void>>; destroy: ReturnType<typeof vi.fn<() => void>> };
+let toast: { show: ReturnType<typeof vi.fn<(text: string, opts?: { ms?: number }) => void>>; append: ReturnType<typeof vi.fn<(text: string, opts?: { ms?: number }) => void>>; showing: ReturnType<typeof vi.fn<() => boolean>>; destroy: ReturnType<typeof vi.fn<() => void>> };
 let download: ReturnType<typeof vi.fn<(fileName: string, text: string) => void>>;
 let readFile: ReturnType<typeof vi.fn<(file: File) => Promise<string>>>;
 let win: Window;
@@ -85,7 +85,7 @@ function build(opts: { records?: JournalRecord[]; failWrites?: boolean; storageI
   journal = createJournalStore({ storage });
   sceneActive = [];
   overlays = createOverlays({ container: document.body, setSceneActive: (a) => void sceneActive.push(a), setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
-  toast = { show: vi.fn(), append: vi.fn(), destroy: vi.fn() };
+  toast = { show: vi.fn(), append: vi.fn(), showing: vi.fn(() => false), destroy: vi.fn() };
   download = vi.fn();
   readFile = vi.fn(async () => '');
   win = window;
@@ -1058,7 +1058,7 @@ describe('"하늘에서 찾기": a keyboard way to a constellation in the sky (f
     storage = memoryStorage();
     journal = createJournalStore({ storage });
     overlays = createOverlays({ container: document.body, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
-    screen = createJournalScreen({ container: document.body, journal, overlays, constellations: hostile, toast: { show: vi.fn(), append: vi.fn(), destroy: vi.fn() }, win: window, onFindConstellation });
+    screen = createJournalScreen({ container: document.body, journal, overlays, constellations: hostile, toast: { show: vi.fn(), append: vi.fn(), showing: vi.fn(() => false), destroy: vi.fn() }, win: window, onFindConstellation });
     screen.open('constellations');
     expect(root().querySelector('#evil')).toBeNull();
     expect(cells()[0].querySelector('.js-cell-name')!.textContent).toBe('<b id="evil">나쁜자리</b>');

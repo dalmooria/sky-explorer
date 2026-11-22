@@ -90,7 +90,7 @@ let bar: ActivityBar;
 let ex: ReturnType<typeof fakeExplorer>;
 let store: ConditionStore;
 let storage: ReturnType<typeof memStorage>;
-let toast: { show: ReturnType<typeof vi.fn<Toast['show']>>; append: ReturnType<typeof vi.fn<Toast['append']>>; destroy: ReturnType<typeof vi.fn<Toast['destroy']>> };
+let toast: { show: ReturnType<typeof vi.fn<Toast['show']>>; append: ReturnType<typeof vi.fn<Toast['append']>>; showing: ReturnType<typeof vi.fn<Toast['showing']>>; destroy: ReturnType<typeof vi.fn<Toast['destroy']>> };
 let frames: FrameRequestCallback[];
 let clock = 0;
 let timers: { id: number; at: number; cb: () => void }[];
@@ -153,7 +153,7 @@ beforeEach(() => {
   bar = createActivityBar({ host, overlays });
   ex = fakeExplorer();
   storage = memStorage();
-  toast = { show: vi.fn<Toast['show']>(), append: vi.fn<Toast['append']>(), destroy: vi.fn<Toast['destroy']>() };
+  toast = { show: vi.fn<Toast['show']>(), append: vi.fn<Toast['append']>(), showing: vi.fn<Toast['showing']>(() => false), destroy: vi.fn<Toast['destroy']>() };
   frames = [];
   clock = 10_000;
   timers = [];

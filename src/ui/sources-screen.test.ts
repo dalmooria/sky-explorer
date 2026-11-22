@@ -114,6 +114,13 @@ describe('sources screen', () => {
     for (const n of NOTES_KO) expect(root().textContent).toContain(n);
   });
 
+  test('the one-time dark-sky notice can be read again here (8-18)', () => {
+    make(9);
+    screen.open();
+    const notes = [...root().querySelectorAll('.ss-note')].map((li) => li.textContent);
+    expect(notes).toContain('여기는 불빛이 없는 아주 어두운 곳의 하늘이야. 도시에서는 별이 이만큼 많이 보이지 않아.');
+  });
+
   test('the excluded-illustration sentence uses the count; with 0 it is absent', () => {
     make(9);
     screen.open();

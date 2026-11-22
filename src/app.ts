@@ -1,5 +1,6 @@
 import { bodyState } from './astro/bodies';
 import { starVisibility } from './astro/sky-light';
+import { DARK_SKY_NOTICE_TEXT } from './attribution/sources';
 import { starHorizontal } from './astro/stars';
 import { targetHorizontal } from './astro/target-position';
 import type { Place } from './astro/types';
@@ -175,6 +176,9 @@ export const ART_LOAD_FAIL_TEXT = '별자리 그림을 불러오지 못했어.';
 export const ART_LOADING_TEXT = '별자리 그림을 불러오는 중이야.';
 /** "이전 기록과 나란히"는 같은 대상의 두 관측 기록만(도감은 그 짝만 내민다). */
 export const NOT_SAME_TARGET_TEXT = '같은 대상의 기록끼리만 나란히 볼 수 있어.';
+
+/** 어두운 하늘 알림(8-18)이 보이는 시간: 두 문장이라 첫 안내의 끝 알림과 같이 오래 둔다. */
+export const DARK_SKY_TOAST_MS = 8000;
 
 /** 저장 실패의 까닭별 문장(관측 화면과 같은 문장). */
 const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
@@ -372,7 +376,7 @@ export function createApp(deps: AppDeps): App {
   const autoSkyView = {
     get: () => settings.autoSkyView,
     set: (on: boolean) => {
-      settings = { autoSkyView: on };
+      settings = { ...settings, autoSkyView: on };
       exp.setAutoSkyView(on);
       saveSettings(settings, deps.storage);
     },
@@ -552,9 +556,14 @@ export function createApp(deps: AppDeps): App {
   const activityBar = createActivityBar({ host: controls.dockUpper, overlays: ov });
   disposers.push(() => activityBar.destroy());
   // 첫 안내(작업 19): 처음 연 앱에서만. 미션과 비교보다 낮은 우선순위로 같은 막대를 쓴다.
+  /** 첫 안내가 막대에 떠 있는 동안 true(어두운 하늘 알림은 그동안 기다린다). */
+  let guideActive = false;
   firstGuide = createFirstGuide({
     slot: activityBar.slot('guide'),
-    setActive: (on) => activityBar.setActive('guide', on),
+    setActive: (on) => {
+      guideActive = on;
+      activityBar.setActive('guide', on);
+    },
     explorer: exp,
     store,
     onObserve: (targetId) => observe(targetId),
@@ -1075,6 +1084,31 @@ export function createApp(deps: AppDeps): App {
     targetSheet.hide();
     infoSheet?.hide();
   };
+
+  // 어두운 하늘 알림(설계 8절, 8-18): 하늘 보기에서 별이 보이는 밤하늘을 처음 볼 때 이 기기에서 한 번만 알린다.
+  // 첫 안내, 화면·시트·대화 상자, 하늘 비교, 다시 보기가 있는 동안, 다른 알림이 보이는 동안(첫 안내의 "내 위치" 알림,
+  // 다시 보기의 문장 등)은 기다린다: 다른 알림을 지우지도 그 뒤에 붙지도 않는다. 아무것도 스스로 열지 않는다.
+  // 저장하지 못하면 이번 세션에서만 한 것으로 본다(다음에 다시 보일 수 있다).
+  let darkSkyTold = settings.darkSkyNoticeShown;
+  /** 해의 고도로 정한 별의 보임 정도는 장소·순간이 바뀔 때만 다시 계산한다. */
+  let starsKey = '';
+  let starsShowing = false;
+  const tellDarkSky = () => {
+    if (darkSkyTold || exp.state().mode !== 'sky') return;
+    if (guideActive || replaying || ov.isOpen() || (skyCompare?.active() ?? false) || toast.showing()) return;
+    const { place, instant } = store.get();
+    const key = `${placeKey(place)}|${instant.getTime()}`;
+    if (key !== starsKey) {
+      starsKey = key;
+      starsShowing = starVisibility(bodyState('sun', place, instant).horizontal.altDeg) > 0;
+    }
+    if (!starsShowing) return;
+    darkSkyTold = true;
+    settings = { ...settings, darkSkyNoticeShown: true };
+    saveSettings(settings, deps.storage);
+    toast.append(DARK_SKY_NOTICE_TEXT, { ms: DARK_SKY_TOAST_MS });
+  };
+  disposers.push(scene.onBeforeRender(() => tellDarkSky()));
 
   // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.
   disposers.push(watchLayoutVars(container));

@@ -144,4 +144,16 @@ describe('toast', () => {
     expect(document.querySelector('.toast')).toBeNull();
     toast.destroy();
   });
+
+  test('showing() is true only while a toast is visible', () => {
+    expect(toast.showing()).toBe(false);
+    toast.show('하나', { ms: 1000 });
+    expect(toast.showing()).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(toast.showing()).toBe(false);
+    toast.append('둘');
+    expect(toast.showing()).toBe(true);
+    toast.show('');
+    expect(toast.showing()).toBe(false);
+  });
 });

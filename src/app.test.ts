@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ART_LOAD_FAIL_TEXT, ART_LOADING_TEXT, createApp, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
+import { ART_LOAD_FAIL_TEXT, ART_LOADING_TEXT, createApp, DARK_SKY_TOAST_MS, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
 import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
@@ -79,9 +79,12 @@ function fakeScene() {
 
 /** 첫 안내를 이미 끝낸 앱이 기본이다(작업 19 이전의 시험은 안내 없이 앱을 쓴다). 안내 시험은 `{ [GUIDE_KEY]: '' }` 로 지운다. */
 const GUIDE_DONE = '{"v":1,"done":true}';
+/** 어두운 하늘 알림(8-18)도 이미 한 앱이 기본이다(그 전의 시험은 알림 없이 앱을 쓴다). 알림 시험은 `{ [SETTINGS_KEY]: '' }` 로 지운다. */
+const DARK_SKY_TOLD = '{"autoSkyView":true,"darkSkyNoticeShown":true}';
 function memoryStorage(initial: Record<string, string> = {}) {
-  const data = new Map(Object.entries({ [GUIDE_KEY]: GUIDE_DONE, ...initial }));
+  const data = new Map(Object.entries({ [GUIDE_KEY]: GUIDE_DONE, [SETTINGS_KEY]: DARK_SKY_TOLD, ...initial }));
   if (data.get(GUIDE_KEY) === '') data.delete(GUIDE_KEY);
+  if (data.get(SETTINGS_KEY) === '') data.delete(SETTINGS_KEY);
   return { getItem: (k: string) => data.get(k) ?? null, setItem: vi.fn((k: string, v: string) => void data.set(k, v)), data };
 }
 
@@ -1169,7 +1172,7 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('true');
     click(inMenu('올려다보면 하늘 보기'));
     expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('false');
-    expect(JSON.parse(storage.data.get(SETTINGS_KEY)!)).toEqual({ autoSkyView: false });
+    expect(JSON.parse(storage.data.get(SETTINGS_KEY)!)).toEqual({ autoSkyView: false, darkSkyNoticeShown: true }); // 이미 한 알림은 그대로 남는다
     expect(app.menu.isOpen()).toBe(true);
   });
 
@@ -4179,5 +4182,196 @@ describe('createApp: the illustration option while its alignment data loads (fix
     openMenu();
     click(inMenu('별자리 그림'));
     expect(q('.toast').textContent).toBe(ART_LOAD_FAIL_TEXT);
+  });
+});
+
+describe('createApp: the one-time dark-sky notice (8-18)', () => {
+  const TEXT = '여기는 불빛이 없는 아주 어두운 곳의 하늘이야. 도시에서는 별이 이만큼 많이 보이지 않아.';
+  const LOCATION_ONLY = "내 위치의 하늘도 볼 수 있어. 지도에서 '내 위치'를 눌러 봐.";
+  const toastText = () => (q('.toast-box').hidden ? '' : q('.toast-box').textContent);
+  const stored = () => JSON.parse(storage.data.get(SETTINGS_KEY) ?? 'null') as Record<string, unknown> | null;
+  const toSky = () => click(byText('하늘 보기', q('.ctl-top-right')));
+  const toggleMode = () => click(q('.explore-mode-btn'));
+  let realSky: SkyData;
+
+  beforeEach(async () => {
+    realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test('the start is a night sky with stars showing (the premise of the tests below)', () => {
+    start({ [SETTINGS_KEY]: '' });
+    const { place, instant } = app.store.get();
+    expect(starVisibility(bodyState('sun', place, instant).horizontal.altDeg)).toBeGreaterThan(0);
+  });
+
+  test('the first time in the sky view at night it shows ONE toast, stores it, and never shows it again in this session', () => {
+    start({ [SETTINGS_KEY]: '' });
+    fake.frame();
+    expect(toastText()).toBe(''); // 걷기 시점에서는 아니다
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+    expect(stored()).toEqual({ autoSkyView: true, darkSkyNoticeShown: true });
+    app.toast.show('');
+    toggleMode(); // 걷기로
+    expect(app.explorer.state().mode).toBe('walk');
+    toggleMode(); // 다시 하늘로
+    expect(app.explorer.state().mode).toBe('sky');
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+  });
+
+  test('it lasts DARK_SKY_TOAST_MS (two sentences)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    start({ [SETTINGS_KEY]: '' });
+    toSky();
+    fake.frame();
+    expect(DARK_SKY_TOAST_MS).toBeGreaterThanOrEqual(6000);
+    vi.advanceTimersByTime(DARK_SKY_TOAST_MS - 1);
+    expect(toastText()).toBe(TEXT);
+    vi.advanceTimersByTime(1);
+    expect(toastText()).toBe('');
+  });
+
+  test('once per device: a stored notice is not shown again', () => {
+    start({ [SETTINGS_KEY]: '' });
+    toSky();
+    fake.frame();
+    const kept = storage.data.get(SETTINGS_KEY)!;
+    app.destroy();
+    document.body.replaceChildren();
+    document.body.append(canvas);
+    start({ [SETTINGS_KEY]: kept });
+    toSky();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+  });
+
+  test('a setting stored before the notice existed (autoSkyView only) still gets the notice, and keeps autoSkyView', () => {
+    start({ [SETTINGS_KEY]: JSON.stringify({ autoSkyView: false }) });
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+    expect(stored()).toEqual({ autoSkyView: false, darkSkyNoticeShown: true });
+  });
+
+  test('not in daytime (no stars showing); it waits for the night', () => {
+    start({ [SETTINGS_KEY]: '' });
+    app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 낮 12시
+    toSky();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    expect(stored()).toBeNull();
+    app.store.setInstant(NOW);
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test('not in the walking view at night', () => {
+    start({ [SETTINGS_KEY]: '' });
+    fake.frame(16, 10);
+    expect(app.explorer.state().mode).toBe('walk');
+    expect(toastText()).toBe('');
+    expect(stored()).toBeNull();
+  });
+
+  test('not while a screen is open (map); after it closes it is shown', () => {
+    start({ [SETTINGS_KEY]: '' });
+    toSky();
+    app.mapScreen.open();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    app.mapScreen.close();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test('not while a sheet or dialog is open (menu)', () => {
+    start({ [SETTINGS_KEY]: '' });
+    toSky();
+    click(byText('메뉴', q('.ctl-top-right')));
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    app.menu.close();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test('not over another toast: it waits until that one is gone, never replaces it or joins it', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    start({ [SETTINGS_KEY]: '' });
+    toSky();
+    app.toast.show('아직 준비 중이야.');
+    fake.frame(16, 3);
+    expect(toastText()).toBe('아직 준비 중이야.');
+    vi.advanceTimersByTime(4000);
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test('not during the first guide; after it is skipped, only once the guide\'s own "내 위치" notice has had its turn', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    start({ [SETTINGS_KEY]: '', [GUIDE_KEY]: '' });
+    expect(app.firstGuide).not.toBeNull();
+    toSky();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    click(byText('건너뛰기', q('.activity-guide')));
+    expect(toastText()).toBe(LOCATION_ONLY);
+    fake.frame(16, 5);
+    expect(toastText()).toBe(LOCATION_ONLY); // 붙이지도 바꾸지도 않는다
+    expect(stored()).toBeNull();
+    vi.advanceTimersByTime(6000);
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test('not during a sky comparison; it is shown after the comparison ends', () => {
+    start({ [SETTINGS_KEY]: '' }, { sky: realSky });
+    toSky();
+    app.skyCompare!.start('sameDirection', { type: 'sky' });
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    app.skyCompare!.stop();
+    app.toast.show(''); // 비교가 남긴 알림이 있으면 지운다
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test('not during a replay: the replay\'s own sentence stays alone', () => {
+    start({ [SETTINGS_KEY]: '' }, { sky: realSky });
+    const rec = app.records.found('Ori');
+    app.replay(rec);
+    expect(app.explorer.state().mode).toBe('sky');
+    expect(toastText()).toBe('오리온자리를 찾았던 하늘이야.');
+    fake.frame(16, 5);
+    expect(toastText()).toBe('오리온자리를 찾았던 하늘이야.');
+    expect(stored()).toBeNull();
+  });
+
+  test('a storage that cannot write never blocks it: shown once in this session, nothing thrown', () => {
+    const mem = memoryStorage({ [SETTINGS_KEY]: '' });
+    const bad = { getItem: mem.getItem, setItem: () => { throw new Error('denied'); } };
+    start({}, { storage: bad });
+    toSky();
+    expect(() => fake.frame()).not.toThrow();
+    expect(toastText()).toBe(TEXT);
+    app.toast.show('');
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+  });
+
+  test('it never opens anything by itself', () => {
+    start({ [SETTINGS_KEY]: '' });
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+    expect(app.overlays.isOpen()).toBe(false);
   });
 });
