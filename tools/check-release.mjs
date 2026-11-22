@@ -2,7 +2,7 @@
 // Checks: (1) first-load size within the budget (reuses tools/measure-initial-load.mjs), (2) dist/data/art holds exactly the included illustrations byte for byte (names == alignment items == review, SHA-256 == pinned), no original's bytes and no unlisted image anywhere in dist, (3) no external address in a request position (html src/href, css url()/@import, string-literal argument of
 // fetch/import/new Worker/XMLHttpRequest.open/sendBeacon/WebSocket/EventSource in js), (4) every address that is only text is on the
 // allow list built from the source documents and the generated data, (5) no personal path or local address in any text file,
-// (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script, (7) dist/THIRD-PARTY-LICENSES.txt names every runtime dependency with its installed version, holds each licence text byte for byte as installed, and every section in it has the four parts of an MIT notice.
+// (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script, (7) dist/THIRD-PARTY-LICENSES.txt names every runtime dependency with its installed version, holds each licence text byte for byte as installed, and every section in it has the four parts of an MIT notice and the SHA-256 pinned for the installed version.
 // Limit: (3) sees string literals directly inside the listed calls only (see docs/deploy.md). The real
 // requests are counted in a browser (docs/verification). Usage: npm run build && npm run check:release
 import { createHash } from 'node:crypto';
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { BUDGET, measureInitialLoad } from './measure-initial-load.mjs';
 import { parseHeadersFile } from './serve-dist.mjs';
 import { collectNotices, headerLine, missingMitParts, OUTPUT_NAME, renderNotice } from './third-party-licenses.mjs';
+import { loadPins, PINS_FILE, pinProblems } from './third-party-license-pins.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEXT_EXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.txt', '.md', '.svg', '.xml', '.webmanifest', '.map']);
@@ -395,29 +396,37 @@ export function checkHeaders(dist) {
 }
 
 // ---------- 7. licence notices of the runtime dependencies ----------
+/** The notice sections of the written file, cut here from the file itself (between the 72-dash rules the tool writes): [{ head, body }]. */
+function noticeSections(text) {
+  const parts = text.split(`\n${'-'.repeat(72)}\n`);
+  const out = [];
+  for (let i = 1; i + 1 < parts.length; i += 2) out.push({ head: parts[i].split('\n')[0], body: parts[i + 1] });
+  return out;
+}
+
 /**
- * dist/THIRD-PARTY-LICENSES.txt must hold, for every entry of `dependencies`, the block the tool writes (name, installed version, licence, source file, then the
- * text copied from the installed package), compared as bytes with what is installed now. The text is not read from this repository's notes: it is taken
- * from node_modules again. The notice contains its author's e-mail address (upstream's own text); no pattern of check 5 looks for e-mail addresses, so nothing is
- * allowed or loosened for it.
- */
-/**
- * Each notice section of the written file, cut here from the file itself (between the 72-dash rules the tool writes), must hold the four parts of an
- * MIT notice (missingMitParts). This does not go through collectNotices: a notice that the extractor cut short would still be byte-identical to
- * what collectNotices returns, so the byte comparison below cannot see it.
+ * Each notice section of the written file must hold the four parts of an MIT notice (missingMitParts). This does not go through collectNotices:
+ * a notice that the extractor cut short would still be byte-identical to what collectNotices returns, so the byte comparison cannot see it.
  */
 export function noticeSectionProblems(text) {
-  const parts = text.split(`\n${'-'.repeat(72)}\n`);
-  if (parts.length < 3) return [`licences: dist/${OUTPUT_NAME} has no notice sections`];
+  const sections = noticeSections(text);
+  if (sections.length === 0) return [`licences: dist/${OUTPUT_NAME} has no notice sections`];
   const out = [];
-  for (let i = 1; i + 1 < parts.length; i += 2) {
-    const head = parts[i].split('\n')[0];
-    const missing = missingMitParts(parts[i + 1]);
+  for (const { head, body } of sections) {
+    const missing = missingMitParts(body);
     if (missing.length > 0) out.push(`licences: the notice of ${head} in dist/${OUTPUT_NAME} is not a complete MIT notice: it has no ${missing.join(', no ')}`);
   }
   return out;
 }
 
+/**
+ * dist/THIRD-PARTY-LICENSES.txt must hold, for every entry of `dependencies`, the block the tool writes (name, installed version, licence, source file, then the
+ * text copied from the installed package), compared as bytes with what is installed now. The text is not read from this repository's notes: it is taken
+ * from node_modules again. The notice contains its author's e-mail address (upstream's own text); no pattern of check 5 looks for e-mail addresses, so nothing is
+ * allowed or loosened for it.
+ * Independently of the extraction, each section (cut from the file) must have the four MIT parts and the SHA-256 pinned in tools/third-party-license-pins.json
+ * for the installed version: a notice cut short or changed upstream, or a version bump without a re-verified pin, fails here.
+ */
 export function checkLicenses(dist, root = ROOT) {
   let notices;
   try {
@@ -425,15 +434,25 @@ export function checkLicenses(dist, root = ROOT) {
   } catch (e) {
     return [`licences: ${e.message}`];
   }
+  let pins;
+  try {
+    pins = loadPins(root);
+  } catch (e) {
+    return [`licences: cannot read ${PINS_FILE} (${e.message})`];
+  }
   const file = path.join(dist, OUTPUT_NAME);
   if (!fs.existsSync(file)) return [`licences: dist/${OUTPUT_NAME} is missing (npm run build writes it)`];
   const have = fs.readFileSync(file);
+  const text = have.toString('utf8');
+  const sections = noticeSections(text);
   const out = [];
   for (const n of notices) {
     if (!have.includes(`\n${headerLine(n)}\n`)) out.push(`licences: dist/${OUTPUT_NAME} does not name ${headerLine(n)} (the installed version)`);
     else if (!have.includes(Buffer.from(renderNotice(n), 'utf8'))) out.push(`licences: the text of ${headerLine(n)} in dist/${OUTPUT_NAME} differs from the installed ${n.source}`);
+    const section = sections.find((x) => x.head === headerLine(n));
+    if (section) out.push(...pinProblems(n.name, n.version, section.body, pins).map((m) => `licences: ${m}`));
   }
-  out.push(...noticeSectionProblems(have.toString('utf8')));
+  out.push(...noticeSectionProblems(text));
   return out;
 }
 

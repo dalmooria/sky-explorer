@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { loadPins, PINS_FILE } from './third-party-license-pins.mjs';
 import { collectNotices, headerLine, missingMitParts, OUTPUT_NAME, writeLicenses } from './third-party-licenses.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -30,21 +31,23 @@ function sectionOf(fileText, name, version) {
 }
 
 describe('the real installed notices, pinned independently of the extractor', () => {
-  // A version bump must make these fail: the notice is then re-verified by reading the installed file, and the pins below are recomputed.
-  const PINNED = { three: '0.187.0', 'astronomy-engine': '2.1.19' };
+  // The pins (version, SHA-256, and the file they were computed from) are in tools/third-party-license-pins.json, shared with the release check.
+  // A version bump must make these fail: the notice is then re-verified by reading the installed file, and the pin is recomputed.
+  const PINS = loadPins(ROOT);
   const installed = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
   const generated = () => fs.readFileSync(writeLicenses(tmp(), ROOT), 'utf8');
 
   it('the installed versions are the ones the pins were computed from', () => {
-    for (const [name, version] of Object.entries(PINNED)) {
-      expect(installed(name), `${name} is no longer ${version}: re-verify its licence notice in node_modules and update the pins in this test`).toBe(version);
+    expect(Object.keys(PINS).sort()).toEqual(['astronomy-engine', 'three']);
+    for (const [name, pin] of Object.entries(PINS)) {
+      expect(installed(name), `${name} is no longer ${pin.version}: re-verify its licence notice in node_modules and update its pin in ${PINS_FILE}`).toBe(pin.version);
     }
   });
 
   it('three: the section in the generated file is byte for byte node_modules/three/LICENSE', () => {
     const want = fs.readFileSync(path.join(ROOT, 'node_modules/three/LICENSE'));
-    // Computed from node_modules/three/LICENSE of three 0.187.0 (2026-11-22).
-    expect(sha(want), 'node_modules/three/LICENSE changed: re-verify the notice and update this pin').toBe('8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc');
+    expect(PINS.three.computedFrom).toMatch(/^node_modules\/three\/LICENSE \(the whole file\)/);
+    expect(sha(want), `node_modules/three/LICENSE changed: re-verify the notice and update its pin in ${PINS_FILE}`).toBe(PINS.three.sha256);
     const got = Buffer.from(sectionOf(generated(), 'three', installed('three')), 'utf8');
     expect(got.equals(want)).toBe(true);
   });
@@ -57,8 +60,8 @@ describe('the real installed notices, pinned independently of the extractor', ()
     expect(lines[26]).toBe('    SOFTWARE.');
     expect(lines[27]).toBe('*/');
     const want = lines.slice(6, 27).join('\n') + '\n';
-    // Computed from lines 7–27 of node_modules/astronomy-engine/esm/astronomy.js of astronomy-engine 2.1.19 (2026-11-22), joined with \n plus a final \n.
-    expect(sha(want), 'the astronomy-engine header changed: re-verify the notice and update this pin').toBe('bfe7d38bca2d51fa3a437f57656fdf312bd1587df759c044ce9fe41fe5ab7f6d');
+    expect(PINS['astronomy-engine'].computedFrom).toMatch(/esm\/astronomy\.js .*lines 7-27/);
+    expect(sha(want), `the astronomy-engine header changed: re-verify the notice and update its pin in ${PINS_FILE}`).toBe(PINS['astronomy-engine'].sha256);
     expect(sectionOf(generated(), 'astronomy-engine', installed('astronomy-engine'))).toBe(want);
   });
 

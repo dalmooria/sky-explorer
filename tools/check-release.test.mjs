@@ -20,6 +20,7 @@ import {
   noticeSectionProblems,
 } from './check-release.mjs';
 import { collectNotices, renderLicenses, RULES, OUTPUT_NAME } from './third-party-licenses.mjs';
+import { PINS_FILE } from './third-party-license-pins.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const made = [];
@@ -78,6 +79,8 @@ function fakeDist(files = {}) {
   put(root, 'node_modules/three/LICENSE', FAKE_THREE);
   put(root, 'node_modules/astronomy-engine/package.json', JSON.stringify({ name: 'astronomy-engine', version: '2.0.0', license: 'MIT' }));
   put(root, 'node_modules/astronomy-engine/esm/astronomy.js', FAKE_ASTRO);
+  // The fake root's own pins, computed from the stand-in notices above (as the real pins are computed from the installed files).
+  put(root, PINS_FILE, JSON.stringify(Object.fromEntries(collectNotices(root).map((n) => [n.name, { version: n.version, sha256: sha(n.text), computedFrom: n.source }]))));
   const base = {
     'index.html': `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><link rel="icon" href="data:,"><script type="module" src="./assets/a.js"></script><link rel="stylesheet" href="./assets/a.css"></head><body></body></html>`,
     'assets/a.js': 'console.log(1)',
@@ -578,6 +581,36 @@ describe('checkLicenses', () => {
     const extra = renderLicenses([{ name: 'extra', version: '1.0.0', license: 'MIT', source: 'node_modules/extra/LICENSE', text: 'Copyright (c) test\n' }]).slice(renderLicenses([]).length);
     fs.writeFileSync(file(d), fs.readFileSync(file(d), 'utf8') + extra);
     expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/extra 1\.0\.0.*"Permission is hereby granted"/);
+  });
+  /** Changes the installed fake package, then rewrites the licences file from it as the build would: only the pins can tell. */
+  function reinstall(d, file, edit) {
+    const f = path.join(rootOf(d), 'node_modules', file);
+    fs.writeFileSync(f, edit(fs.readFileSync(f, 'utf8')));
+    fs.writeFileSync(path.join(d, OUTPUT_NAME), renderLicenses(collectNotices(rootOf(d))));
+  }
+  it('fails when a notice ends early, although the file matches the extraction and has the four MIT parts', () => {
+    const d = fakeDist();
+    reinstall(d, 'astronomy-engine/esm/astronomy.js', (t) => t.replace('    THE SOFTWARE IS PROVIDED "AS IS", test. THE\n', '    THE SOFTWARE IS PROVIDED\n'));
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/astronomy-engine 2\.0\.0.*pinned SHA-256.*re-verify/);
+  });
+  it('fails when a notice is altered in the middle', () => {
+    const d = fakeDist();
+    reinstall(d, 'three/LICENSE', (t) => t.replace('free of charge', 'free of all charge'));
+    const out = checkLicenses(d, rootOf(d)).join('\n');
+    expect(out).toMatch(/three 1\.2\.3.*pinned SHA-256.*re-verify/);
+    expect(out).not.toMatch(/astronomy-engine/);
+  });
+  it('fails when the installed version has no pin (a version bump), even with an unchanged notice', () => {
+    const d = fakeDist();
+    const pkg = path.join(rootOf(d), 'node_modules/astronomy-engine/package.json');
+    fs.writeFileSync(pkg, JSON.stringify({ name: 'astronomy-engine', version: '2.0.1', license: 'MIT' }));
+    fs.writeFileSync(path.join(d, OUTPUT_NAME), renderLicenses(collectNotices(rootOf(d))));
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/astronomy-engine 2\.0\.1 is installed but the pin is for 2\.0\.0.*re-verify/);
+  });
+  it('fails when a dependency has no pin at all', () => {
+    const d = fakeDist();
+    fs.writeFileSync(path.join(rootOf(d), PINS_FILE), JSON.stringify({}));
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/three: no pinned SHA-256.*re-verify/);
   });
   it('is part of checkRelease', () => {
     const d = fakeDist({ [OUTPUT_NAME]: null });

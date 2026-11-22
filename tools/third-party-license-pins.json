@@ -1,0 +1,12 @@
+{
+  "three": {
+    "version": "0.187.0",
+    "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
+    "computedFrom": "node_modules/three/LICENSE (the whole file) of three 0.187.0, 2026-11-22"
+  },
+  "astronomy-engine": {
+    "version": "2.1.19",
+    "sha256": "bfe7d38bca2d51fa3a437f57656fdf312bd1587df759c044ce9fe41fe5ab7f6d",
+    "computedFrom": "node_modules/astronomy-engine/esm/astronomy.js of astronomy-engine 2.1.19, lines 7-27 (from the line \"    MIT License\" to the line \"    SOFTWARE.\" of the comment the file starts with), joined with \\n plus a final \\n, 2026-11-22"
+  }
+}
