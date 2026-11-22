@@ -4980,3 +4980,105 @@ describe('createApp: a sky tap with the equipment bag open (final review, E1)', 
     expect(app.overlays.isOpen('target-sheet')).toBe(false);
   });
 });
+
+describe('createApp: the date picker and the equipment bag are one at a time, both orders and both bag modes (final review, E2)', () => {
+  const eq = () => q('.ctl-equipment');
+  const date = () => q('.ctl-date');
+  const bagOpen = () => app.overlays.isOpen('equipment-bag');
+  const pickerOpen = () => date().getAttribute('aria-expanded') === 'true';
+  const pickerShown = () => !q('.ctl-top-left .ctl-popover').hidden;
+  const SCOPE = { [EQUIPMENT_KEY]: JSON.stringify({ kind: 'scope', scopeId: 'astromaster-70az', eyepieceId: 'astromaster-20mm' }) };
+  const openPick = () => {
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(byText('장비 비교', q('.observe-screen')));
+    expect(q('.equipment-bag').classList.contains('is-pick')).toBe(true);
+  };
+
+  test('bag → date picker: the picker closes the bag; one Escape closes the picker and focus is on the date button', () => {
+    start();
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    click(date());
+    expect(pickerOpen()).toBe(true);
+    expect(pickerShown()).toBe(true);
+    expect(bagOpen()).toBe(false);
+    expect(q('.equipment-bag').hidden).toBe(true);
+    expect(eq().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(date());
+    escape();
+    expect(pickerOpen()).toBe(false);
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(date());
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('date picker → bag: the equipment button closes the picker; one Escape closes the bag and focus is on the equipment button', () => {
+    start();
+    click(date());
+    expect(pickerOpen()).toBe(true);
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    expect(pickerOpen()).toBe(false);
+    expect(pickerShown()).toBe(false);
+    expect(eq().getAttribute('aria-expanded')).toBe('true');
+    expect(q('.equipment-bag').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(bagOpen()).toBe(false);
+    expect(pickerOpen()).toBe(false);
+    expect(document.activeElement).toBe(eq());
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('bag in pick mode → date picker: the picker ends the pick as "닫기" does; one Escape closes the picker (focus on the date button), the next the observe screen', () => {
+    start(SCOPE);
+    openPick();
+    expect(bagOpen()).toBe(true);
+    click(date()); // 낮은 화면에서는 고르기 가방이 날짜 단추를 덮는다: 키보드로 가거나, 덮이지 않았을 때 누른 뒤 화면 크기가 바뀐 경우
+    expect(pickerOpen()).toBe(true);
+    expect(bagOpen()).toBe(false);
+    expect(q('.equipment-bag').hidden).toBe(true);
+    expect(q('.equipment-bag').classList.contains('is-pick')).toBe(false); // 고르기는 끝났다(취소)
+    expect(app.compareScreen.isOpen()).toBe(false);
+    expect(app.overlays.isOpen('observe-screen')).toBe(true);
+    expect(document.activeElement).toBe(date());
+    escape();
+    expect(pickerOpen()).toBe(false);
+    expect(app.overlays.isOpen('observe-screen')).toBe(true);
+    expect(document.activeElement).toBe(date());
+    expect(focusVisible()).toBe(true);
+    escape();
+    expect(app.overlays.isOpen('observe-screen')).toBe(false);
+  });
+
+  test('date picker → bag in pick mode: the pick closes the picker; one Escape closes the bag (focus on 장비 비교), the next the observe screen', () => {
+    start(SCOPE);
+    app.store.setTarget('saturn');
+    app.observeScreen.open();
+    click(date());
+    expect(pickerOpen()).toBe(true);
+    click(byText('장비 비교', q('.observe-screen')));
+    expect(bagOpen()).toBe(true);
+    expect(pickerOpen()).toBe(false);
+    expect(pickerShown()).toBe(false);
+    expect(q('.equipment-bag').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(bagOpen()).toBe(false);
+    expect(document.activeElement).toBe(byText('장비 비교', q('.observe-screen')));
+    expect(focusVisible()).toBe(true);
+    escape();
+    expect(app.overlays.isOpen('observe-screen')).toBe(false);
+  });
+
+  test('after the picker ended a pick, the same "장비 비교" opens a fresh pick that still works', () => {
+    start(SCOPE);
+    openPick();
+    click(date());
+    click(byText('장비 비교', q('.observe-screen')));
+    expect(q('.equipment-bag').classList.contains('is-pick')).toBe(true);
+    expect(pickerOpen()).toBe(false);
+    click([...q('.equipment-bag').querySelectorAll<HTMLElement>('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === '맨눈')!);
+    click(q('.equipment-bag .eb-confirm'));
+    expect(app.compareScreen.isOpen()).toBe(true);
+  });
+});

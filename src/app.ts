@@ -297,7 +297,12 @@ export function createApp(deps: AppDeps): App {
     mapOpen: () => mapScreen?.isOpen() ?? false,
     suppressGuidance: () => (overlays?.anyScreenOpen() || overlays?.anyModalOpen()) ?? false,
     // 열린 날짜 고르기(위 왼쪽, z 11)와 메뉴(위 오른쪽, z 12)는 좁은 화면에서 겹친다: 한 번에 하나(toggleMenu 가 반대쪽을 맡는다).
-    onOpenDatePicker: () => menu?.close(),
+    // 장비 가방(z 12)도 한 번에 하나(장비 버튼과 compareEquipment 가 반대쪽): 낮은 화면의 고르기 가방은 날짜 단추를 덮고, 그 밑에 열린
+    // 고르기가 첫 Escape 를 받았다. 고르기 가방을 닫는 것은 "닫기"와 같다(취소, 다시 "장비 비교"로 고를 수 있다). 초점은 날짜 버튼이 가져간다.
+    onOpenDatePicker: () => {
+      menu?.close();
+      bag?.close();
+    },
     artAvailable,
   });
   disposers.push(() => controls.destroy());
