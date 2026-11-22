@@ -1,11 +1,12 @@
 // Release check on a built dist/ (it does not build: run `npm run build` first). Text only; it never opens a network connection.
-// Checks: (1) first-load size within the budget (reuses tools/measure-initial-load.mjs), (2) dist/data/art/*.webp == `items` of the
-// alignment data, (3) no external address in a request position (html src/href, css url()/@import, string-literal argument of
+// Checks: (1) first-load size within the budget (reuses tools/measure-initial-load.mjs), (2) dist/data/art holds exactly the included illustrations byte for byte (names == alignment items == review, SHA-256 == pinned), no original's bytes and no unlisted image anywhere in dist, (3) no external address in a request position (html src/href, css url()/@import, string-literal argument of
 // fetch/import/new Worker/XMLHttpRequest.open/sendBeacon/WebSocket/EventSource in js), (4) every address that is only text is on the
 // allow list built from the source documents and the generated data, (5) no personal path or local address in any text file,
 // (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script.
 // Limit: (3) sees string literals directly inside the listed calls only (see docs/deploy.md). The real
 // requests are counted in a browser (docs/verification). Usage: npm run build && npm run check:release
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,20 +47,144 @@ export function checkBudget(dist) {
   return r.gz > BUDGET ? [`budget: first load is ${r.gz} bytes gzip, over the budget of ${BUDGET} bytes`] : [];
 }
 
-// ---------- 2. illustrations ----------
-export function checkArt(dist) {
+// ---------- 2. illustrations and other images: bytes, not names ----------
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+const rel = (dist, p) => path.relative(dist, p).split(path.sep).join('/');
+const IMAGE_EXT = new Set(['.webp', '.png', '.jpg', '.jpeg', '.gif', '.avif', '.svg']);
+
+/** Image by (case-insensitive) extension or by magic bytes: RIFF....WEBP, PNG, JPEG, GIF, AVIF. */
+export function isImageFile(name, buf) {
+  if (IMAGE_EXT.has(path.extname(name).toLowerCase())) return true;
+  const head = buf.subarray(0, 16);
+  if (head.length >= 12 && head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') return true;
+  if (head.length >= 4 && head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG') return true;
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return true;
+  if (head.length >= 4 && head.toString('latin1', 0, 4) === 'GIF8') return true;
+  if (head.length >= 12 && head.toString('latin1', 4, 12) === 'ftypavif') return true;
+  return false;
+}
+
+const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+
+/** The review (which illustrations are included) and the pinned hashes of all originals, from the tracked tools/ files. */
+export function loadArtPins(root = ROOT) {
+  const review = readJson(path.join(root, 'tools/constellation-art-review.json'));
+  const hashes = readJson(path.join(root, 'tools/constellation-art-hashes.json'));
+  return { review, hashes };
+}
+
+/** Files of root/public that are tracked by git (or, when root is not a git checkout, all files there). */
+function trackedPublicFiles(root) {
+  const base = path.join(root, 'public');
+  if (fs.existsSync(path.join(root, '.git'))) {
+    try {
+      const out = execFileSync('git', ['ls-files', '-z', '--', 'public'], { cwd: root, encoding: 'utf8' });
+      return out.split('\0').filter(Boolean).map((f) => f.replace(/^public\//, ''));
+    } catch {
+      // fall through to the directory walk
+    }
+  }
+  return walk(base).map((p) => path.relative(base, p).split(path.sep).join('/'));
+}
+
+/**
+ * dist/data/art must hold exactly the included illustrations, byte for byte:
+ * names == alignment items == the review's included set; each file's SHA-256 == the pin of its name; no sub-folders;
+ * no other file than LICENSE.md; no alignment item for an excluded constellation.
+ */
+export function checkArt(dist, root = ROOT, pins) {
+  const out = [];
+  let review;
+  let hashes;
+  try {
+    ({ review, hashes } = pins ?? loadArtPins(root));
+  } catch (e) {
+    return [`art: cannot read the review or the pinned hashes in tools/ (${e.message})`];
+  }
+  const included = review.items.filter((i) => i.include);
+  const includedFiles = new Set(included.map((i) => i.file));
+  const excludedIau = new Set(review.items.filter((i) => !i.include).map((i) => i.iau));
   let items;
   try {
-    items = JSON.parse(fs.readFileSync(path.join(dist, 'data/constellation-art.v1.json'), 'utf8')).items.map((i) => i.file);
+    items = readJson(path.join(dist, 'data/constellation-art.v1.json')).items;
   } catch (e) {
-    return [`art: cannot read items of data/constellation-art.v1.json (${e.message})`];
+    return [`art: cannot read items of the alignment data data/constellation-art.v1.json (${e.message})`];
   }
+  const itemFiles = items.map((i) => i.file);
+  for (const i of items) if (excludedIau.has(i.iau)) out.push(`art: the alignment data has an item for the excluded constellation ${i.iau}`);
+  for (const f of itemFiles) if (!includedFiles.has(f)) out.push(`art: alignment item ${f} is not an included illustration of the review`);
+  for (const f of includedFiles) if (!itemFiles.includes(f)) out.push(`art: included illustration ${f} has no alignment item`);
+
   const dir = path.join(dist, 'data/art');
-  const have = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.webp')) : [];
-  const out = [];
-  for (const f of have) if (!items.includes(f)) out.push(`art: data/art/${f} is in dist but not in the alignment items (an excluded or unknown illustration)`);
-  for (const f of items) if (!have.includes(f)) out.push(`art: data/art/${f} is in the alignment items but not in dist`);
+  const have = [];
+  if (fs.existsSync(dir)) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) out.push(`art: data/art/${e.name} is a folder (no sub-folders are allowed)`);
+      else if (e.name === 'LICENSE.md') continue;
+      else if (!e.name.endsWith('.webp')) out.push(`art: data/art/${e.name} is not an included illustration and not LICENSE.md`);
+      else have.push(e.name);
+    }
+  }
+  for (const f of have) if (!includedFiles.has(f)) out.push(`art: data/art/${f} is in dist but is not an included illustration of the review`);
+  for (const f of includedFiles) if (!have.includes(f)) out.push(`art: data/art/${f} is included by the review but not in dist`);
+  for (const f of have) {
+    if (!includedFiles.has(f)) continue;
+    const want = hashes.files[f];
+    if (!want) out.push(`art: data/art/${f} has no pinned hash`);
+    else if (sha256(fs.readFileSync(path.join(dir, f))) !== want) out.push(`art: data/art/${f} differs from its pinned hash (bytes are not the original)`);
+  }
   return out;
+}
+
+/**
+ * Over every file in dist (any folder, any extension):
+ * (a) none may have the SHA-256 of one of the pinned originals unless it is the included original at data/art/<its own name>;
+ * (b) an image (by extension or magic bytes) must be one of the tracked images of public/ (same path, same bytes).
+ */
+export function checkImages(dist, root = ROOT, pins) {
+  const out = [];
+  let hashes;
+  let review;
+  try {
+    ({ review, hashes } = pins ?? loadArtPins(root));
+  } catch (e) {
+    return [`images: cannot read the pinned hashes in tools/ (${e.message})`];
+  }
+  const includedFiles = new Set(review.items.filter((i) => i.include).map((i) => i.file));
+  const pinned = new Map(Object.entries(hashes.files).map(([name, h]) => [h, name]));
+  const allowed = new Map();
+  for (const f of trackedPublicFiles(root)) {
+    const buf = fs.readFileSync(path.join(root, 'public', f));
+    if (isImageFile(f, buf)) allowed.set(f, sha256(buf));
+  }
+  for (const p of walk(dist)) {
+    const name = rel(dist, p);
+    const buf = fs.readFileSync(p);
+    const h = sha256(buf);
+    const original = pinned.get(h);
+    if (original) {
+      const expected = `data/art/${original}`;
+      if (name !== expected || !includedFiles.has(original)) out.push(`images: ${name} has the bytes of the original ${original}${includedFiles.has(original) ? ' (only allowed at ' + expected + ')' : ' (an excluded illustration)'}`);
+    }
+    if (isImageFile(name, buf) && allowed.get(name) !== h) {
+      out.push(allowed.has(name) ? `images: ${name} differs from the tracked image of public/` : `images: ${name} is an image that is not a tracked image of public/`);
+    }
+  }
+  return out;
+}
+
+/** dist/fonts/Galmuri11.woff2 must have the SHA-256 written in public/fonts/LICENSE.md. */
+export function checkFont(dist, root = ROOT) {
+  let want;
+  try {
+    want = fs.readFileSync(path.join(root, 'public/fonts/LICENSE.md'), 'utf8').match(/SHA-256:\s*`([0-9a-f]{64})`/)?.[1];
+  } catch {
+    want = undefined;
+  }
+  if (!want) return ['font: no SHA-256 found in public/fonts/LICENSE.md'];
+  const file = path.join(dist, 'fonts/Galmuri11.woff2');
+  if (!fs.existsSync(file)) return ['font: dist/fonts/Galmuri11.woff2 is missing'];
+  return sha256(fs.readFileSync(file)) === want ? [] : ['font: dist/fonts/Galmuri11.woff2 differs from the SHA-256 in public/fonts/LICENSE.md'];
 }
 
 // ---------- 3. request positions ----------
@@ -204,7 +329,10 @@ const LOCAL = [
   [['127', '0', '0', '1'].join('.'), new RegExp(['127', '0', '0', '1'].join(dot), 'g')],
   [['192', '168', ''].join('.'), new RegExp(['192', '168', ''].join(dot), 'g')],
   ['10.x.x.x', /(?<![\w.])10\.\d+\.\d+\.\d+\b(?!\.\d)/g],
-  ['file://', new RegExp('fi' + 'le:\\/\\/', 'gi')],
+  ['172.16-31.x.x', /(?<![\w.])172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+\b(?!\.\d)/g],
+  // IPv6 loopback as a host or a standalone token: needs a non-identifier character before (not a word character, ':' or '.') and after.
+  ['IPv6 loopback', /(?<![\w:.])::1(?![\w:])/g],
+  ['fi' + 'le://', new RegExp('fi' + 'le:\\/\\/', 'gi')],
 ];
 
 export function checkLocalPatterns(dist) {
@@ -254,7 +382,9 @@ export function checkRelease(dist, { root = ROOT, allowedUrls } = {}) {
   const allowed = allowedUrls ?? loadAllowedUrls(root);
   const failures = [
     ...checkBudget(dist),
-    ...checkArt(dist),
+    ...checkArt(dist, root),
+    ...checkImages(dist, root),
+    ...checkFont(dist, root),
     ...checkRequestUrls(dist),
     ...checkTextUrls(dist, allowed),
     ...checkLocalPatterns(dist),
@@ -276,5 +406,5 @@ if (isMain) {
     for (const f of failures) console.error(`  - ${f}`);
     process.exit(1);
   }
-  console.log('release check passed: budget, illustrations, request addresses, text addresses, personal/local patterns, headers.');
+  console.log('release check passed: budget, illustration and image bytes, font, request addresses, text addresses, personal/local patterns, headers.');
 }

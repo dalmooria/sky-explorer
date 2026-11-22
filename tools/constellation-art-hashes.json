@@ -1,4 +1,14 @@
 {
+ "source": {
+  "repo": "https://github.com/Stellarium/stellarium-skycultures",
+  "commit": "2d80ce70984c14bba7da2d31a0f9b27e292861c9",
+  "path": "western/illustrations",
+  "statements": [
+   "Illustrations by Johan Meuris.",
+   "Illustrations: Free Art License"
+  ],
+  "checked": "2026-11-22"
+ },
  "commit": "2d80ce70984c14bba7da2d31a0f9b27e292861c9",
  "files": {
   "andromeda.webp": "8cf9d504368991d7b6eb942816fb02f2091e7d8afc368b7965aec2e4d783442e",

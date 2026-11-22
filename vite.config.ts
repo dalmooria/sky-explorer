@@ -8,7 +8,7 @@ declare const process: { env: Record<string, string | undefined> };
 // 내용 보안 정책. public/_headers 의 Content-Security-Policy 와 같은 문장이다(거기에는 meta 에서 무시되는 frame-ancestors 가 더 있다).
 // 일치는 tools/check-release.mjs 가 빌드 결과에서 확인한다. style-src 의 'unsafe-inline' 은 index.html 의 <style> 때문이다. script-src 는 'self' 뿐이고 인라인 스크립트는 없다.
 const CSP =
-  "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'";
+  "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
 
 // 빌드한 index.html 에만 정책 meta 를 넣는다. 개발 서버(npm run dev)의 웹소켓을 connect-src 'self' 가 막을 수 있어 개발 때는 넣지 않는다.
 // 스크립트보다 먼저 적용되도록 head 맨 앞에 둔다.

@@ -25,10 +25,10 @@ npm run measure:size   # 처음 불러오는 용량
 `check:release`는 하나라도 어긋나면 종료 코드 1로 끝나고 어긋난 것의 목록을 보인다. 점검 항목은 다음과 같다.
 
 1. 처음 불러오는 용량(gzip)이 예산(3 MiB) 이하인가. `measure:size`와 같은 계산이다.
-2. `dist/data/art/`의 `.webp` 이름이 `dist/data/constellation-art.v1.json`의 `items`와 정확히 같은가. 검토에서 뺀 그림은 파일 이름이 자료에 없으므로, 이 집합이 같다는 것으로 확인한다.
+2. `dist/data/art/`와 `dist`의 모든 파일을 바이트로 확인한다(이름이 아니다). `dist/data/art/`의 파일 이름 집합이 `dist/data/constellation-art.v1.json`의 `items`와 `tools/constellation-art-review.json`이 싣기로 한 그림의 집합과 같고, 파일마다 SHA-256이 `tools/constellation-art-hashes.json`에 고정된 이름의 값과 같은가. 하위 폴더와 `LICENSE.md` 밖의 파일이 없는가. `dist` 어디에든(폴더, 확장자, 이름과 상관없이) 원본 85장 가운데 하나와 바이트가 같은 파일이 있으면, 싣기로 한 그림이 제 이름으로 `data/art/`에 있는 경우만 빼고 실패한다. 그림 형식 파일(webp, png, jpg, jpeg, gif, avif, svg는 확장자의 대소문자와 상관없이, 또 파일 머리의 바이트로도)은 `public/`의 git 추적 파일과 같은 경로, 같은 바이트일 때만 허용한다. 빌드 자체가 만든 다른 그림이 생기면 실패하는 것이 맞다. 고정한 해시는 저장소에 들어 있어 `data-src/` 없이 확인한다.
 3. 요청에 쓰이는 바깥 주소가 없는가: `<script src>`, `<link href>`, `<img src>`, CSS의 `url()`과 `@import`, 그리고 JS에서 `fetch(`, `import(`, `new Worker(`, `XMLHttpRequest`의 `open(`, `navigator.sendBeacon(`, `new WebSocket(`, `new EventSource(`의 인자로 쓰인 글자 상수가 `http:`, `https:`, `//`로 시작하는 경우.
 4. 글자로만 쓰인 주소(출처, 근거 문헌)가 허용된 주소인가. 허용 목록은 `ATTRIBUTION.md`, `src/attribution/sources.ts`, `docs/observing-reference.md`, `public/data/` 아래의 사용 조건 문서, 생성된 자료의 출처 칸에서 읽는다. 끝의 문장 부호는 떼고 비교하고, 허용된 주소로 시작하는 주소도 받는다. 표준 이름공간 `http://www.w3.org/`는 허용한다. 소스 코드가 제품 이름을 이어 붙여 만드는 `https://www.celestron.com/products/`만 이름을 적어 따로 허용한다.
-5. 개인 경로와 로컬 주소의 무늬가 `dist`의 모든 글자 파일에 없는가.
+5. 개인 경로와 로컬 주소의 무늬가 `dist`의 모든 글자 파일에 없는가. 로컬 주소는 `10.`, `172.16.`~`172.31.`, `192.168.`으로 시작하는 주소, 루프백 주소, IPv6 루프백(`[::1]` 같은 자리와 홀로 쓰인 낱말)이다.
 6. 빌드한 `index.html`에 정책 `meta`가 있고, `dist/_headers`의 정책과 같은가(`frame-ancestors`만 다르다). 인라인 스크립트가 없는가.
 
 **한계.** 3번은 지정한 호출의 바로 안에 있는 글자 상수만 본다. 다음은 보이지 않는다: 주소를 실행 중에 만들어 붙이거나 변수에 담아 `fetch`에 넘기는 것, 글자를 이어 붙인 것(`"https:" + "//..."`), 지정한 호출 밖에 쓰인 `//`로 시작하는 주소(예: 요소의 `src`에 넣는 값), 호출을 다른 이름에 담아 부르는 것(`const f = fetch; f(...)`, `sendBeacon.bind(...)`). `https:`처럼 체계가 붙은 글자는 4번(글자로만 쓰인 주소)에서 허용 목록에 없으면 걸린다. 5번의 `10.`으로 시작하는 주소는 앞에 낱말 글자가 붙어 있으면(`x10.0.0.7`) 표시하지 않는다. 지금의 `fetch`는 모두 변수를 인자로 받는다. 실제로 나가는 요청은 브라우저에서 세어야 한다. 이 점검은 글자만 보고, 네트워크에 접속하지 않는다.
@@ -38,21 +38,21 @@ npm run measure:size   # 처음 불러오는 용량
 정책은 다음과 같다.
 
 ```
-default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'
+default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'
 ```
 
 `_headers`에는 이 정책에 `frame-ancestors 'none'`을 더하고, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: geolocation=(self)`를 넣었다.
 
 - `style-src`에 `'unsafe-inline'`이 있는 까닭은 `index.html`에 인라인 `<style>`이 있기 때문이다. 스크립트에는 `'unsafe-inline'`도 `'unsafe-eval'`도 없다. 빌드한 `index.html`에 인라인 스크립트는 없다.
-- `img-src`의 `blob:`과 `data:`: 별자리 그림은 파일을 받아 `createImageBitmap`으로 읽고, 은하수 그림은 이미지로 읽는다. 탭 아이콘은 `data:`다.
-- `worker-src`의 `blob:`은 만일의 작업자를 위한 것이다. 지금의 코드는 작업자를 쓰지 않는다.
-- 도감 내보내기는 `blob:` 주소로 내려받는다. 정책 아래의 브라우저에서 이 내려받기가 막히지 않았다(아래 "브라우저에서 확인한 것").
+- `img-src 'self' data:`: 이미지 요청은 같은 출처와 `data:`뿐이다. 이 앱에서 `data:`를 쓰는 곳은 `index.html`의 탭 아이콘(`<link rel="icon" href="data:,">`) 하나다. 별자리 그림은 파일을 받아 `createImageBitmap`으로 풀고(주소를 거치지 않는다), 은하수 그림은 같은 출처의 파일이다. 아이콘 요청에 `img-src`가 적용되는지는 CSP 명세에서 확인하지 못했다. 확인 필요(브라우저에서는 `data:`를 빼면 위반 보고가 나는지 보아야 한다).
+- `blob:`은 `img-src`에도 작업자에도 넣지 않았다. 앱에는 `blob:` 주소로 그리는 이미지나 CSS 그림이 없고 작업자(Worker)도 없다. 이전 정책에 있던 `img-src blob:`과 `worker-src blob:`은 필요한 근거가 없어 뺐다. `worker-src` 줄은 두지 않아 작업자는 `default-src 'self'`로 돌아간다. 명세(W3C CSP Level 3, https://www.w3.org/TR/CSP3/, 2026-11-22)는 `worker-src`가 없으면 `child-src`로, 그것도 없으면 `script-src`로, 끝내 `default-src`로 넘어간다고 적고 있다(1.3절 "deferring to `child-src` if not present (which likewise defers to `script-src` and eventually `default-src`)").
+- 도감 내보내기는 `blob:` 주소의 내려받기 링크를 쓴다. 이것이 어느 지시어의 대상인지는 위 명세에서 확인하지 못했다(받아 읽은 부분에 `blob:` 내려받기의 규칙이 없고, 탐색 지시어는 `form-action`과 `frame-ancestors`만 나온다). 확인 필요. 이전 정책으로는 브라우저에서 내려받기가 막히지 않았다.
 - `frame-ancestors`는 `meta`에서 무시되므로 `meta`에는 넣지 않고 `_headers`에만 넣는다.
 - 정책 때문에 앱의 어떤 기능이 깨지면 `public/_headers`와 `vite.config.ts`의 정책을 함께 고치고 까닭을 이 문서에 적는다. `check:release`가 두 정책이 같은지 확인한다.
 
 ### 브라우저에서 확인한 것 (2026-11-22)
 
-빌드한 결과를 `serve:dist`로 띄우고 자동 브라우저(Chromium)로 열어 정책 아래에서 다음을 했다: 처음 화면, 별자리 그림 켜기와 그림 받기, 관측 화면 열기, 기록 남기기, 장비 비교 열기, 하늘 비교 시작과 그만두기, 도감 열기, 내보내기(파일이 내려받아졌다), 가져오기 선택, 자료 출처 열기. 정책 위반 보고는 0건이었고, 콘솔의 오류와 경고는 0건이었다. 같은 출처가 아닌 곳으로 나간 요청은 0건이었다. 휴대폰 실물에서는 확인하지 않았다.
+빌드한 결과를 `serve:dist`로 띄우고 자동 브라우저(Chromium)로 열어 정책 아래에서 다음을 했다: 처음 화면, 별자리 그림 켜기와 그림 받기, 관측 화면 열기, 기록 남기기, 장비 비교 열기, 하늘 비교 시작과 그만두기, 도감 열기, 내보내기(파일이 내려받아졌다), 가져오기 선택, 자료 출처 열기. (이 확인은 `blob:`을 뺀 지금의 정책이 아니라 이전 정책으로 했다. 지금의 정책으로 다시 확인해야 한다. 확인 필요.) 정책 위반 보고는 0건이었고, 콘솔의 오류와 경고는 0건이었다. 같은 출처가 아닌 곳으로 나간 요청은 0건이었다. 휴대폰 실물에서는 확인하지 않았다.
 
 ## 호스팅이 `_headers`를 어떻게 다루는가
 

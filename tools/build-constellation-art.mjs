@@ -11,7 +11,8 @@
 // Usage:
 //   node tools/build-constellation-art.mjs           build from data-src, verifying the pinned hashes
 //   node tools/build-constellation-art.mjs --fetch   download the originals from the pinned commit first
-//   node tools/build-constellation-art.mjs --hash    (re)write the hashes file from the files in data-src
+//   node tools/build-constellation-art.mjs --hash    only prints which pinned hashes WOULD change (exit 1 if any)
+//   node tools/build-constellation-art.mjs --hash --i-verified-upstream   rewrite the pins (only after checking the files against the pinned upstream commit)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +30,14 @@ const REVIEW_FILE = path.join(ROOT, 'tools/constellation-art-review.json');
 const HASHES_FILE = path.join(ROOT, 'tools/constellation-art-hashes.json');
 
 export const CHECKED = '2026-11-22';
+/** Provenance written into tools/constellation-art-hashes.json (statements quoted from western/description.md of the pinned commit). */
+export const ART_SOURCE = {
+  repo: 'https://github.com/Stellarium/stellarium-skycultures',
+  commit: STELLARIUM_SHA,
+  path: 'western/illustrations',
+  statements: ['Illustrations by Johan Meuris.', 'Illustrations: Free Art License'],
+  checked: CHECKED,
+};
 export const REPO = 'https://github.com/Stellarium/stellarium-skycultures';
 const USER_AGENT = 'sky-explorer-data-fetch/1.0 (static web app data build)';
 const ILLUSTRATIONS_URL = `https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/${STELLARIUM_SHA}/western/illustrations`;
@@ -223,7 +232,15 @@ export function verifyHashes(dir, hashes, toCopy = []) {
   if (bad.length) throw new Error(`Original illustrations do not match ${path.basename(HASHES_FILE)}:\n${bad.join('\n')}`);
 }
 
-function writeHashes(dir, index) {
+/** Pins that would change: files whose hash differs, files that are new, files that are gone. */
+export function hashChanges(oldFiles, newFiles) {
+  const changed = Object.keys(newFiles).filter((n) => n in oldFiles && oldFiles[n] !== newFiles[n]);
+  const added = Object.keys(newFiles).filter((n) => !(n in oldFiles));
+  const removed = Object.keys(oldFiles).filter((n) => !(n in newFiles));
+  return { changed, added, removed };
+}
+
+function hashLocalOriginals(dir, index) {
   const files = {};
   for (const c of index.constellations) {
     if (!c.image) continue;
@@ -231,9 +248,29 @@ function writeHashes(dir, index) {
     if (!FILE_NAME.test(name)) throw new Error(`Unsafe file name ${name}`);
     files[name] = sha256File(path.join(dir, name));
   }
-  const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
-  fs.writeFileSync(HASHES_FILE, JSON.stringify({ commit: STELLARIUM_SHA, files: sorted }, null, 1) + '\n');
-  return Object.keys(sorted).length;
+  return Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/**
+ * Regenerating the pins is not validation: it would bless whatever is in data-src. Without `confirmed` it only reports the
+ * names whose pin would change and returns false (the caller exits non-zero). The first pin (no hashes file yet) is allowed.
+ */
+function writeHashes(dir, index, confirmed) {
+  const sorted = hashLocalOriginals(dir, index);
+  const existing = fs.existsSync(HASHES_FILE) ? JSON.parse(fs.readFileSync(HASHES_FILE, 'utf8')).files : null;
+  if (existing) {
+    const { changed, added, removed } = hashChanges(existing, sorted);
+    const n = changed.length + added.length + removed.length;
+    for (const [label, list] of [['changed', changed], ['added', added], ['removed', removed]]) for (const f of list) console.log(`  ${label}: ${f}`);
+    if (n === 0) console.log('no pinned hash would change');
+    if (n > 0 && !confirmed) {
+      console.error(`${n} pinned hash(es) would change. Refusing to rewrite ${path.relative(ROOT, HASHES_FILE)}. Compare the files with the pinned upstream commit first, then add --i-verified-upstream.`);
+      return false;
+    }
+  }
+  fs.writeFileSync(HASHES_FILE, JSON.stringify({ source: ART_SOURCE, commit: STELLARIUM_SHA, files: sorted }, null, 1) + '\n');
+  console.log(`${Object.keys(sorted).length} hashes -> ${path.relative(ROOT, HASHES_FILE)}`);
+  return true;
 }
 
 async function fetchIllustrations(index) {
@@ -255,10 +292,11 @@ if (isMain) {
     await fetchIllustrations(index);
     console.log('downloaded the originals');
     // A first fetch pins the hashes; a later one must reproduce them.
-    if (!fs.existsSync(HASHES_FILE)) console.log(`${writeHashes(ART_SRC_DIR, index)} hashes -> ${path.relative(ROOT, HASHES_FILE)}`);
+    if (!fs.existsSync(HASHES_FILE)) writeHashes(ART_SRC_DIR, index, true);
   }
   if (process.argv.includes('--hash')) {
-    console.log(`${writeHashes(ART_SRC_DIR, index)} hashes -> ${path.relative(ROOT, HASHES_FILE)}`);
+    // Regeneration only; ordinary validation (below) never writes the pins.
+    process.exit(writeHashes(ART_SRC_DIR, index, process.argv.includes('--i-verified-upstream')) ? 0 : 1);
   }
   const gz = fs.readFileSync(path.join(SRC_DIR, 'hyg_v44.csv.gz'));
   const digest = sha256(gz);

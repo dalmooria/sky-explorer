@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   checkArt,
   checkBudget,
+  checkFont,
+  checkImages,
   checkHeaders,
   checkLocalPatterns,
   checkRelease,
@@ -22,32 +24,58 @@ afterAll(() => {
 });
 
 const POLICY =
-  "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'";
+  "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
 
-/** A small, valid dist in a temp directory. `files` adds or replaces files (null removes). */
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const webp = (label) => Buffer.from(`RIFF\0\0\0\0WEBP${label}`);
+const ART = { 'aquila.webp': webp('aquila'), 'ara.webp': webp('ara') };
+/** Stand-in for an excluded original (its hash is pinned in the fake root). */
+const ORION = webp('orion-original');
+const FONT = Buffer.from('f'.repeat(100));
+const rootOf = (dist) => path.dirname(dist);
+
+/**
+ * A small, valid dist in a temp directory, inside a fake repository root (its parent: tools/ pins, public/ tree).
+ * `files` adds or replaces files of dist (null removes).
+ */
 function fakeDist(files = {}) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'check-release-test-'));
-  made.push(d);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'check-release-test-'));
+  made.push(root);
+  const d = path.join(root, 'dist');
+  const put = (dir, f, content) => {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), content);
+  };
+  const review = {
+    items: [
+      { file: 'aquila.webp', iau: 'Aql', include: true, reason: '' },
+      { file: 'ara.webp', iau: 'Ara', include: true, reason: '' },
+      { file: 'orion.webp', iau: 'Ori', include: false, reason: 'r', basis: 'criterion' },
+    ],
+  };
+  const hashes = { files: { 'aquila.webp': sha(ART['aquila.webp']), 'ara.webp': sha(ART['ara.webp']), 'orion.webp': sha(ORION) } };
+  put(root, 'tools/constellation-art-review.json', JSON.stringify(review));
+  put(root, 'tools/constellation-art-hashes.json', JSON.stringify(hashes));
+  const publicFiles = {
+    'data/milky-way.jpg': 'x'.repeat(100),
+    'data/art/aquila.webp': ART['aquila.webp'],
+    'data/art/ara.webp': ART['ara.webp'],
+    'data/art/LICENSE.md': 'licence',
+    'fonts/Galmuri11.woff2': FONT,
+    'fonts/LICENSE.md': `- SHA-256: \`${sha(FONT)}\`\n`,
+  };
+  for (const [f, c] of Object.entries(publicFiles)) put(root, `public/${f}`, c);
   const base = {
     'index.html': `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><link rel="icon" href="data:,"><script type="module" src="./assets/a.js"></script><link rel="stylesheet" href="./assets/a.css"></head><body></body></html>`,
     'assets/a.js': 'console.log(1)',
     'assets/a.css': 'body{margin:0}',
     'data/stars.v1.json': 'x'.repeat(100),
     'data/constellations.v1.json': 'x'.repeat(100),
-    'data/milky-way.jpg': 'x'.repeat(100),
     'data/constellation-art.v1.json': JSON.stringify({ items: [{ iau: 'Aql', file: 'aquila.webp' }, { iau: 'Ara', file: 'ara.webp' }], excluded: [{ iau: 'Ori', reason: 'r' }] }),
-    'data/art/aquila.webp': 'w',
-    'data/art/ara.webp': 'w',
-    'data/art/LICENSE.md': 'licence',
-    'fonts/Galmuri11.woff2': 'f'.repeat(100),
-    'fonts/LICENSE.md': 'licence',
+    ...publicFiles,
     '_headers': `/*\n  Content-Security-Policy: ${POLICY}; frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n`,
   };
-  for (const [f, content] of Object.entries({ ...base, ...files })) {
-    if (content === null) continue;
-    fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true });
-    fs.writeFileSync(path.join(d, f), content);
-  }
+  for (const [f, content] of Object.entries({ ...base, ...files })) if (content !== null) put(d, f, content);
   return d;
 }
 
@@ -100,6 +128,7 @@ const LOOP = [127, 0, 0, 1].join('.');
 const LAN = [192, 168, 0, 7].join('.');
 const TEN = (rest) => ['10', ...rest].join('.');
 const FILE = ['fi', 'le://'].join('');
+const P172 = (a, b, c) => [172, a, b, c].join('.');
 
 const allowed = ['https://github.com/cosinekitty/astronomy', 'https://www.celestron.com/products/'];
 
@@ -120,20 +149,127 @@ describe('checkBudget', () => {
   });
 });
 
-describe('checkArt', () => {
-  it('passes when the webp names equal the alignment items', () => {
-    expect(checkArt(fakeDist())).toEqual([]);
-  });
-  it('fails on an extra illustration (also one of an excluded constellation)', () => {
-    const f = checkArt(fakeDist({ 'data/art/orion.webp': 'w' }));
-    expect(f.join('\n')).toMatch(/orion\.webp/);
+describe('checkArt and checkImages (bytes, not names)', () => {
+  const art = (files) => {
+    const d = fakeDist(files);
+    return [...checkArt(d, rootOf(d)), ...checkImages(d, rootOf(d))].join('\n');
+  };
+  it('passes the good fake dist', () => {
+    const d = fakeDist();
+    expect(checkArt(d, rootOf(d))).toEqual([]);
+    expect(checkImages(d, rootOf(d))).toEqual([]);
   });
   it('fails on a missing illustration', () => {
-    const f = checkArt(fakeDist({ 'data/art/ara.webp': null }));
-    expect(f.join('\n')).toMatch(/ara\.webp/);
+    expect(art({ 'data/art/ara.webp': null })).toMatch(/ara\.webp/);
   });
   it('fails when the alignment data is missing', () => {
-    expect(checkArt(fakeDist({ 'data/constellation-art.v1.json': null })).length).toBe(1);
+    expect(art({ 'data/constellation-art.v1.json': null })).toMatch(/alignment/);
+  });
+  // The six plantings of an excluded original (a reviewer did these against the name-only check; all passed then).
+  it('planting 1: excluded bytes over an included name', () => {
+    const f = art({ 'data/art/ara.webp': ORION });
+    expect(f).toMatch(/ara\.webp/);
+    expect(f).toMatch(/hash/i);
+  });
+  it('planting 2: excluded bytes under an upper-case extension', () => {
+    expect(art({ 'data/art/orion.WEBP': ORION })).toMatch(/orion\.WEBP/);
+  });
+  it('planting 3: excluded bytes outside data/art', () => {
+    expect(art({ 'data/orion.webp': ORION })).toMatch(/data\/orion\.webp/);
+  });
+  it('planting 4: excluded bytes in a sub-folder of data/art', () => {
+    expect(art({ 'data/art/x/orion.webp': ORION })).toMatch(/data\/art\/x/);
+  });
+  it('planting 5: excluded bytes as a png', () => {
+    expect(art({ 'data/art/orion.png': ORION })).toMatch(/orion\.png/);
+  });
+  it('planting 6: the excluded file named in the alignment items and added', () => {
+    const items = [{ iau: 'Aql', file: 'aquila.webp' }, { iau: 'Ara', file: 'ara.webp' }, { iau: 'Ori', file: 'orion.webp' }];
+    const f = art({ 'data/constellation-art.v1.json': JSON.stringify({ items, excluded: [] }), 'data/art/orion.webp': ORION });
+    expect(f).toMatch(/orion\.webp/);
+  });
+  it('fails on an included name holding the bytes of another included picture', () => {
+    expect(art({ 'data/art/ara.webp': ART['aquila.webp'] })).toMatch(/ara\.webp/);
+  });
+  it('fails on an excluded hash anywhere in dist, whatever the name or extension', () => {
+    expect(art({ 'assets/readme.txt': ORION })).toMatch(/readme\.txt/);
+    expect(art({ 'data/notes.bin': ORION })).toMatch(/notes\.bin/);
+  });
+  it('fails on other files in data/art but allows LICENSE.md', () => {
+    expect(art({ 'data/art/notes.txt': 'x' })).toMatch(/notes\.txt/);
+  });
+  it.each([['webp-magic.bin', webp('x')], ['a.PNG', Buffer.from('x')], ['a.jpeg', Buffer.from('x')], ['a.gif', Buffer.from('x')], ['a.avif', Buffer.from('x')], ['a.svg', Buffer.from('<svg/>')], ['m.dat', Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10])], ['j.dat', Buffer.from([0xff, 0xd8, 0xff, 0xe0])], ['g.dat', Buffer.from('GIF89a')]])(
+    'fails on an image that is not in the build allow list: %s',
+    (name) => {
+      const files = { [`assets/${name}`]: name === 'webp-magic.bin' ? webp('x') : name === 'm.dat' ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10]) : name === 'j.dat' ? Buffer.from([0xff, 0xd8, 0xff, 0xe0]) : name === 'g.dat' ? Buffer.from('GIF89a') : name === 'a.svg' ? '<svg/>' : 'x' };
+      expect(art(files)).toContain(name);
+    },
+  );
+  it('fails when an allowed image has other bytes than the tracked file', () => {
+    expect(art({ 'data/milky-way.jpg': 'changed' })).toMatch(/milky-way\.jpg/);
+  });
+  it('the allow list is the public tree: an image at the same path with the same bytes passes', () => {
+    const d = fakeDist();
+    expect(checkImages(d, rootOf(d))).toEqual([]);
+  });
+});
+
+describe('the real pins, without data-src', () => {
+  const hashes = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/constellation-art-hashes.json'), 'utf8'));
+  const review = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/constellation-art-review.json'), 'utf8'));
+  const included = review.items.filter((i) => i.include).map((i) => i.file).sort();
+  const artDir = path.join(ROOT, 'public/data/art');
+  it('every tracked public/data/art/*.webp has exactly the pinned hash of its name, and the names are the included set', () => {
+    const names = fs.readdirSync(artDir).filter((f) => f !== 'LICENSE.md').sort();
+    expect(names).toEqual(included);
+    for (const n of names) expect(sha(fs.readFileSync(path.join(artDir, n))), n).toBe(hashes.files[n]);
+  });
+  it('the review covers exactly the 85 pinned originals', () => {
+    expect(review.items.map((i) => i.file).sort()).toEqual(Object.keys(hashes.files).sort());
+  });
+  const realDist = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'check-release-real-'));
+    made.push(d);
+    fs.cpSync(artDir, path.join(d, 'data/art'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'public/data/constellation-art.v1.json'), path.join(d, 'data/constellation-art.v1.json'));
+    return d;
+  };
+  it('a copy of the tracked art passes checkArt with the real pins', () => {
+    expect(checkArt(realDist(), ROOT)).toEqual([]);
+  });
+  it('renaming a real included file to another included name fails', () => {
+    const d = realDist();
+    fs.copyFileSync(path.join(d, 'data/art/aquila.webp'), path.join(d, 'data/art/ara.webp'));
+    const f = checkArt(d, ROOT).join('\n');
+    expect(f).toMatch(/ara\.webp/);
+  });
+  it('an excluded original (any of the 9 pinned hashes) is refused under an included name', () => {
+    // The tracked tree has no excluded original; use the pinned hash of one by checking the logic with a stand-in pin.
+    const d = realDist();
+    const excluded = review.items.find((i) => !i.include).file;
+    fs.writeFileSync(path.join(d, 'data/art/ara.webp'), 'stand-in');
+    const pins = { review, hashes: { ...hashes, files: { ...hashes.files, [excluded]: sha('stand-in') } } };
+    expect(checkArt(d, ROOT, pins).join('\n')).toMatch(/ara\.webp/);
+    expect(checkImages(d, ROOT, pins).join('\n')).toMatch(/excluded illustration/);
+  });
+});
+
+describe('checkFont', () => {
+  it('passes when dist/fonts/Galmuri11.woff2 has the hash written in public/fonts/LICENSE.md', () => {
+    const d = fakeDist();
+    expect(checkFont(d, rootOf(d))).toEqual([]);
+  });
+  it('fails on other bytes, and when the font is missing', () => {
+    const d = fakeDist({ 'fonts/Galmuri11.woff2': 'other' });
+    expect(checkFont(d, rootOf(d)).join('\n')).toMatch(/Galmuri11/);
+    const e = fakeDist({ 'fonts/Galmuri11.woff2': null });
+    expect(checkFont(e, rootOf(e)).length).toBe(1);
+  });
+  it('the tracked font has the hash written in its LICENSE.md', () => {
+    const lic = fs.readFileSync(path.join(ROOT, 'public/fonts/LICENSE.md'), 'utf8');
+    const want = lic.match(/SHA-256:\s*`([0-9a-f]{64})`/)?.[1];
+    expect(want).toBeTruthy();
+    expect(sha(fs.readFileSync(path.join(ROOT, 'public/fonts/Galmuri11.woff2')))).toBe(want);
   });
 });
 
@@ -250,6 +386,13 @@ describe('checkLocalPatterns', () => {
     [`ip=${TEN([0, 0, 5])}`],
     [`http://${TEN([1, 2, 3])}:8080/x`],
     [`${FILE}/tmp/x`],
+    [`http://${P172(16, 0, 1)}/`],
+    [`ip ${P172(20, 3, 4)}`],
+    [`${P172(31, 255, 255)}`],
+    [`http://[::1]:8080/`],
+    [`//::1/x`],
+    [`host=[::1]`],
+    [`x ::1 y`],
   ])('flags %s', (s) => {
     expect(bad(`var s="${s}";`)).not.toBe('');
   });
@@ -264,6 +407,10 @@ describe('checkLocalPatterns', () => {
   });
   it('does not flag an address glued to a preceding word character (documented limit)', () => {
     expect(bad(`var v="x${TEN([0, 0, 7])}";`)).toBe('');
+  });
+  it('does not flag 172 addresses outside 16-31, nor ::1 inside identifiers, selectors or longer groups', () => {
+    expect(bad(`var a="${P172(15, 0, 1)}";var b="${P172(32, 0, 1)}";var c="${P172(0, 0, 1)}";`)).toBe('');
+    expect(bad('a::1{color:red} var x=b::1; var y="fe80::1"; var z="2001:db8::1"; var w="::1a";')).toBe('');
   });
   it('does not flag longer numbers that merely contain 10.', () => {
     expect(bad('var v="110.1.2.3";var w="2.10.1.2.3";')).toBe('');
@@ -297,11 +444,18 @@ describe('checkHeaders', () => {
 
 describe('checkRelease', () => {
   it('passes a good dist with no failures', () => {
-    expect(checkRelease(fakeDist(), { root: ROOT, allowedUrls: allowed }).failures).toEqual([]);
+    const d = fakeDist();
+    expect(checkRelease(d, { root: rootOf(d), allowedUrls: allowed }).failures).toEqual([]);
   });
   it('collects every failure into one list', () => {
     const d = fakeDist({ 'data/art/orion.webp': 'w', 'assets/a.js': 'fetch("https://a.example/x");var p="' + USERS + 'x"' });
-    const { failures } = checkRelease(d, { root: ROOT, allowedUrls: allowed });
+    const { failures } = checkRelease(d, { root: rootOf(d), allowedUrls: allowed });
     expect(failures.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe.skipIf(!fs.existsSync(path.join(ROOT, 'dist/index.html')))('the real build (when dist exists)', () => {
+  it('has no local or personal pattern, including the 172.16-31 range and the IPv6 loopback', () => {
+    expect(checkLocalPatterns(path.join(ROOT, 'dist'))).toEqual([]);
   });
 });

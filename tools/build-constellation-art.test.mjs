@@ -5,7 +5,9 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
+  ART_SOURCE,
   buildArt,
+  hashChanges,
   hygPositions,
   licenceText,
   parseWebpSize,
@@ -369,5 +371,44 @@ describe.skipIf(!have)('generated constellation art matches the real sources', (
     expect(t).toContain('Illustrations: Free Art License');
     expect(t).toContain('Text and data: CC BY-SA');
     expect(t).toContain(art.source.commit);
+  });
+});
+
+describe('hash regeneration is separate from validation', () => {
+  it('hashChanges names changed, added and removed files', () => {
+    const r = hashChanges({ 'a.webp': '1', 'b.webp': '2', 'c.webp': '3' }, { 'a.webp': '1', 'b.webp': 'X', 'd.webp': '4' });
+    expect(r).toEqual({ changed: ['b.webp'], added: ['d.webp'], removed: ['c.webp'] });
+  });
+  it('reports nothing for identical pins', () => {
+    expect(hashChanges({ 'a.webp': '1' }, { 'a.webp': '1' })).toEqual({ changed: [], added: [], removed: [] });
+  });
+});
+
+describe('provenance of the two tool data files', () => {
+  const read = (f) => JSON.parse(fs.readFileSync(rootPath(f), 'utf8'));
+  const licence = fs.readFileSync(rootPath('public/data/art/LICENSE.md'), 'utf8');
+  const art = read('public/data/constellation-art.v1.json');
+  for (const f of ['tools/constellation-art-review.json', 'tools/constellation-art-hashes.json']) {
+    it(`${f} has a source block with repository, commit, path, statements and the check date`, () => {
+      const { source } = read(f);
+      expect(source.repo).toBe('https://github.com/Stellarium/stellarium-skycultures');
+      expect(source.commit).toBe('2d80ce70984c14bba7da2d31a0f9b27e292861c9');
+      expect(source.path).toBe('western/illustrations');
+      expect(source.checked).toBe('2026-11-22');
+      expect(source.statements).toEqual(art.source.illustrations.statement);
+      for (const q of source.statements) expect(licence).toContain(`"${q}"`);
+    });
+    it(`${f} states no Free Art License version`, () => {
+      expect(JSON.stringify(read(f).source)).not.toMatch(/Free Art License\s*(?:v|version\s*)?\d/i);
+    });
+  }
+  it('the hashes file keeps its commit and its source equals the tool constant', () => {
+    const h = read('tools/constellation-art-hashes.json');
+    expect(h.commit).toBe(h.source.commit);
+    expect(h.source).toEqual(ART_SOURCE);
+  });
+  it('the review file says which fields are this project\'s own judgments', () => {
+    const r = read('tools/constellation-art-review.json');
+    expect(r.source.ownJudgments).toEqual(expect.arrayContaining(['criterion', 'items[].include', 'items[].reason', 'items[].basis', 'reviewed']));
   });
 });

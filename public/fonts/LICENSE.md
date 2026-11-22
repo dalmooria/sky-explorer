@@ -10,14 +10,19 @@
 - 크기: 504,736바이트
 - SHA-256: `f467d1b10e6b88dfa8399c9f93b38c7643e050abfe4fc15800ac0b000f5a57d6`
 - 받은 날, 확인일: 2026-11-22
-- 한글 글자 수: 이 파일의 `cmap`(실제 하위 표는 형식 4와 6이고 12는 없다. 도구는 형식 4와 12를 읽으며 모두 BMP 안이다)에서 완성형 한글 11,172자 모두 있음 (`node tools/check-font-coverage.mjs`로 센 값). 원본 README의 4,358자 표기는 Galmuri7에만 해당한다.
+- 한글 글자 수: 이 파일의 `cmap`(실제 하위 표는 형식 4와 6이고 12는 없다. 도구는 형식 4와 12를 읽으며 모두 BMP 안이다)에서 완성형 한글 11,172자 모두 있음 (`node tools/check-font-coverage.mjs`로 센 값).
+- 글꼴 파일의 `name` 표(Windows, 영어, 2026-11-22에 이 파일에서 읽은 값):
+  - 저작권(nameID 0): "Copyright (c) 2019-2025 Lee Minseo (quiple@quiple.dev)"
+  - 이름(nameID 1, 4): "Galmuri11 Regular"
+  - 버전(nameID 5): "Version 2.403;hotconv 1.1.1;makeotfexe 2.6.0 DEVELOPMENT"
+  - 상표(nameID 7): "quiple is a trademark of Lee Minseo."
+  - 사용 조건(nameID 13): "This font software is licensed under the SIL Open Font License 1.1."
+  - 사용 조건 주소(nameID 14): "https://openfontlicense.org"
 
-## 확인한 사용 조건 (원문은 아래)
+## 사용 조건 파일
 
-- 사용 조건 파일: https://raw.githubusercontent.com/quiple/galmuri/bdb86ae89466a361eb8df861222736b81ff975ef/dist/LICENSE.txt (같은 커밋). 원문 첫 줄들: "This font software is licensed under the SIL Open Font License, Version 1.1."
-- 이름 제한(Reserved Font Name): 원문의 저작권 줄 뒤에 Reserved Font Name 지정이 없다. 그래서 이 파일을 원본 그대로 원래 이름으로 싣는 데 이름 문제는 없다.
-- 소프트웨어와 함께 싣는 것: 조건 2) "Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license." 서문도 같은 뜻이다: "The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works." 허락 문장: "Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software".
-- 조건 1) 글꼴 자체를 따로 팔지 않는다. 조건 2) 저작권 줄과 이 사용 조건을 함께 싣는다(이 파일이 그 일을 한다). 조건 5) 같은 조건(OFL)으로만 배포한다.
+- 사용 조건 파일: https://raw.githubusercontent.com/quiple/galmuri/bdb86ae89466a361eb8df861222736b81ff975ef/dist/LICENSE.txt (같은 커밋). 첫 줄들: "This font software is licensed under the SIL Open Font License, Version 1.1."
+- 아래 원문이 조건의 전부다. 이 문서는 조건의 풀이를 적지 않는다.
 
 ## 사용 조건 원문 (`dist/LICENSE.txt`, 위 커밋, 글자 그대로)
 

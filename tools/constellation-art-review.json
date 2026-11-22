@@ -1,4 +1,22 @@
 {
+ "source": {
+  "repo": "https://github.com/Stellarium/stellarium-skycultures",
+  "commit": "2d80ce70984c14bba7da2d31a0f9b27e292861c9",
+  "path": "western/illustrations",
+  "statements": [
+   "Illustrations by Johan Meuris.",
+   "Illustrations: Free Art License"
+  ],
+  "checked": "2026-11-22",
+  "ownJudgments": [
+   "reviewed",
+   "criterion",
+   "items[].include",
+   "items[].reason",
+   "items[].basis"
+  ],
+  "note": "repo, commit, path, statements: facts of the upstream source (statements quoted from western/description.md, as public/data/art/LICENSE.md quotes them). ownJudgments: fields that are this project's own review, not upstream facts. items[].file and items[].iau name the upstream files."
+ },
  "reviewed": "2026-11-22",
  "criterion": "사람이나 사람 모습의 가슴, 엉덩이, 성기가 옷이나 다른 것에 가려지지 않고 드러나 있으면 뺀다. 남자의 맨 가슴도 센다. 애매하면 뺀다.",
  "items": [
