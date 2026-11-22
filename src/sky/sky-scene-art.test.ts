@@ -598,8 +598,9 @@ describe('pictures in frozen sky pictures (작업 7)', () => {
     expect(s.pinned.length).toBeLessThanOrEqual(ART_MAX_DRAWN);
     // 정지 화면의 것 가운데 살아 있는 화면에 없던 것은 모두 받기 시작했다(줄에 서 있거나 받는 중)
     const stillOnly = s.pinned.filter((f) => !live.wanted.includes(f));
-    expect(new Set([...fetched().slice(before), ...[...pending.keys()]])).toEqual(new Set(fetched().slice(before)));
-    expect(fetched().slice(before).every((f) => stillOnly.includes(f))).toBe(true);
+    const started = fetched().slice(before);
+    expect(started.length).toBeGreaterThan(0);
+    expect(started.every((f) => stillOnly.includes(f))).toBe(true); // 받기를 시작한 것은 정지 화면만의 것뿐(모두 받아지는 것은 다음 시험)
     // 그린 것은 이미 불러온 것뿐(겹치는 살아 있는 그림)
     expect(c.drawn.every((f) => live.wanted.includes(f))).toBe(true);
     expect({ on: s.on, wanted: s.wanted, drawn: s.drawn }).toEqual({ on: live.on, wanted: live.wanted, drawn: live.drawn });
@@ -641,13 +642,22 @@ describe('pictures in frozen sky pictures (작업 7)', () => {
   });
 
   test('the pinned list is replaced on every capture, never accumulated', () => {
+    const layer = internals().artLayer as unknown as { update: (...a: unknown[]) => { wanted: string[]; drawn: string[] } };
+    const real = layer.update.bind(layer);
+    const stillWanted: string[][] = [];
+    layer.update = (...args: unknown[]) => {
+      const out = real(...args);
+      if (args[5] === Infinity) stillWanted.push(out.wanted); // 정지 화면의 update
+      return out;
+    };
     capture();
     const first = scene.artState().pinned;
+    expect(first).toEqual(stillWanted[0]);
     capture(stillReq(true, seoul, { azDeg: 90, altDeg: 20, fovDeg: 40 }));
     const second = scene.artState().pinned;
-    expect(second).not.toEqual(first);
+    expect(second).toEqual(stillWanted[1]); // 마지막 정지 화면이 고른 것 그대로(앞의 것과 합치지 않는다)
+    expect(first.some((f) => !second.includes(f))).toBe(true); // 앞의 것 가운데 빠진 것이 있다
     expect(second.length).toBeLessThanOrEqual(ART_MAX_DRAWN);
-    expect(second.some((f) => first.includes(f) && !second.includes(f))).toBe(false);
     capture(stillReq(true, seoul, { azDeg: 90, altDeg: 20, fovDeg: 40 }));
     expect(scene.artState().pinned).toEqual(second);
   });
