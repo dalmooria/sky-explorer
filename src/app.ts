@@ -299,7 +299,15 @@ export function createApp(deps: AppDeps): App {
     requestFrame: deps.requestFrame,
     cancelFrame: deps.cancelFrame,
     onToggleMap: () => (mapScreen?.isOpen() ? mapScreen.close() : mapScreen?.open()),
-    onOpenEquipment: () => (bag?.isOpen() ? bag.close() : bag?.open()),
+    // 장비 가방과 메뉴는 한 번에 하나: 좁은 화면에서 둘은 같은 높이(z 12)로 겹친다(toggleMenu 가 반대쪽을 맡는다).
+    onOpenEquipment: () => {
+      if (bag?.isOpen()) {
+        bag.close();
+        return;
+      }
+      menu?.close(); // 초점은 곧 가방이 가져간다
+      bag?.open();
+    },
     equipmentOpen: () => bag?.isOpen() ?? false,
     mapOpen: () => mapScreen?.isOpen() ?? false,
     suppressGuidance: () => (overlays?.anyScreenOpen() || overlays?.anyModalOpen()) ?? false,
@@ -397,7 +405,7 @@ export function createApp(deps: AppDeps): App {
   let sheet: ReturnType<typeof createTargetSheet> | null = null;
   let info: ReturnType<typeof createInfoSheet> | null = null;
   let missionPanel: MissionPanel | null = null;
-  /** 메뉴와 대상 시트는 한 번에 하나만: 조율자는 sheet 끼리 서로 닫지 않으므로 여기서 맞춘다. */
+  /** 메뉴와 다른 시트(대상, 정보, 미션, 장비 가방)는 한 번에 하나만: 조율자는 sheet 끼리 서로 닫지 않으므로 여기서 맞춘다. */
   const toggleMenu = () => {
     if (!menu) return;
     if (menu.isOpen()) {
@@ -407,6 +415,7 @@ export function createApp(deps: AppDeps): App {
     sheet?.hide();
     info?.hide();
     missionPanel?.close();
+    bag?.close(); // 초점을 장비 버튼으로 돌리지만, 곧 메뉴가 가져간다
     menu.open();
     if (menu.isOpen()) controls.closeDatePicker(); // 날짜 고르기와 메뉴는 한 번에 하나(onOpenDatePicker 가 반대쪽)
   };

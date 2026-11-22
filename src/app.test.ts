@@ -4810,3 +4810,43 @@ describe('createApp: the date picker and the sheets over it (final review, A3)',
     });
   });
 });
+
+describe('createApp: the menu and the equipment bag are one at a time (final review, A4)', () => {
+  const menuBtn = () => byText('메뉴', q('.ctl-top-right'));
+  const eq = () => q('.ctl-equipment');
+  const bagOpen = () => app.overlays.isOpen('equipment-bag');
+
+  test('메뉴 → equipment button: the bag opens, the menu closes, focus is in the bag; Escape closes the bag and focus returns to its button', () => {
+    start();
+    click(menuBtn());
+    expect(app.menu.isOpen()).toBe(true);
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    expect(app.menu.isOpen()).toBe(false);
+    expect(q('.menu-sheet').hidden).toBe(true);
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('false');
+    expect(eq().getAttribute('aria-expanded')).toBe('true');
+    expect(q('.equipment-bag').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(bagOpen()).toBe(false);
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(eq());
+  });
+
+  test('equipment button → 메뉴: the menu opens, the bag closes, focus is in the menu; Escape closes the menu and focus returns to 메뉴', () => {
+    start();
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    click(menuBtn());
+    expect(app.menu.isOpen()).toBe(true);
+    expect(bagOpen()).toBe(false);
+    expect(q('.equipment-bag').hidden).toBe(true);
+    expect(eq().getAttribute('aria-expanded')).toBe('false');
+    expect(menuBtn().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(q('.ms-title'));
+    escape();
+    expect(app.menu.isOpen()).toBe(false);
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(menuBtn());
+  });
+});
