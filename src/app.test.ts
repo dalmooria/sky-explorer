@@ -4742,3 +4742,71 @@ describe('createApp: the one-time dark-sky notice (8-18)', () => {
     expect(toastText()).toBe('');
   });
 });
+
+describe('createApp: the date picker and the sheets over it (final review, A3)', () => {
+  const menuBtn = () => byText('메뉴', q('.ctl-top-right'));
+  const dateOpen = () => q('.ctl-date').getAttribute('aria-expanded') === 'true';
+  const pickerShown = () => !q('.ctl-top-left .ctl-popover').hidden;
+
+  // 좁은 화면(360)에서 열린 날짜 고르기(x 8–162, z 11)와 메뉴(x 72–352, z 12)는 겹친다: 둘은 한 번에 하나다.
+  test('date picker → 메뉴: the menu closes the picker, so one Escape closes the menu and focus returns to 메뉴', () => {
+    start();
+    click(q('.ctl-date'));
+    expect(dateOpen()).toBe(true);
+    click(menuBtn());
+    expect(app.menu.isOpen()).toBe(true);
+    expect(dateOpen()).toBe(false);
+    expect(pickerShown()).toBe(false);
+    expect(document.activeElement).toBe(q('.ms-title'));
+    escape();
+    expect(app.menu.isOpen()).toBe(false);
+    expect(dateOpen()).toBe(false);
+    expect(document.activeElement).toBe(menuBtn());
+  });
+
+  test('메뉴 → date picker: the picker closes the menu, so one Escape closes the picker and focus returns to the date button', () => {
+    start();
+    click(menuBtn());
+    expect(app.menu.isOpen()).toBe(true);
+    click(q('.ctl-date'));
+    expect(dateOpen()).toBe(true);
+    expect(app.menu.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(q('.ctl-date'));
+    escape();
+    expect(dateOpen()).toBe(false);
+    expect(app.menu.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(q('.ctl-date'));
+  });
+
+  describe('the one-time dark-sky notice', () => {
+    const TEXT = '여기는 불빛이 없는 아주 어두운 곳의 하늘이야. 도시에서는 별이 이만큼 많이 보이지 않아.';
+    const toastText = () => (q('.toast-box').hidden ? '' : q('.toast-box').textContent);
+    const toSky = () => click(byText('하늘 보기', q('.ctl-top-right')));
+    afterEach(() => vi.useRealTimers());
+
+    test('waits while the date picker is open and is shown once it closes', () => {
+      start({ [SETTINGS_KEY]: '' });
+      click(q('.ctl-date'));
+      toSky();
+      fake.frame(16, 5);
+      expect(toastText()).toBe('');
+      expect(storage.data.has(SETTINGS_KEY)).toBe(false);
+      escape();
+      expect(dateOpen()).toBe(false);
+      fake.frame();
+      expect(toastText()).toBe(TEXT);
+    });
+
+    test('is hidden at once when the date picker opens over it', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      start({ [SETTINGS_KEY]: '' });
+      toSky();
+      fake.frame();
+      expect(toastText()).toBe(TEXT);
+      vi.advanceTimersByTime(1000);
+      click(q('.ctl-date'));
+      fake.frame();
+      expect(toastText()).toBe('');
+    });
+  });
+});

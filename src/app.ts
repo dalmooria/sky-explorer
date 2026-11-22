@@ -303,6 +303,8 @@ export function createApp(deps: AppDeps): App {
     equipmentOpen: () => bag?.isOpen() ?? false,
     mapOpen: () => mapScreen?.isOpen() ?? false,
     suppressGuidance: () => (overlays?.anyScreenOpen() || overlays?.anyModalOpen()) ?? false,
+    // 열린 날짜 고르기(위 왼쪽, z 11)와 메뉴(위 오른쪽, z 12)는 좁은 화면에서 겹친다: 한 번에 하나(toggleMenu 가 반대쪽을 맡는다).
+    onOpenDatePicker: () => menu?.close(),
     artAvailable,
   });
   disposers.push(() => controls.destroy());
@@ -406,6 +408,7 @@ export function createApp(deps: AppDeps): App {
     info?.hide();
     missionPanel?.close();
     menu.open();
+    if (menu.isOpen()) controls.closeDatePicker(); // 날짜 고르기와 메뉴는 한 번에 하나(onOpenDatePicker 가 반대쪽)
   };
 
   // 화면 조율자: 어느 화면이 열려 있는지, 3D 그리기와 걷기·시점 입력을 멈추는 때, inert, Escape 를 한 곳에서 맡는다.
@@ -1127,8 +1130,12 @@ export function createApp(deps: AppDeps): App {
   /** 해의 고도로 정한 별의 보임 정도는 장소·순간이 바뀔 때만 다시 계산한다. */
   let starsKey = '';
   let starsShowing = false;
-  /** 하늘 위에 무언가 있는가(첫 안내, 화면·시트·대화 상자(대상 시트와 정보 시트도 ov 에 등록돼 있다), 하늘 비교, 진행 중인 미션). */
-  const layerOverSky = () => guideActive || ov.isOpen() || (skyCompare?.active() ?? false) || (missionPanel?.inProgress() ?? false);
+  /**
+   * 하늘 위에 무언가 있는가(첫 안내, 화면·시트·대화 상자(대상 시트와 정보 시트도 ov 에 등록돼 있다), 조율자 밖의 날짜 고르기,
+   * 하늘 비교, 진행 중인 미션). 날짜 고르기는 열려도 알리는 것이 없어, 그리는 훅이 매 프레임 본다.
+   */
+  const layerOverSky = () =>
+    guideActive || ov.isOpen() || controls.datePickerOpen() || (skyCompare?.active() ?? false) || (missionPanel?.inProgress() ?? false);
   const tellDarkSky = () => {
     if (darkSkyTold || exp.state().mode !== 'sky') return;
     if (layerOverSky() || toast.showing()) return;

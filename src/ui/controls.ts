@@ -43,6 +43,11 @@ export interface ControlsDeps {
   equipmentOpen?: () => boolean;
   /** 화면이나 대화 상자가 열려 있어 낮 안내를 숨겨야 하는가. 날짜 고르기와 흘려보내기 때문에 숨기는 것은 여기서 따로 본다. */
   suppressGuidance?: () => boolean;
+  /**
+   * 날짜 고르기를 열기 바로 전에 부른다: 앱이 그 자리를 덮는 시트(메뉴)를 닫는다(한 번에 하나).
+   * 닫힌 시트가 초점을 옮겨도 초점은 날짜 버튼으로 돌아온다.
+   */
+  onOpenDatePicker?: () => void;
   /** 별자리 그림을 켤 수 있는가(정렬 자료가 있는가). false 면 setOptions 가 art 를 끔으로 둔다. 없으면 늘 켤 수 있다. */
   artAvailable?: () => boolean;
 }
@@ -56,6 +61,10 @@ export interface Controls {
   setOptions(options: SkyOptions): void;
   /** 켜면 흘려보내기를 멈추고 두 재생 버튼을 끈다(aria-disabled). 끄면 다시 쓸 수 있지만 재생을 되살리지는 않는다. */
   setPlaybackLocked(on: boolean): void;
+  /** 날짜 고르기가 열려 있는가(하늘 위의 판으로 센다: 어두운 하늘 알림이 기다린다). */
+  datePickerOpen(): boolean;
+  /** 날짜 고르기를 닫는다. 초점은 옮기지 않는다: 그 자리를 덮는 시트(메뉴)가 열리면서 부르고, 초점은 그 시트가 가져간다. */
+  closeDatePicker(): void;
   /** 화면이 열리거나 닫힌 뒤에 부른다: 도시 버튼의 열림 표시와 낮 안내를 다시 맞춘다. */
   syncMap(): void;
   /** 아래 판의 "◀ 하루 … 계절 ▶" 줄을 접거나 편다. 시각 막대, "지금", 흘려보내기 단추는 그대로다. */
@@ -157,7 +166,15 @@ export function createControls(deps: ControlsDeps): Controls {
     deps.onToggleMap();
     syncMap();
   });
-  dateBtn.addEventListener('click', () => setOpen(open === 'date' ? null : 'date'));
+  dateBtn.addEventListener('click', () => {
+    if (open === 'date') {
+      setOpen(null);
+      return;
+    }
+    deps.onOpenDatePicker?.();
+    setOpen('date');
+    dateBtn.focus(); // 닫힌 시트가 초점을 제 단추로 옮겼을 수 있다
+  });
   const onKey = (e: KeyboardEvent) => {
     // 이미 처리된 Escape 는 받지 않는다. 대화 상자(내 위치)가 위 왼쪽 판을 막고(inert) 있으면 그 Escape 는 대화 상자의 것이다:
     // 화면 조율자가 modal → sheet → screen 순으로 닫도록 둔다.
@@ -429,6 +446,10 @@ export function createControls(deps: ControlsDeps): Controls {
         if (on) b.setAttribute('aria-disabled', 'true');
         else b.removeAttribute('aria-disabled');
       }
+    },
+    datePickerOpen: () => open === 'date',
+    closeDatePicker() {
+      if (open === 'date') setOpen(null);
     },
     syncMap,
     setCompact,
