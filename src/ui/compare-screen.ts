@@ -12,9 +12,9 @@ import type { Basis } from '../optics/optics';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { directionalParticle } from '../text/particles';
 import type { Target } from '../targets/targets';
-import { instantToLocal } from '../time/zoned';
+import { localStamp } from '../time/zoned';
 import { compareLayout, type CompareLayout, type CompareLayoutInput } from './compare-layout';
-import { button, div, pad2 } from './dom';
+import { button, div } from './dom';
 import { APPROX_LABEL, BASIS_TEXT, RECORD_FAIL } from './observe-screen';
 import type { CloseReason, Overlays } from './overlays';
 
@@ -137,11 +137,6 @@ function tierNote(r: EyepieceResult | null): Note | null {
   if (!r || r.blocked || r.failed) return null;
   if (!r.drew) return r.notes.find((n) => n.role === 'visibility') ?? r.notes[0] ?? null;
   return r.notes.find((n) => n.role === 'tier') ?? null;
-}
-
-function localText(s: SavedState): string {
-  const l = instantToLocal(s.place.timeZone, new Date(s.instantIso));
-  return `${l.year}-${pad2(l.month)}-${pad2(l.day)} ${pad2(l.hour)}:${pad2(l.minute)}`;
 }
 
 const setText = (el: HTMLElement, text: string): void => {
@@ -602,7 +597,7 @@ export function createCompareScreen(deps: CompareScreenDeps): CompareScreen {
     panes.forEach((p, i) => {
       const s = i === 0 ? next.a : next.b;
       const label = equipmentLabel(s.equipment);
-      setText(p.caption, next.mode === 'records' ? `${s.place.nameKo} · ${localText(s)} · ${label}` : label);
+      setText(p.caption, next.mode === 'records' ? `${s.place.nameKo} · ${localStamp(s.place.timeZone, s.instantIso)} · ${label}` : label);
       p.canvas.setAttribute('aria-label', `${next.target.nameKo}, ${label}${directionalParticle(label)} 본 모습(근사)`);
     });
     const wasOpen = isOpen;

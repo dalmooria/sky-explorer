@@ -9,8 +9,8 @@ import { stampsOf } from '../journal/stamps';
 import { missionsDone } from '../missions/missions';
 import { equipmentLabel, isValidEquipment } from '../optics/equipment';
 import { targetById, TARGETS } from '../targets/targets';
-import { instantToLocal } from '../time/zoned';
-import { button, div, pad2 } from './dom';
+import { localStamp } from '../time/zoned';
+import { button, div } from './dom';
 import type { CloseReason, Overlays } from './overlays';
 import type { Toast } from './toast';
 
@@ -74,10 +74,7 @@ const SECTIONS: { id: JournalSection; label: string }[] = [
 ];
 const VARIES_LABEL = { place: '장소 비교', instant: '시간 비교', equipment: '장비 비교' } as const;
 
-const stamp = (s: SavedState): string => {
-  const l = instantToLocal(s.place.timeZone, new Date(s.instantIso));
-  return `${l.year}-${pad2(l.month)}-${pad2(l.day)} ${pad2(l.hour)}:${pad2(l.minute)}`;
-};
+const stamp = (s: SavedState): string => localStamp(s.place.timeZone, s.instantIso);
 
 function comparisonText(r: ComparisonRecord): string {
   const { a, b } = r;

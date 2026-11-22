@@ -62,6 +62,14 @@ export function instantToLocal(timeZone: string, when: Date): LocalFields {
   return { year: p.year, month: p.month, day: p.day, hour: p.hour, minute: p.minute };
 }
 
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** 그 시간대의 현지 일시를 `YYYY-MM-DD HH:mm` 로(저장된 순간의 ISO 문자열도 받는다). */
+export function localStamp(timeZone: string, when: Date | string): string {
+  const l = instantToLocal(timeZone, typeof when === 'string' ? new Date(when) : when);
+  return `${l.year}-${pad2(l.month)}-${pad2(l.day)} ${pad2(l.hour)}:${pad2(l.minute)}`;
+}
+
 /**
  * 현지 시각 → 순간. 오프셋이 ±24시간 안에서 많아야 한 번만 바뀐다고 가정한다
  * (wall ± 하루의 두 오프셋만 후보로 본다). 실제 시간대에서 하루에 두 번 바뀐 기록은 없다.

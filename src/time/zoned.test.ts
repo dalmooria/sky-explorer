@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampInstant, instantToLocal, localToInstant, shiftDate, type LocalFields } from './zoned';
+import { clampInstant, instantToLocal, localStamp, localToInstant, shiftDate, type LocalFields } from './zoned';
 
 const L = (year: number, month: number, day: number, hour: number, minute: number): LocalFields => ({
   year,
@@ -129,5 +129,13 @@ describe('shiftDate: intended wall time and zero shift', () => {
   it('a zero shift returns the instant unchanged, even inside the fold', () => {
     const t = new Date('2026-11-01T06:30:00Z'); // 뉴욕 01:30 (두 번째)
     expect(shiftDate(ny, t, {}).getTime()).toBe(t.getTime());
+  });
+});
+
+describe('localStamp', () => {
+  it('writes the zone-local date and time as YYYY-MM-DD HH:mm with zero padding, from a Date or an ISO string', () => {
+    expect(localStamp('Asia/Seoul', new Date('2026-01-02T00:05:00Z'))).toBe('2026-01-02 09:05');
+    expect(localStamp('America/New_York', '2026-01-02T05:05:00Z')).toBe('2026-01-02 00:05');
+    expect(localStamp('Asia/Seoul', '2026-12-31T15:00:00Z')).toBe('2027-01-01 00:00');
   });
 });

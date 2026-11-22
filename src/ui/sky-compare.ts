@@ -13,12 +13,12 @@ import type { View } from '../sky/orientation';
 import type { ConditionStore } from '../state/conditions';
 import { MY_LOCATION_ID, roundCoord } from '../location/my-location';
 import { targetById } from '../targets/targets';
-import { instantToLocal } from '../time/zoned';
+import { localStamp } from '../time/zoned';
 import { objectParticle } from '../text/particles';
 import { COMPARE_SAVE_FAIL } from './compare-screen';
 import { SIDE_MIN_HEIGHT_PX, SIDE_MIN_WIDTH_PX } from './compare-layout';
 import type { Controls } from './controls';
-import { button, div, pad2 } from './dom';
+import { button, div } from './dom';
 import { BASIS_TEXT } from './observe-screen';
 import type { Overlays } from './overlays';
 import type { Toast } from './toast';
@@ -124,11 +124,8 @@ export const SKY_COMPARE_TEXT = {
   sameMoment: '같은 순간',
 } as const;
 
-/** 현지 일시 YYYY-MM-DD HH:mm (compare-screen 의 것과 같은 모양). */
-function localText(s: SavedState): string {
-  const l = instantToLocal(s.place.timeZone, new Date(s.instantIso));
-  return `${l.year}-${pad2(l.month)}-${pad2(l.day)} ${pad2(l.hour)}:${pad2(l.minute)}`;
-}
+/** 현지 일시 YYYY-MM-DD HH:mm. */
+const localText = (s: SavedState): string => localStamp(s.place.timeZone, s.instantIso);
 
 /** 겨누고 찍는 데 쓰는 장소: 내 위치는 captureState 와 같이 0.1° 로 반올림하고 고도 0(저장되는 값과 같은 자리에서 겨눈다). */
 export function aimPlace(p: Place): Place {
