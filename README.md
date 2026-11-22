@@ -75,6 +75,13 @@ npm run serve:dist   # dist/ 를 _headers 의 보안 머리글과 함께 띄운�
 
 확인한 것과 확인하지 못한 것은 [docs/verification/phase-4-discovery.md](docs/verification/phase-4-discovery.md)에 있다.
 
+## 별자리 그림, 자료 출처, 글꼴
+
+- **별자리 그림.** 메뉴의 "별자리 그림"을 켜면 Stellarium의 서양 별자리 그림이 별 위에 옅게 겹친다. 그림 파일은 켰을 때만 받는다. 원본 85장 가운데 76장을 싣고, 9장은 싣지 않았다(검토표: `docs/constellation-art-review.md`). 그림은 고치지 않았다.
+- **자료 출처.** 메뉴의 "자료 출처"에서 쓰인 자료의 저작자, 사용 조건, 원본 주소, 바꾼 것을 볼 수 있다. 내용은 `ATTRIBUTION.md`와 같고 테스트가 둘을 견준다. 주소는 누르는 링크가 아니라 글자다.
+- **글꼴.** 한글 픽셀 글꼴 Galmuri11을 함께 싣는다. 불러오지 못하면 시스템 글꼴로 보인다.
+- 5단계의 측정과 확인, 알려진 한계, 사용자가 볼 것은 `docs/verification/phase-5-finish.md`에 있다.
+
 ## 내 위치와 개인정보
 
 세 가지를 나눠서 적는다.
