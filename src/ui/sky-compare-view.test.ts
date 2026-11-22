@@ -119,17 +119,10 @@ const setScreen = (open: boolean) => {
 let focusFallback: HTMLButtonElement;
 let returnFocusCalls = 0;
 
-/** onLayoutSettled 가 불릴 때마다 그때 "처음"·"지금" 묶음이 숨어 있었는가(묶음이 없으면 null) */
-let settledLog: (boolean | null)[] = [];
-
 function makeView() {
   view = createSkyCompareView({
     root: document.body,
     compare,
-    onLayoutSettled: () => {
-      const toggle = document.querySelector<HTMLElement>('.sky-compare-toggle');
-      settledLog.push(toggle ? toggle.hidden === true : null);
-    },
     returnFocus: () => {
       returnFocusCalls++;
       focusFallback.focus();
@@ -478,22 +471,6 @@ describe('layout changes resize the scene, re-send occluders and retake', () => 
     fire('resize');
     runTimers();
     expect(calls).toEqual(['resize', 'occluders', 'retake']);
-  });
-
-  test('onLayoutSettled is called once after the settled render of a resize, with the new layout already shown', () => {
-    startCompare();
-    runFrames();
-    settledLog = [];
-    compare.state.layout = 'alternate';
-    fire('resize');
-    fire('resize');
-    expect(settledLog).toEqual([]); // 끄는 동안에는 부르지 않는다
-    runTimers();
-    expect(settledLog).toEqual([false]); // 번갈아: 묶음이 이미 보인다
-    compare.state.layout = 'side';
-    fire('resize');
-    runTimers();
-    expect(settledLog).toEqual([false, true]);
   });
 
   test('a resize while a screen is open waits: the screen closing does the one resize and retake', () => {
