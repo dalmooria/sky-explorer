@@ -89,7 +89,7 @@
 
 /* 활동 막대: 비교 자리일 때만 글 두 줄보다 높아질 수 있다(알림 줄 + 단추 줄). */
 .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) {
-  max-height: min(13em, 42vh);
+  max-height: min(13em, 42vh, var(--activity-bar-cap, 9999px));
   overflow-y: auto;
 }
 .activity-slot.activity-compare { max-height: none; overflow: visible; }
@@ -167,7 +167,7 @@
     right: calc(8px + env(safe-area-inset-right));
     max-width: var(--top-right-width, 216px);
   }
-  .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { max-height: 38vh; }
+  .ctl-panel.activity-bar:has(> .activity-compare:not([hidden])) { max-height: min(38vh, var(--activity-bar-cap, 9999px)); }
   /* 여기서는 문장 한 줄만 보이고 나머지는 그 안에서 스크롤 */
   .sky-compare-alt .ctl-dock-upper > .sky-compare-lines { max-height: calc(1.25em + 6px); }
 }

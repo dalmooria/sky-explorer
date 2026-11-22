@@ -41,7 +41,7 @@
 
 /* 활동 막대의 미션 자리: 한 줄(두 줄까지 접힘) + 단추. 이 자리일 때만 막대가 글 두 줄보다 높아질 수 있다. */
 .ctl-panel.activity-bar:has(> .activity-mission:not([hidden])) {
-  max-height: min(9em, 34vh);
+  max-height: min(9em, 34vh, var(--activity-bar-cap, 9999px));
   overflow-y: auto;
 }
 .activity-slot.activity-mission { max-height: none; overflow: visible; }
