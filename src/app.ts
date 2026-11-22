@@ -840,21 +840,25 @@ export function createApp(deps: AppDeps): App {
     // 보이기를 먼저 걷고 상태를 멈춘다(disposers 는 거꾸로 돈다)
     disposers.push(() => sc.destroy(), () => view.destroy());
     // 번갈아 보기에서 "처음"(정지 화면)만 보이게 되면 살아 있는 하늘의 시트(대상, 정보)를 닫는다: 그 시트의 글과 "도감에 기록"은
-    // 보이지 않는 살아 있는 하늘을 말한다(저장되는 것 = 보이는 것). 누름을 막는 것과 같은 조건(onSkyTap). "처음" 단추를 눌러 닫았으면
-    // 초점은 그 단추에 둔다. 창 크기로 나란히 → 번갈아가 되어도 같은 일이 생기므로 크기가 바뀔 때도 본다.
-    const closeLiveSheetsUnderStill = () => {
+    // 보이지 않는 살아 있는 하늘을 말한다(저장되는 것 = 보이는 것). 누름을 막는 것과 같은 조건(onSkyTap). "처음" 단추로 바뀌었으면
+    // 초점은 그 단추에 둔다(누름이 단추에 초점을 주지 않는 브라우저도 있어 직접 준다). 창 크기로 나란히 → 번갈아가 되어도 같은 일이
+    // 생기므로 크기가 바뀔 때도 본다: 그때 단추는 아직 숨어 있을 수 있어, 시트 밖에 있던 초점만 그대로 두고 나머지는 시트의 돌아가기(캔버스)다.
+    const closeLiveSheetsUnderStill = (byToggle: boolean) => {
       if (!(sc.active() && sc.layout() === 'alternate' && sc.showing() === 'frozen')) return;
       if (!targetSheet.isOpen() && !infoSheet?.isOpen()) return;
       const active = document.activeElement;
-      const keep = active instanceof HTMLElement && active !== document.body
+      const outside = active instanceof HTMLElement && active !== document.body
         && !active.closest('.target-sheet, .info-sheet') ? active : null;
+      const first = container.querySelector<HTMLElement>('.sky-compare-toggle .sct-frozen');
+      const keep = byToggle && first && !first.closest('[hidden]') ? first : outside;
       targetSheet.hide();
       infoSheet?.hide();
       keep?.focus();
     };
-    disposers.push(sc.subscribe(closeLiveSheetsUnderStill));
-    win.addEventListener('resize', closeLiveSheetsUnderStill);
-    disposers.push(() => win.removeEventListener('resize', closeLiveSheetsUnderStill));
+    disposers.push(sc.subscribe(() => closeLiveSheetsUnderStill(true)));
+    const onResizeUnderStill = () => closeLiveSheetsUnderStill(false);
+    win.addEventListener('resize', onResizeUnderStill);
+    disposers.push(() => win.removeEventListener('resize', onResizeUnderStill));
   }
   /** 하늘 비교를 시작한다: 열린 시트(메뉴, 정보, 대상)를 닫고, 돌고 있던 비교는 상태가 먼저 멈춘다. */
   function startSkyCompare(aim: 'sameDirection', subject: { type: 'sky' }): void;

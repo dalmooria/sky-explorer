@@ -2514,8 +2514,7 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     expect(app.overlays.isOpen('info-sheet')).toBe(true);
     const first = byText('처음', q('.sky-compare-toggle'));
     expect(first.closest('[inert]')).toBeNull(); // 시트가 열려 있어도 단추는 쓸 수 있다
-    first.focus();
-    click(first);
+    click(first); // 초점은 시트 안(이름)에 있다: 누름이 단추에 초점을 주지 않는 브라우저와 같다
     expect(sc().showing()).toBe('frozen');
     expect(app.overlays.isOpen('info-sheet')).toBe(false);
     expect(infoSheetEl().hidden).toBe(true);
@@ -2534,7 +2533,6 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     tapTarget('orion-nebula');
     expect(app.overlays.isOpen('target-sheet')).toBe(true);
     const first = byText('처음', q('.sky-compare-toggle'));
-    first.focus();
     click(first);
     expect(app.overlays.isOpen('target-sheet')).toBe(false);
     expect(document.activeElement).toBe(first);
