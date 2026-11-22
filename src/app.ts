@@ -116,7 +116,7 @@ export interface App {
   explorer: Explorer;
   controls: Controls;
   mapScreen: MapScreen;
-  /** 화면 조율자. 뒤에 오는 화면(목록, 접안경, 장비 가방, 대상 시트)이 여기에 등록한다. */
+  /** 화면 조율자. 앱의 화면(지도, 목록, 접안경, 비교, 도감, 출처), 시트(대상, 정보, 메뉴, 장비 가방, 미션)와 대화 상자가 여기에 등록한다. */
   overlays: Overlays;
   observeScreen: ObserveScreen;
   /** 메뉴 시트. 위 오른쪽 판의 "메뉴" 단추가 연다. */
@@ -129,7 +129,7 @@ export interface App {
   firstGuide: FirstGuide | null;
   /** 도감의 저장(앱이 한 번 만든다). 기록하기, 다시 보기, 비교가 같은 것을 쓴다. */
   journal: JournalStore;
-  /** 기록 공장. 관측 기록, 별자리 기록, 비교 기록의 id 와 savedAt 은 여기서만 만든다(뒤 작업이 같은 것을 쓴다). */
+  /** 기록 공장. 관측 기록, 별자리 기록, 비교 기록의 id 와 savedAt 은 여기서만 만든다(접안경 화면, 정보 시트, 장비 비교, 하늘 비교가 같은 것을 쓴다). */
   records: RecordFactory;
   /** 도감 화면(메뉴의 "도감"). */
   journalScreen: JournalScreen;
@@ -143,8 +143,10 @@ export interface App {
   sourcesScreen: SourcesScreen;
   /** 정렬 자료가 뺀 그림의 수(출처 화면이 쓴다). 자료가 아직 없거나 불러오지 못했거나 주지 않았으면 null. */
   readonly artExcludedCount: number | null;
-  /** 늦게 온 정렬 자료(또는 실패의 null). 그 뒤로 "별자리 그림"이 켜지고(자료가 있으면) 출처 화면의 수가 바뀐다. 장면에는 main.ts 가 넣는다. */
-  /** 정렬 자료가 왔다(또는 null: 불러오지 못했다). 오는 동안 켜 달라고 한 그림이 있으면 그때 켜거나(공통 표시 설정 길로), 실패를 한 번 알린다. */
+  /**
+   * 늦게 온 정렬 자료(또는 실패의 null). 그 뒤로 메뉴의 "별자리 그림"을 쓸 수 있고(자료가 있으면) 출처 화면의 수가 바뀐다. 장면에는 main.ts 가 넣는다.
+   * 오는 동안 켜 달라고 한 그림이 있으면 그때 켜거나(공통 표시 설정 길로), 실패를 한 번 알린다.
+   */
   setArtData(data: ArtData | null): void;
   /** 다시 보기(작업 17): 기록의 조건과 시선을 넣고 알맞은 화면을 연다. 지금 자료에 없는 것이 있으면 아무것도 바꾸지 않고 알린다. 도감 화면의 "다시 보기"가 부른다. */
   replay(record: JournalRecord): void;
@@ -159,8 +161,12 @@ export interface App {
  */
 export const SKY_TAP_MIN_VISIBILITY = 0.3;
 
-/** 아직 만들지 않은 메뉴 항목이 보이는 알림. */
+/** 장비 비교에서 지금과 같은 장비를 골랐을 때 가방 안에 보이는 글. */
 export const SAME_EQUIPMENT_TEXT = '다른 장비를 골라야 비교할 수 있어.';
+/**
+ * 하늘 자료(deps.sky)가 없어 하늘 비교와 미션을 만들지 않았을 때 그 항목이 보이는 알림.
+ * main.ts 는 늘 하늘 자료를 넘긴다: 이 알림의 갈래는 하늘 자료 없이 앱을 만드는 시험 하네스를 위해 남겨 둔다.
+ */
 export const NOT_READY_TEXT = '아직 준비 중이야.';
 export const COMPARE_CLOSED_TEXT = '조건이 바뀌어서 비교를 닫았어.';
 export const SKY_COMPARE_BUSY_TEXT = '이미 비교하고 있어.';
@@ -550,11 +556,11 @@ export function createApp(deps: AppDeps): App {
   });
   promptSync = () => prompt.sync();
   disposers.push(() => prompt.destroy());
-  // 장비 가방(작업 8): 3D 위에서도, 나중에 접안경 화면 위에서도 열린다.
+  // 장비 가방(작업 8): 3D 위에서도, 접안경 화면 위에서도(장비 비교의 고르기) 열린다.
   const equipmentBag = createEquipmentBag({ container, store, overlays: ov, anchor: () => container.querySelector<HTMLElement>('.ctl-equipment') });
   bag = equipmentBag;
   disposers.push(() => equipmentBag.destroy());
-  // 알림, 활동 막대, 메뉴(작업 11). 메뉴의 세 항목은 뒤 작업이 채울 때까지 알림만 띄운다: 바꿀 곳은 아래 세 함수.
+  // 알림, 활동 막대, 메뉴(작업 11). 메뉴의 도감, 하늘 비교, 미션은 아래의 openJournal, openSkyCompare, openMission 이 연다.
   const toast = createToast({ container });
   disposers.push(() => toast.destroy());
   const activityBar = createActivityBar({ host: controls.dockUpper, overlays: ov });
@@ -591,7 +597,7 @@ export function createApp(deps: AppDeps): App {
     if (result.ok) missionPanel?.noteSaved(rec);
     return result;
   };
-  // 도감 화면(작업 13): 보고, 지우고, 내보내고, 가져온다. 다시 보기와 나란히 보기는 뒤 작업이 onReplay, onCompareRecords 로 채운다.
+  // 도감 화면(작업 13): 보고, 지우고, 내보내고, 가져온다. 다시 보기와 나란히 보기는 아래의 replay, compareRecords 가 한다.
   const journalScreen = createJournalScreen({
     container,
     journal,
@@ -616,7 +622,6 @@ export function createApp(deps: AppDeps): App {
     returnFocus: () => hud.menuButton.focus(),
   });
   disposers.push(() => sourcesScreen.destroy());
-  // 정보 시트의 두 단추도 뒤 작업이 채울 때까지 알림만 띄운다: 바꿀 곳은 아래 두 함수.
   // 기록 공장은 앱이 하나만 만든다. 관측 화면의 "도감에 기록"도, 별자리 시트의 "도감에 기록"도 이것으로 기록을 만든다.
   const records = createRecordFactory({
     now,
@@ -978,9 +983,9 @@ export function createApp(deps: AppDeps): App {
     targetList.close('parent');
     if (skyCompare?.active()) skyCompare.stop();
   }
-  /** 기록의 네 조건을 한 번에(구독자는 한 번만 불린다), 표시 설정과 시선을 맞춘다. 위치는 묻지 않는다(기록의 좌표로 장소를 만든다). */
   /** 마지막 applyState 가 정렬 자료가 없어(실패) 기록의 그림을 켜지 못했다: 다시 보기가 알림에 한 번 붙인다. */
   let replayArtFailed = false;
+  /** 기록의 네 조건을 한 번에(구독자는 한 번만 불린다), 표시 설정과 시선을 맞춘다. 위치는 묻지 않는다(기록의 좌표로 장소를 만든다). */
   function applyState(s: SavedState, fromCompare = false): void {
     // 기록의 그림: 자료가 오는 중이면 켜 달라는 뜻으로 적고, 실패했으면 끈 채로 알리고, 끔이면 기다리던 뜻을 지운다.
     const wantArt = s.options.art === true;
@@ -1109,15 +1114,17 @@ export function createApp(deps: AppDeps): App {
   };
 
   // 어두운 하늘 알림(설계 8절, 8-18): 하늘 보기에서 별이 다 보이는 어두운 밤하늘을 처음 볼 때 이 기기에서 한 번만 알린다.
-  // 첫 안내, 진행 중인 미션, 화면·시트·대화 상자, 하늘 비교, 다시 보기가 있는 동안, 다른 알림이 보이는 동안(첫 안내의 "내 위치" 알림,
+  // 첫 안내, 진행 중인 미션, 화면·시트·대화 상자, 하늘 비교가 있는 동안, 다른 알림이 보이는 동안(첫 안내의 "내 위치" 알림,
   // 다시 보기의 문장 등)은 기다린다: 다른 알림을 지우지도 그 뒤에 붙지도 않는다. 아무것도 스스로 열지 않는다.
+  // 다시 보기를 따로 세지는 않는다: 다시 보기가 연 것이 알림을 붙든다(별자리 기록은 "…찾았던 하늘이야." 알림, 관측 기록은 접안경 화면,
+  // 비교 기록은 비교 화면이나 하늘 비교). 그것이 걷힌 뒤에는 다시 본 하늘에서도 알림이 나올 수 있다(받아들인 동작).
   // 저장하지 못하면 이번 세션에서만 한 것으로 본다(다음에 다시 보일 수 있다).
   let darkSkyTold = settings.darkSkyNoticeShown;
   /** 해의 고도로 정한 별의 보임 정도는 장소·순간이 바뀔 때만 다시 계산한다. */
   let starsKey = '';
   let starsShowing = false;
-  /** 하늘 위에 무언가 있는가(첫 안내, 다시 보기, 화면·시트·대화 상자(대상 시트와 정보 시트도 ov 에 등록돼 있다), 하늘 비교, 진행 중인 미션). */
-  const layerOverSky = () => guideActive || replaying || ov.isOpen() || (skyCompare?.active() ?? false) || (missionPanel?.inProgress() ?? false);
+  /** 하늘 위에 무언가 있는가(첫 안내, 화면·시트·대화 상자(대상 시트와 정보 시트도 ov 에 등록돼 있다), 하늘 비교, 진행 중인 미션). */
+  const layerOverSky = () => guideActive || ov.isOpen() || (skyCompare?.active() ?? false) || (missionPanel?.inProgress() ?? false);
   const tellDarkSky = () => {
     if (darkSkyTold || exp.state().mode !== 'sky') return;
     if (layerOverSky() || toast.showing()) return;
@@ -1137,7 +1144,7 @@ export function createApp(deps: AppDeps): App {
   };
   // 알림이 떠 있는 동안 무언가 열리면(대상 시트가 문장과 단추를 가리지 않게) 바로 걷는다. 알림 글이 그대로일 때만: 다른 알림이 바꿔 놓았거나
   // 뒤에 붙었으면 건드리지 않는다. 다시 알리지 않는다(darkSkyNoticeShown 은 그대로).
-  // 화면이 열리면 그리기가 멈추므로 ov 구독으로, 첫 안내·다시 보기·하늘 비교·미션은 그리는 훅에서 본다(글 비교 한 번뿐인 가벼운 검사).
+  // 화면이 열리면 그리기가 멈추므로 ov 구독으로, 걷기로 돌아감·첫 안내·하늘 비교·미션은 그리는 훅에서 본다(글 비교 한 번뿐인 가벼운 검사).
   const hideDarkSkyIfCovered = () => {
     if (toast.text() === DARK_SKY_NOTICE_TEXT && (exp.state().mode !== 'sky' || layerOverSky())) toast.show('');
   };
