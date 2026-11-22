@@ -4489,4 +4489,74 @@ describe('createApp: the one-time dark-sky notice (8-18)', () => {
     expect(toastText()).toBe(TEXT);
     expect(app.overlays.isOpen()).toBe(false);
   });
+
+  // 알림이 떠 있는 동안 아이가 무언가를 열면 알림이 바로 걷힌다(대상 시트의 문장과 단추를 가리지 않게).
+  function tapStar() {
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById('orion-nebula')!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) => (Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null));
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(e, 'pointerId', { value: 21 });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(e);
+    }
+  }
+  const showNotice = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    start({ [SETTINGS_KEY]: '' });
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  };
+
+  test('it is hidden at once when the target sheet opens over it (a tap on a target)', () => {
+    showNotice();
+    vi.advanceTimersByTime(1000);
+    tapStar();
+    expect(app.overlays.isOpen('target-sheet')).toBe(true);
+    expect(toastText()).toBe('');
+  });
+
+  test('it is hidden at once when the menu opens over it', () => {
+    showNotice();
+    click(byText('메뉴', q('.ctl-top-right')));
+    expect(app.menu.isOpen()).toBe(true);
+    expect(toastText()).toBe('');
+  });
+
+  test('another toast that replaced the notice is left alone when a layer opens', () => {
+    showNotice();
+    app.toast.show('도감에 기록했어!');
+    click(byText('메뉴', q('.ctl-top-right')));
+    fake.frame();
+    expect(toastText()).toBe('도감에 기록했어!');
+  });
+
+  test('another toast appended to the notice is left alone when a layer opens', () => {
+    showNotice();
+    app.toast.append('도감에 기록했어!');
+    expect(toastText()).toBe(`${TEXT} 도감에 기록했어!`);
+    click(byText('메뉴', q('.ctl-top-right')));
+    fake.frame();
+    expect(toastText()).toBe(`${TEXT} 도감에 기록했어!`);
+  });
+
+  test('after an early hide it does not come back: same session, or after a reload with the saved settings', () => {
+    showNotice();
+    click(byText('메뉴', q('.ctl-top-right')));
+    expect(toastText()).toBe('');
+    app.menu.close();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    expect(stored()).toEqual({ v: 1, autoSkyView: true, darkSkyNoticeShown: true });
+    const kept = storage.data.get(SETTINGS_KEY)!;
+    app.destroy();
+    document.body.replaceChildren();
+    document.body.append(canvas);
+    start({ [SETTINGS_KEY]: kept });
+    toSky();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+  });
 });

@@ -9,6 +9,8 @@ export interface Toast {
   append(text: string, opts?: { ms?: number }): void;
   /** 지금 알림이 보이는가. 스스로 뜨는 알림(어두운 하늘 알림)이 다른 알림을 지우지도 그 뒤에 붙지도 않고 차례를 기다리는 데 쓴다. */
   showing(): boolean;
+  /** 지금 보이는 글. 보이는 알림이 없으면 ''. 자기가 띄운 알림만 걷으려는 쪽(어두운 하늘 알림)이 쓴다. */
+  text(): string;
   destroy(): void;
 }
 
@@ -65,6 +67,7 @@ export function createToast(deps: { container: HTMLElement }): Toast {
       show(joined, { ms: Math.max(JOINED_MS, opts?.ms ?? 0) });
     },
     showing: () => !el.hidden,
+    text: () => (el.hidden ? '' : (el.textContent ?? '')),
     destroy() {
       clear();
       wrap.remove();

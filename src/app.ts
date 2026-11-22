@@ -1097,9 +1097,11 @@ export function createApp(deps: AppDeps): App {
   /** 해의 고도로 정한 별의 보임 정도는 장소·순간이 바뀔 때만 다시 계산한다. */
   let starsKey = '';
   let starsShowing = false;
+  /** 하늘 위에 무언가 있는가(첫 안내, 다시 보기, 화면·시트·대화 상자(대상 시트와 정보 시트도 ov 에 등록돼 있다), 하늘 비교, 진행 중인 미션). */
+  const layerOverSky = () => guideActive || replaying || ov.isOpen() || (skyCompare?.active() ?? false) || (missionPanel?.inProgress() ?? false);
   const tellDarkSky = () => {
     if (darkSkyTold || exp.state().mode !== 'sky') return;
-    if (guideActive || replaying || ov.isOpen() || (skyCompare?.active() ?? false) || (missionPanel?.inProgress() ?? false) || toast.showing()) return;
+    if (layerOverSky() || toast.showing()) return;
     const { place, instant } = store.get();
     const key = `${placeKey(place)}|${instant.getTime()}`;
     if (key !== starsKey) {
@@ -1114,7 +1116,19 @@ export function createApp(deps: AppDeps): App {
     if (!settingsNewer) saveSettings(settings, deps.storage);
     toast.append(DARK_SKY_NOTICE_TEXT, { ms: DARK_SKY_TOAST_MS });
   };
-  disposers.push(scene.onBeforeRender(() => tellDarkSky()));
+  // 알림이 떠 있는 동안 무언가 열리면(대상 시트가 문장과 단추를 가리지 않게) 바로 걷는다. 알림 글이 그대로일 때만: 다른 알림이 바꿔 놓았거나
+  // 뒤에 붙었으면 건드리지 않는다. 다시 알리지 않는다(darkSkyNoticeShown 은 그대로).
+  // 화면이 열리면 그리기가 멈추므로 ov 구독으로, 첫 안내·다시 보기·하늘 비교·미션은 그리는 훅에서 본다(글 비교 한 번뿐인 가벼운 검사).
+  const hideDarkSkyIfCovered = () => {
+    if (toast.text() === DARK_SKY_NOTICE_TEXT && (exp.state().mode !== 'sky' || layerOverSky())) toast.show('');
+  };
+  disposers.push(ov.subscribe(hideDarkSkyIfCovered));
+  disposers.push(
+    scene.onBeforeRender(() => {
+      hideDarkSkyIfCovered();
+      tellDarkSky();
+    }),
+  );
 
   // 위 왼쪽 판과 아래 판의 높이를 알려, 지도 화면이 그 자리를 비운다.
   disposers.push(watchLayoutVars(container));

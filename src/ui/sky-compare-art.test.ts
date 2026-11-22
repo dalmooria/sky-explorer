@@ -150,7 +150,7 @@ beforeEach(() => {
     journal: { add: (r) => (stored.push(r), { ok: true }), all: () => stored, subscribe: () => () => {} },
     overlays: { anyScreenOpen: () => false, subscribe: () => () => {} },
     viewport: () => ({ width: 1280, height: 720 }),
-    toast: { show: () => {}, append: () => {}, showing: () => false, destroy: () => {} },
+    toast: { show: () => {}, append: () => {}, showing: () => false, text: () => '', destroy: () => {} },
     requestFrame: (cb) => frames.push(cb),
     cancelFrame: () => {},
     now: () => t,

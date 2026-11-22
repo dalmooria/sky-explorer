@@ -16,6 +16,19 @@ const wrap = () => document.querySelector<HTMLElement>('.toast')!;
 const el = () => wrap().querySelector<HTMLElement>('.toast-box')!;
 
 describe('toast', () => {
+  test('text() is the visible text, or empty when hidden or after the timer ends', () => {
+    expect(toast.text()).toBe('');
+    toast.show('하나');
+    expect(toast.text()).toBe('하나');
+    toast.append('둘');
+    expect(toast.text()).toBe('하나 둘');
+    toast.show('');
+    expect(toast.text()).toBe('');
+    toast.show('셋');
+    vi.advanceTimersByTime(4000);
+    expect(toast.text()).toBe('');
+  });
+
   test('one status element in the container, hidden while idle', () => {
     expect(document.querySelectorAll('.toast')).toHaveLength(1);
     expect(wrap().parentElement).toBe(document.body);

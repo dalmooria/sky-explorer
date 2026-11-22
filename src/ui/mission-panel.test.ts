@@ -176,7 +176,7 @@ function make(at: { place?: Place; instant?: Date } = {}, extra: { onFound?: () 
     onGoTo,
     onOpenMap,
     known,
-    toast: { show: (t: string) => void toasts.push(t), append: (t: string) => void toasts.push(t), showing: () => false, destroy: () => {} },
+    toast: { show: (t: string) => void toasts.push(t), append: (t: string) => void toasts.push(t), showing: () => false, text: () => '', destroy: () => {} },
     returnFocus,
     onOpen,
     ...extra,
