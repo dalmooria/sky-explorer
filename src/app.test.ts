@@ -5082,3 +5082,72 @@ describe('createApp: the date picker and the equipment bag are one at a time, bo
     expect(app.compareScreen.isOpen()).toBe(true);
   });
 });
+
+describe('createApp: the mission panel, the equipment bag and the date picker (final review, E2 pair re-check)', () => {
+  // 미션 패널(z 11)은 받침 바로 위에서 280px 이상 자란다: 360×640 에서 가방(z 12, y 139–465) 밑에, 640×360 에서 열린 날짜 고르기(z 11, 위 왼쪽,
+  // 앞선 DOM 이라 같은 z 에서 밑)와 겹친다. 늦게 연 것이 밑에 있으면 Escape 와 보이는 위가 어긋났다.
+  let realSky: SkyData;
+  const eq = () => q('.ctl-equipment');
+  const date = () => q('.ctl-date');
+  const bagOpen = () => app.overlays.isOpen('equipment-bag');
+  const pickerOpen = () => date().getAttribute('aria-expanded') === 'true';
+  const missionOpen = () => !q('.mission-panel').hidden;
+  /** 활동 막대의 미션 단추와 같은 길(MissionPanel.open). */
+  const openMission = () => app.missionPanel!.open();
+  beforeEach(async () => {
+    realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
+      const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    start({}, { sky: realSky });
+  });
+
+  test('bag → mission panel: the panel closes the bag; one Escape closes the panel and focus is on a visible element', () => {
+    click(eq());
+    openMission();
+    expect(missionOpen()).toBe(true);
+    expect(bagOpen()).toBe(false);
+    expect(eq().getAttribute('aria-expanded')).toBe('false');
+    expect(q('.mission-panel').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(missionOpen()).toBe(false);
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('mission panel → bag (unchanged): the bag opens on top and takes the first Escape, focus returns to the equipment button', () => {
+    openMission();
+    click(eq());
+    expect(bagOpen()).toBe(true);
+    expect(q('.equipment-bag').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(bagOpen()).toBe(false);
+    expect(document.activeElement).toBe(eq());
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('date picker → mission panel: the panel closes the picker; one Escape closes the panel', () => {
+    click(date());
+    openMission();
+    expect(missionOpen()).toBe(true);
+    expect(pickerOpen()).toBe(false);
+    expect(q('.ctl-top-left .ctl-popover').hidden).toBe(true);
+    expect(q('.mission-panel').contains(document.activeElement)).toBe(true);
+    escape();
+    expect(missionOpen()).toBe(false);
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(focusVisible()).toBe(true);
+  });
+
+  test('mission panel → date picker: the picker closes the panel; one Escape closes the picker and focus is on the date button', () => {
+    openMission();
+    click(date());
+    expect(pickerOpen()).toBe(true);
+    expect(missionOpen()).toBe(false);
+    expect(document.activeElement).toBe(date());
+    escape();
+    expect(pickerOpen()).toBe(false);
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(date());
+  });
+});
