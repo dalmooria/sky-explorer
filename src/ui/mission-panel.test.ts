@@ -391,7 +391,7 @@ describe('predict', () => {
   test('the question and one button per choice, no right/wrong marks, and 미션 그만두기', () => {
     openOffer('saturnTwoScopes');
     click(btn('시작'));
-    expect(root().querySelector('.mp-line')!.textContent).toBe('배율이 높은 쪽에서는 토성이 어떻게 보일까?');
+    expect(root().querySelector('.mp-line')!.textContent).toBe('배율(몇 배로 크게 보이는지)이 높은 쪽에서는 토성이 어떻게 보일까?');
     expect(buttons().map((b) => b.textContent)).toEqual(['더 크게', '똑같이', '더 작게', '미션 그만두기']);
     for (const b of buttons()) {
       expect(b.getAttribute('aria-pressed')).toBeNull();

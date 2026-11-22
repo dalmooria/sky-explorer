@@ -335,6 +335,36 @@ describe('수치', () => {
     click(q('.os-numbers-btn'));
     expect(q('.os-numbers').hidden).toBe(true);
   });
+  test('전문용어 줄은 이름 아래에 쉬운 뜻을 늘 보인다(10-8): 표에 있는 여덟 줄만, 이름 글은 그대로', () => {
+    buildWith(SCOPE_70);
+    const want: Record<string, string> = {
+      '배율': '몇 배로 크게 보이는지야.',
+      '실제 시야': '한 번에 보이는 하늘의 넓이야.',
+      '구경': '빛을 모으는 렌즈나 거울의 지름이야.',
+      '사출동공': '접안렌즈에서 나오는 빛다발의 굵기야.',
+      '집광력': '눈보다 빛을 몇 배 더 모으는지야.',
+      '분해능': '가까이 붙은 두 점을 갈라 볼 수 있는 가장 작은 간격이야.',
+      '한계 등급': '볼 수 있는 가장 어두운 별의 밝기야. 숫자가 클수록 어두운 별이야.',
+      '최대 유효 배율': '이보다 높이면 커지기만 하고 더 또렷해지지 않는 배율이야.',
+    };
+    const r = rows();
+    for (const [label, row] of Object.entries(r)) {
+      const m = row.el.querySelector<HTMLElement>('.os-row-meaning');
+      if (label in want) {
+        expect(m?.textContent, label).toBe(want[label]);
+        expect(m!.hidden, label).toBe(false);
+      } else {
+        expect(m, label).toBeNull();
+      }
+    }
+    for (const label of Object.keys(want)) expect(r[label], label).toBeTruthy();
+    // 뜻이 없는 줄은 그대로다
+    for (const label of ['가장 작은 세부', '지금 하늘에서의 한계 등급', '상의 방향', '대상의 밝기', '대상의 겉보기 크기']) expect(r[label], label).toBeTruthy();
+  });
+  test('쉬운 뜻은 이중성의 "별 사이 간격"으로 바뀌는 크기 줄에는 붙지 않는다', () => {
+    buildWith(NAKED_EYE, 'albireo');
+    expect(rows()['별 사이 간격'].el.querySelector('.os-row-meaning')).toBeNull();
+  });
   test('70AZ 20mm: 줄마다 값과 근거(계산 / 출처 있음 / 근사 / 가정)', () => {
     buildWith(SCOPE_70);
     const r = rows();

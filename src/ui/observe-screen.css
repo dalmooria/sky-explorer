@@ -155,7 +155,7 @@
 .os-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: 'label value basis' 'extra extra extra';
+  grid-template-areas: 'label value basis' 'meaning meaning meaning' 'extra extra extra';
   column-gap: 8px;
   align-items: baseline;
   padding-bottom: 3px;
@@ -166,4 +166,6 @@
 .os-row-basis { grid-area: basis; font-size: 12px; padding: 0 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); }
 .os-row-basis:empty { display: none; }
 .os-row-extra { grid-area: extra; font-size: 13px; color: #ffd479; }
+/* 전문용어의 쉬운 뜻(10-8): 이름 아래 한 줄, 작지만 12px 이상. 뜻이 없는 줄에서는 이 줄의 높이가 0 이다. */
+.os-row-meaning { grid-area: meaning; font-size: 12px; opacity: 0.8; overflow-wrap: anywhere; }
 .os-real-note { margin: 4px 0 0; font-size: 13px; opacity: 0.85; }

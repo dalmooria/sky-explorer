@@ -1,5 +1,6 @@
 // 미션의 화면 문구. 여섯 미션의 설명은 계획서가 정한 고정 문장이다(출처 없음, 사용자 확인 필요).
 // 구현자가 고치거나 더하지 않는다. 보기의 순서는 표의 순서이고, 보기와 결과(findings)의 짝은 missions.ts 에 있다.
+// 예외(10-8, 2026-11-22): 미션의 질문·설명에서 '배율'과 '성단'이 처음 나오는 곳에 괄호로 쉬운 뜻을 한 번 붙였다(새 문구, 사용자 확인 필요).
 import type { MissionId } from './missions';
 
 export interface MissionCopy { title: string; question: string; choices: readonly string[]; explain: string }
@@ -31,15 +32,15 @@ export const MISSION_COPY: Record<MissionId, MissionCopy> = {
   },
   saturnTwoScopes: {
     title: '배율이 다른 두 장비로 본 토성',
-    question: '배율이 높은 쪽에서는 토성이 어떻게 보일까?',
+    question: '배율(몇 배로 크게 보이는지)이 높은 쪽에서는 토성이 어떻게 보일까?',
     choices: ['더 크게', '똑같이', '더 작게'],
     explain: '배율이 높을수록 같은 천체가 더 크게 보여. 대신 한 번에 보이는 하늘은 좁아져.',
   },
   pleiadesTwoViews: {
     title: '쌍안경과 망원경의 플레이아데스',
-    question: '성단 전체가 한눈에 들어오는 쪽은 어디일까?',
+    question: '성단(별이 모여 있는 무리) 전체가 한눈에 들어오는 쪽은 어디일까?',
     choices: ['쌍안경', '망원경', '둘 다'],
-    explain: '넓게 퍼진 성단은 배율이 낮고 시야가 넓은 장비로 봐야 한눈에 들어와.',
+    explain: '넓게 퍼진 성단은 배율(몇 배로 크게 보이는지)이 낮고 시야가 넓은 장비로 봐야 한눈에 들어와.',
   },
 };
 

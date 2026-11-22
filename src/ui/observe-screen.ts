@@ -12,6 +12,7 @@ import { instantToLocal } from '../time/zoned';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
 import { button, div } from './dom';
+import { meaningOf } from './glossary.ko';
 import { isWideViewport, observeLayout, shortFallback, type LayoutInput } from './observe-layout';
 import type { JournalStore, SaveResult } from '../journal/journal-store';
 import type { CloseReason, Overlays } from './overlays';
@@ -188,7 +189,16 @@ function makeRow(label: string): NumberRow {
   const extra = document.createElement('span');
   extra.className = 'os-row-extra';
   extra.hidden = true;
-  el.append(l, value, basis, extra);
+  el.append(l, value, basis);
+  // 전문용어면 이름 아래에 쉬운 뜻을 늘 보인다(10-8). 이름 글(os-row-label)은 그대로 둔다.
+  const meaning = meaningOf(label);
+  if (meaning !== null) {
+    const m = document.createElement('span');
+    m.className = 'os-row-meaning';
+    m.textContent = meaning;
+    el.append(m);
+  }
+  el.append(extra);
   return { el, label: l, value, basis, extra };
 }
 
