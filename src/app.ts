@@ -299,11 +299,10 @@ export function createApp(deps: AppDeps): App {
     // 열린 날짜 고르기(위 왼쪽, z 11)와 메뉴(위 오른쪽, z 12)는 좁은 화면에서 겹친다: 한 번에 하나(toggleMenu 가 반대쪽을 맡는다).
     // 장비 가방(z 12)도 한 번에 하나(장비 버튼과 compareEquipment 가 반대쪽): 낮은 화면의 고르기 가방은 날짜 단추를 덮고, 그 밑에 열린
     // 고르기가 첫 Escape 를 받았다. 고르기 가방을 닫는 것은 "닫기"와 같다(취소, 다시 "장비 비교"로 고를 수 있다). 초점은 날짜 버튼이 가져간다.
-    // 미션 패널(z 11, 받침 위에서 280px 이상)도 낮은 화면에서 날짜 고르기와 겹친다: 한 번에 하나(미션의 onOpen 이 반대쪽).
+    // 미션 패널은 닫지 않는다: 둘은 겹치지 않고(브라우저 측정, 2026-11-22) 미션이 날짜를 바꾸라고 할 때 패널이 그대로 있어야 한다.
     onOpenDatePicker: () => {
       menu?.close();
       bag?.close();
-      missionPanel?.close();
     },
     artAvailable,
   });
@@ -988,14 +987,14 @@ export function createApp(deps: AppDeps): App {
       known: knownConstellations,
       toast,
       returnFocus: () => hud.menuButton.focus(),
-      // 패널이 열리면(결과가 스스로 열릴 때도) 다른 시트를 닫는다. 장비 가방(z 12)과 날짜 고르기도: 패널은 늦게 열려도 그 밑에 그려져
-      // 첫 Escape 를 받았다. 패널 → 가방은 그대로 둔다(가방이 위에서 Escape 를 먼저 받는다).
+      // 패널이 열리면(결과가 스스로 열릴 때도) 다른 시트를 닫는다. 장비 가방(z 12)도: 패널은 늦게 열려도 그 밑에 그려져 첫 Escape 를
+      // 받았다(막대의 "미션 열기"는 메뉴를 거치지 않는다). 패널 → 가방은 그대로 둔다(가방이 위에서 Escape 를 먼저 받는다).
+      // 날짜 고르기는 닫지 않는다: 둘은 겹치지 않고(브라우저 측정, 2026-11-22), Escape 는 controls 가 먼저 받아 고르기를 닫는다.
       onOpen: () => {
         menu?.close();
         sheet?.hide();
         info?.hide();
         bag?.close();
-        controls.closeDatePicker();
       },
       // 미션을 끝내는 비교를 장비 비교·관측 화면에서 기록했다: 두 화면을 'parent' 로 닫는다(접안경 화면으로 돌아가지 않는다). 결과가 바로 열린다.
       onFound: () => {

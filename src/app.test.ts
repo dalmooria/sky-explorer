@@ -5146,27 +5146,42 @@ describe('createApp: the date picker and the equipment bag are one at a time, bo
 });
 
 describe('createApp: the mission panel, the equipment bag and the date picker (final review, E2 pair re-check)', () => {
-  // 미션 패널(z 11)은 받침 바로 위에서 280px 이상 자란다: 360×640 에서 가방(z 12, y 139–465) 밑에, 640×360 에서 열린 날짜 고르기(z 11, 위 왼쪽,
-  // 앞선 DOM 이라 같은 z 에서 밑)와 겹친다. 늦게 연 것이 밑에 있으면 Escape 와 보이는 위가 어긋났다.
+  // 미션 패널(z 11)은 받침 바로 위에서 280px 이상 자란다: 360×640 에서 가방(z 12, y 139–465) 밑에 그려지는데 늦게 열리면 첫 Escape 를 받았다.
+  // 막대의 "미션 열기"는 메뉴(가방을 닫는다)를 거치지 않고 패널을 연다.
   let realSky: SkyData;
   const eq = () => q('.ctl-equipment');
   const date = () => q('.ctl-date');
   const bagOpen = () => app.overlays.isOpen('equipment-bag');
   const pickerOpen = () => date().getAttribute('aria-expanded') === 'true';
   const missionOpen = () => !q('.mission-panel').hidden;
-  /** 활동 막대의 미션 단추와 같은 길(MissionPanel.open). */
-  const openMission = () => app.missionPanel!.open();
+  const panelBtn = (text: string) => byText(text, q('.mission-panel'));
+  /** 메뉴의 "미션"으로 미션을 시작하고(예측까지) 패널을 닫는다: 그러면 활동 막대에 "미션 열기"가 보인다. */
+  function startMissionToBar() {
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('미션', q('.menu-sheet')));
+    click(panelBtn('시작'));
+    click(panelBtn('옆으로 누워서'));
+    expect(missionOpen()).toBe(false);
+    expect(q('.activity-bar').hidden).toBe(false);
+    expect(q('.activity-mission').hidden).toBe(false);
+  }
+  const barOpenBtn = () => q('.activity-mission .mb-open');
   beforeEach(async () => {
     realSky ??= await loadSkyData((async (input: RequestInfo | URL) => {
       const body = String(input).includes('stars') ? shippedStars : shippedConstellations;
       return new Response(JSON.stringify(body), { status: 200 });
     }) as typeof fetch);
     start({}, { sky: realSky });
+    app.store.setPlace(placeById('seoul')!);
+    app.store.setInstant(new Date('2026-01-15T12:00:00Z'));
   });
 
-  test('bag → mission panel: the panel closes the bag; one Escape closes the panel and focus is on a visible element', () => {
+  test('bag → the mission bar\'s "미션 열기": the panel closes the bag; one Escape closes the panel and focus is on a visible element', () => {
+    startMissionToBar();
     click(eq());
-    openMission();
+    expect(bagOpen()).toBe(true);
+    expect(barOpenBtn().textContent).toBe('미션 열기');
+    click(barOpenBtn());
     expect(missionOpen()).toBe(true);
     expect(bagOpen()).toBe(false);
     expect(eq().getAttribute('aria-expanded')).toBe('false');
@@ -5178,7 +5193,8 @@ describe('createApp: the mission panel, the equipment bag and the date picker (f
   });
 
   test('mission panel → bag (unchanged): the bag opens on top and takes the first Escape, focus returns to the equipment button', () => {
-    openMission();
+    startMissionToBar();
+    click(barOpenBtn());
     click(eq());
     expect(bagOpen()).toBe(true);
     expect(q('.equipment-bag').contains(document.activeElement)).toBe(true);
@@ -5188,28 +5204,35 @@ describe('createApp: the mission panel, the equipment bag and the date picker (f
     expect(focusVisible()).toBe(true);
   });
 
-  test('date picker → mission panel: the panel closes the picker; one Escape closes the panel', () => {
+  // 날짜 고르기와 미션 패널은 겹치지 않는다(브라우저 측정, 2026-11-22: 360×640 고르기 x 15–197, y 130–224 / 패널 x 8–352, y 330–467;
+  // 640×360 고르기 x 15–336, y 65–109 / 패널 x 60–580, y 151–288). 둘 다 열려 있어도 된다: 미션이 날짜를 바꾸라고 할 때 패널이 남는다.
+  test('date picker → mission panel (they do not overlap at 360×640 and 640×360, browser measurement 2026-11-22): both stay open; Escape closes the picker first and focus returns to the date button, the panel stays', () => {
+    startMissionToBar();
     click(date());
-    openMission();
+    click(barOpenBtn());
     expect(missionOpen()).toBe(true);
+    expect(pickerOpen()).toBe(true);
+    escape();
     expect(pickerOpen()).toBe(false);
-    expect(q('.ctl-top-left .ctl-popover').hidden).toBe(true);
-    expect(q('.mission-panel').contains(document.activeElement)).toBe(true);
+    expect(missionOpen()).toBe(true);
+    expect(document.activeElement).toBe(date());
     escape();
     expect(missionOpen()).toBe(false);
-    expect(app.overlays.isOpen()).toBe(false);
-    expect(focusVisible()).toBe(true);
   });
 
-  test('mission panel → date picker: the picker closes the panel; one Escape closes the picker and focus is on the date button', () => {
-    openMission();
+  test('mission panel → date picker (they do not overlap at 360×640 and 640×360, browser measurement 2026-11-22): both stay open; Escape closes the picker first and focus returns to the date button, the panel stays', () => {
+    startMissionToBar();
+    click(barOpenBtn());
     click(date());
     expect(pickerOpen()).toBe(true);
-    expect(missionOpen()).toBe(false);
+    expect(missionOpen()).toBe(true);
     expect(document.activeElement).toBe(date());
     escape();
     expect(pickerOpen()).toBe(false);
-    expect(app.overlays.isOpen()).toBe(false);
+    expect(missionOpen()).toBe(true);
     expect(document.activeElement).toBe(date());
+    escape();
+    expect(missionOpen()).toBe(false);
   });
 });
+
