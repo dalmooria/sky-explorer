@@ -45,7 +45,7 @@ import { createJournalScreen, type JournalScreen } from './ui/journal-screen';
 import { createSourcesScreen, type SourcesScreen } from './ui/sources-screen';
 import { createMapScreen, type MapScreen, type MapScreenDeps } from './ui/map-screen';
 import { createMyLocationSession } from './ui/my-location-session';
-import { createObserveScreen, type ObserveScreen, type ObserveScreenDeps, type ObserveSnapshot } from './ui/observe-screen';
+import { createObserveScreen, RECORD_FAIL, type ObserveScreen, type ObserveScreenDeps, type ObserveSnapshot } from './ui/observe-screen';
 import { createOverlays, type Overlays } from './ui/overlays';
 import { createTargetList } from './ui/target-list';
 import { createTargetSheet } from './ui/target-sheet';
@@ -181,13 +181,6 @@ export const NOT_SAME_TARGET_TEXT = '같은 대상의 기록끼리만 나란히 
 /** 어두운 하늘 알림(8-18)이 보이는 시간: 두 문장이라 첫 안내의 끝 알림과 같이 오래 둔다. */
 export const DARK_SKY_TOAST_MS = 8000;
 
-/** 저장 실패의 까닭별 문장(관측 화면과 같은 문장). */
-const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], string> = {
-  full: '도감이 가득 찼어. 내보낸 뒤 오래된 기록을 지워 줘.',
-  storage: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.',
-  newer: '더 새로운 앱의 도감이라 여기서는 기록할 수 없어.',
-  duplicate: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.', // 같은 id 가 이미 있다: 아이에게는 저장 실패와 같은 문장
-};
 const JUST_RECORDED_TEXT = '방금 기록했어.';
 
 /** id 의 꼬리에 쓰는 무작위: 가능하면 crypto.getRandomValues, 없으면 Math.random. */
@@ -643,7 +636,7 @@ export function createApp(deps: AppDeps): App {
     }
     const result = saveOwn(rec);
     if (!result.ok) {
-      toast.show(SAVE_FAIL_TEXT[result.reason]);
+      toast.show(RECORD_FAIL[result.reason]);
       return;
     }
     const name = deps.sky?.constellations.find((c) => c.iau === iau)?.nameKo ?? '';
