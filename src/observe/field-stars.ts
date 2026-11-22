@@ -1,7 +1,8 @@
 // 관측창 안의 별. 하늘의 별(6.5등급까지)과 대상의 주변 별(R16)을 합치고, 그 날짜의 자리(고유운동)로 옮긴다.
 // 데이터에 있는 별만 나온다: 별을 더하거나 자리를 바꾸지 않는다.
-import { starAtEpoch } from '../astro/stars';
-import type { Target } from '../targets/targets';
+import { decAtEpoch, starAtEpoch, yearsSinceJ2000 } from '../astro/stars';
+import type { Star } from '../data/load';
+import type { CatalogStar, Target } from '../targets/targets';
 import { fieldOffsetDeg, offsetFromCentre } from './eyepiece-geometry';
 import type { DrawInput, Note, ObserveFrame } from './frame';
 
@@ -50,11 +51,48 @@ function eastNorthArcsec(centre: { raHours: number; decDeg: number }, star: { ra
  * 이중성이면 주별 자신과 짝별의 자리에서 60″ 안의 별을 뺀다(이중성 그리기가 직접 그린다).
  */
 export function fieldStarsAtEpoch(input: DrawInput): EpochStar[] {
+  return epochStars(input, null);
+}
+
+/**
+ * fieldStarsAtEpoch 가운데 중심에서 radiusDeg 안에 들 수 있는 별만(순서와 값은 같다). 관측창이 그리는 길은 이것을 쓴다:
+ * 흘려보내기 동안 관측창은 프레임마다 다시 그리는데, 별 8,920개를 모두 옮기면 대부분 시야 밖이라 버린다.
+ * 거르는 규칙은 그 날짜의 적위가 중심과 radiusDeg 보다 더 다른 별을 빼는 것이다. 두 점의 각거리는 적위의 차보다 작지 않으므로
+ * 뺀 별은 어느 날짜에도 시야(inView) 안이나 성단의 별 세기(clusterDetail)에 들지 않는다. 적위는 starAtEpoch 와 같은 식(decAtEpoch)
+ * 이라 고유운동의 상한을 따로 두지 않는다. 극을 넘은 적위(|적위| > 90°)는 이 비교가 맞지 않아 거르지 않는다.
+ * 같은 id 는 거르기 전에 먼저 나온 것 하나로 정한다(뺀 하늘의 별 대신 같은 id 의 주변 별이 나오지 않게).
+ */
+export function fieldStarsNear(input: DrawInput, centre: { decDeg: number }, radiusDeg: number): EpochStar[] {
+  return epochStars(input, { decDeg: centre.decDeg, radiusDeg });
+}
+
+/** 적위의 차를 비교할 때의 여유(도). inView 의 1e-9 보다 넉넉하다. */
+const NEAR_SLACK_DEG = 1e-6;
+
+/**
+ * 하늘의 별 목록의 id 모음(목록 안에 같은 id 가 있으면 null). 목록은 앱이 한 번 싣고 바꾸지 않으므로 목록마다 한 번만 만든다.
+ * 같은 id 가 없으면 하늘의 별끼리는 거를 것이 없고, 주변 별만 이 모음과 견주면 된다(프레임마다 8,920개를 Set 에 넣지 않는다).
+ */
+const skyIdsCache = new WeakMap<readonly Star[], ReadonlySet<number> | null>();
+function uniqueSkyIds(stars: readonly Star[]): ReadonlySet<number> | null {
+  if (skyIdsCache.has(stars)) return skyIdsCache.get(stars)!;
+  const ids = new Set<number>();
+  for (const s of stars) ids.add(s.id);
+  const unique = ids.size === stars.length ? ids : null;
+  skyIdsCache.set(stars, unique);
+  return unique;
+}
+
+function epochStars(input: DrawInput, near: { decDeg: number; radiusDeg: number } | null): EpochStar[] {
   const t = input.target;
+  const skyIds = uniqueSkyIds(input.skyStars);
+  // 하늘의 별에 같은 id 가 없으면 하늘의 별은 seen 에 넣지 않고, 주변 별은 skyIds 와 seen 으로 견준다.
   const seen = new Set<number>();
   const out: EpochStar[] = [];
   const primary = t.star && t.double ? starAtEpoch(t.star, input.when) : null;
   const comps = primary ? componentOffsetsArcsec(t) : [];
+  const years = yearsSinceJ2000(input.when);
+  const maxDiff = near ? near.radiusDeg + NEAR_SLACK_DEG : Infinity;
   const nearComponent = (p: { raHours: number; decDeg: number }): boolean => {
     if (!primary) return false;
     // 시야의 별 대부분은 멀리 있다: 1° 넘게 떨어지면 계산하지 않는다
@@ -62,14 +100,22 @@ export function fieldStarsAtEpoch(input: DrawInput): EpochStar[] {
     const en = eastNorthArcsec(primary, p);
     return comps.some((c) => Math.hypot(c.east - en.east, c.north - en.north) <= COMPONENT_MATCH_ARCSEC);
   };
-  for (const s of [...input.skyStars, ...(t.field?.stars ?? [])]) {
-    if (seen.has(s.id)) continue;
-    seen.add(s.id);
-    if (primary && t.star && s.id === t.star.id) continue;
+  const take = (s: Star | CatalogStar, sky: boolean) => {
+    if (!sky || !skyIds) {
+      if (seen.has(s.id) || (!sky && skyIds?.has(s.id))) return;
+      seen.add(s.id);
+    }
+    if (primary && t.star && s.id === t.star.id) return;
+    if (near) {
+      const dec = decAtEpoch(s, years);
+      if (Math.abs(dec) <= 90 && Math.abs(dec - near.decDeg) > maxDiff) return;
+    }
     const p = starAtEpoch(s, input.when);
-    if (nearComponent(p)) continue;
+    if (nearComponent(p)) return;
     out.push({ id: s.id, raHours: p.raHours, decDeg: p.decDeg, mag: s.mag, ci: s.ci });
-  }
+  };
+  for (const s of input.skyStars) take(s, true);
+  for (const s of t.field?.stars ?? []) take(s, false);
   return out;
 }
 
@@ -98,7 +144,7 @@ export function starsInView(
   centre: { raHours: number; decDeg: number },
   frame: ObserveFrame,
 ): { x: number; y: number; mag: number; ci: number | null; id: number }[] {
-  return inView(fieldStarsAtEpoch(input), centre, frame);
+  return inView(fieldStarsNear(input, centre, frame.shownFieldDeg / 2), centre, frame);
 }
 
 // ---------------------------------------------------------------- R16: 자료가 빠짐없이 담은 등급의 안내

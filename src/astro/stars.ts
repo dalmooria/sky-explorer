@@ -36,11 +36,19 @@ export function starAtEpoch(star: StarPosition, when: Date): { raHours: number; 
   }
   const cosDec = Math.max(Math.cos(star.decDeg * DEG), 1e-9);
   const dRaDeg = (star.pmRaMasYr / cosDec / MAS_PER_DEG) * years;
-  const dDecDeg = (star.pmDecMasYr / MAS_PER_DEG) * years;
   return {
     raHours: star.raHours + dRaDeg / 15,
-    decDeg: star.decDeg + dDecDeg,
+    decDeg: decAtEpoch(star, years),
   };
+}
+
+/**
+ * starAtEpoch 의 적위만, 같은 식으로(같은 값이 나온다). 객체를 만들지 않는다.
+ * years 는 yearsSinceJ2000(when). 관측창이 시야에서 먼 별을 옮기기 전에 거르는 데 쓴다.
+ */
+export function decAtEpoch(star: StarPosition, years: number): number {
+  if (star.pmRaMasYr === 0 && star.pmDecMasYr === 0) return star.decDeg;
+  return star.decDeg + (star.pmDecMasYr / MAS_PER_DEG) * years;
 }
 
 function observerOf(place: Place): Observer {
