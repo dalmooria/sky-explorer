@@ -220,7 +220,8 @@ export function createApp(deps: AppDeps): App {
   const artAvailable = () => artStatus() === 'available';
   /**
    * 자료가 오는 동안 켜 달라고 한 그림(메뉴, 다시 보기). 오면 공통 표시 설정 길로 켜고, 실패하면 지우고 한 번 알린다.
-   * 사용자가 그림 단추를 다시 누르거나, 뒤의 표시 설정(다른 다시 보기, 새 비교의 시작)이 그림 끔을 말하면 지운다.
+   * 그림 단추는 지우지 않는다(오는 동안의 누름은 늘 "켜 줘"). 뒤의 표시 설정(그림 없는 다시 보기, 다시 보기 비교의 끝,
+   * 지금의 표시 설정을 얼리는 새 비교의 시작)이 그림 끔을 말할 때만 지운다.
    * 'replayCompare' 는 다시 보기의 하늘 비교에서 왔다: 그 비교가 끝나면 지운다. 기다리는 동안 표시 설정은 끔(저장되는 것 = 보이는 것).
    */
   let artIntent: null | 'menu' | 'replay' | 'replayCompare' = null;
@@ -733,12 +734,10 @@ export function createApp(deps: AppDeps): App {
         return;
       }
       if (status === 'loading' && pressedArt) {
-        // 자료가 오는 중: 켜 달라는 뜻을 적어 두고 단추는 눌리지 않은 채로 둔다. 다시 누르면 그 뜻을 지운다.
-        if (artIntent) artIntent = null;
-        else {
-          artIntent = 'menu';
-          toast.show(ART_LOADING_TEXT);
-        }
+        // 자료가 오는 중: 단추는 눌리지 않은 채로 보이므로 누름은 늘 "켜 줘"다. 뜻을 적고(이미 있으면 그대로, 이제 사용자의 뜻이라
+        // 다시 보기가 끝나도 남는다) 누를 때마다 알린다. 자료가 오면 켜지고 단추도 눌린 모양이 된다.
+        artIntent = 'menu';
+        toast.show(ART_LOADING_TEXT);
         return;
       }
       controls.setOptions(o);
@@ -898,7 +897,9 @@ export function createApp(deps: AppDeps): App {
           menu?.close();
           sheet?.hide();
           info?.hide();
-          if (frozen === undefined) artIntent = null; // 지금의 표시 설정을 얼리는 시작
+          // 비교의 시작은 지금 보이는 표시 설정(그림 끔)을 두 쪽에 얼린다: 기다리던 뜻은 지운다(메뉴의 시작과 같은 규칙).
+          // 기다리던 뜻을 남기는 시작은 다시 보기뿐이고, 그 뜻은 나중에 optionsChanged 로 두 쪽에 함께 간다.
+          artIntent = null;
           if (!tryStartCompare(aim, subject, frozen)) toast.show(SKY_COMPARE_START_FAIL_TEXT); // 미션은 그대로 진행 중이다
         },
         active: () => sc.active(),

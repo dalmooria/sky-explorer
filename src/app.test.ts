@@ -4037,6 +4037,8 @@ describe('createApp: the illustration option while its alignment data loads (fix
     expect(app.controls.options().art).toBe(true);
     expect(captures().length).toBe(n + 1); // 바로 한 번(두 쪽 모두 지금의 표시 설정)
     expect(captures().at(-1)![0].options.art).toBe(true);
+    // 다시 보기가 남긴 뜻은 optionsChanged 로 두 쪽에 함께 간다(한 쪽만 바뀌는 일이 없다)
+    expect(app.skyCompare!.snapshot()!.a.options).toStrictEqual({ lines: true, names: false, art: true });
     expect(app.skyCompare!.snapshot()!.b.options).toStrictEqual({ lines: true, names: false, art: true });
     openMenu();
     expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true');
@@ -4050,14 +4052,58 @@ describe('createApp: the illustration option while its alignment data loads (fix
     expect(app.controls.options().art).toBe(true);
   });
 
-  test('loading → replay with art: true → the user presses the switch → data arrives: art stays off', () => {
+  test('loading → replay with art: true → the user presses the switch (it shows unpressed, so it means "on") → data arrives: art on, pressed (re-review item 3)', () => {
     start({}, { art: 'loading', sky });
     app.replay(skyRecord(true));
     openMenu();
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('false');
     click(inMenu('별자리 그림'));
-    app.setArtData(DATA);
+    expect(q('.toast').textContent).toBe(ART_LOADING_TEXT);
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('false');
     expect(app.controls.options().art).toBe(false);
-    expect(fake.scene.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ art: true }));
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(true);
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true');
+    // 자료가 온 뒤에는 단추가 여느 때처럼 끈다
+    click(inMenu('별자리 그림'));
+    expect(app.controls.options().art).toBe(false);
+  });
+
+  test('two presses while loading: still requested, one loading toast per press (no more), art on when the data arrives', () => {
+    start({}, { art: 'loading', sky });
+    const show = vi.spyOn(app.toast, 'show');
+    openMenu();
+    click(inMenu('별자리 그림'));
+    click(inMenu('별자리 그림'));
+    expect(toastShows(ART_LOADING_TEXT, show)).toBe(2);
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('false');
+    fake.frame(16, 10);
+    expect(toastShows(ART_LOADING_TEXT, show)).toBe(2); // 프레임마다 띄우지 않는다
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(true);
+    expect(inMenu('별자리 그림').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('one rule for comparison starts: a mission start freezes the shown options (art off) and drops the pending request, like a menu start', () => {
+    start({}, { art: 'loading', sky });
+    app.store.setPlace(placeById('seoul')!);
+    app.store.setInstant(new Date('2026-01-15T12:00:00Z'));
+    openMenu();
+    click(inMenu('별자리 그림')); // 켜 달라고 했다
+    app.menu.close();
+    openMenu();
+    click(inMenu('미션'));
+    const panel = q('.mission-panel');
+    for (let i = 0; i < 6 && panel.querySelector('.mp-name')!.textContent !== '지구 반대편의 오리온자리'; i++) click(byText('다른 미션', panel));
+    click(byText('시작', panel));
+    click(byText('똑같이', panel));
+    click(byText('하늘 비교 시작', q('.activity-mission')));
+    expect(app.skyCompare!.active()).toBe(true);
+    const n = captures().length;
+    app.setArtData(DATA);
+    expect(app.controls.options().art).toBe(false); // 두 쪽 모두 얼린 대로(그림 끔)
+    expect(captures().length).toBe(n);
+    expect(app.skyCompare!.snapshot()!.a.options).toStrictEqual(app.skyCompare!.snapshot()!.b.options);
   });
 
   test('changing lines or names while loading keeps the request', () => {
