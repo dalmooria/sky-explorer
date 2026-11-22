@@ -289,6 +289,15 @@ describe('확대 (R5)', () => {
     expect(q('.os-zoom-btn').textContent).toBe('가까이 보기');
     expect(drawn.at(-1)!.frame.zoom).toBe(1);
   });
+  test('zoom() 은 다시 그리기 전에도 지금의 확대를 준다(장비가 바뀌면 바로 1)', () => {
+    screen.open();
+    expect(screen.zoom()).toBe(1);
+    click(btn('가까이 보기'));
+    expect(screen.snapshot()).toBeNull(); // 아직 다시 그리지 않았다
+    expect(screen.zoom()).toBe(4);
+    store.setEquipment(SCOPE_70);
+    expect(screen.zoom()).toBe(1);
+  });
   test('장비나 대상이 바뀌면 실제 크기로 돌아간다', () => {
     mocks.obs = () => info('good');
     screen.open();

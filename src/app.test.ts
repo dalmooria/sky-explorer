@@ -2037,6 +2037,68 @@ describe('createApp: 장비 비교 화면 (task 15B)', () => {
     openComparison();
     expect(q('.ctl-top-right').hasAttribute('inert')).toBe(true);
   });
+
+  // 고르는 동안(가방은 sheet: 아래 판과 접안경 화면은 그대로 쓸 수 있다) 시각이나 확대가 바뀌면, 비교는 확인하는 때의 것으로 연다.
+  /** 고르기에서 203mm·X-Cel 을 고르고 "이 장비와 비교". */
+  function pickAndConfirm() {
+    click(item('203mm 반사 망원경'));
+    click(byText('X-Cel LX 9mm · 133배', bag()));
+    click(confirm());
+  }
+  const savedPair = () => {
+    click(byText('도감에 기록', cs()));
+    const r = app.journal.all()[0];
+    if (r?.kind !== 'comparison') throw new Error('no comparison record');
+    return r;
+  };
+
+  test('playback left running while the picker is open: the comparison opens at the instant of the confirmation, then time stops', () => {
+    const t0 = app.store.get().instant.getTime();
+    click(byText('장비 비교', q('.observe-screen')));
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    const play = byText('하룻밤 흘려보내기', q('.ctl-bottom'));
+    expect(play.closest('[inert]')).toBeNull();
+    expect(play.getAttribute('aria-disabled')).toBeNull();
+    click(play);
+    for (let i = 0; i < 5; i++) for (const cb of rafQueue.splice(0)) cb(i * 1000);
+    const t1 = app.store.get().instant.getTime();
+    expect(t1).toBeGreaterThan(t0);
+    pickAndConfirm();
+    expect(app.compareScreen.isOpen()).toBe(true);
+    for (let i = 5; i < 10; i++) for (const cb of rafQueue.splice(0)) cb(i * 1000);
+    expect(app.store.get().instant.getTime()).toBe(t1); // 비교가 열리면 재생은 멈춘다
+    expect(app.compareScreen.isOpen()).toBe(true);
+    const r = savedPair();
+    expect(r.a.instantIso).toBe(new Date(t1).toISOString());
+    expect(r.b.instantIso).toBe(new Date(t1).toISOString());
+    expect(isValidComparison(r)).toBe(true);
+  });
+
+  test('the time slider moved while the picker is open: the comparison uses the new instant', () => {
+    click(byText('장비 비교', q('.observe-screen')));
+    const slider = q<HTMLInputElement>('.ctl-slider');
+    expect(slider.closest('[inert]')).toBeNull();
+    slider.value = String(23 * 60);
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    const t1 = app.store.get().instant.toISOString();
+    expect(t1).not.toBe(NOW.toISOString());
+    pickAndConfirm();
+    expect(app.compareScreen.isOpen()).toBe(true);
+    const r = savedPair();
+    expect([r.a.instantIso, r.b.instantIso]).toEqual([t1, t1]);
+  });
+
+  test('the zoom changed on the eyepiece screen while the picker is open: the comparison uses the new zoom', () => {
+    click(byText('장비 비교', q('.observe-screen')));
+    const closer = byText('가까이 보기', q('.observe-screen'));
+    expect(closer.closest('[inert]')).toBeNull();
+    click(closer);
+    pickAndConfirm();
+    expect(app.compareScreen.isOpen()).toBe(true);
+    expect(cs().querySelector('.cs-zoom-btn')!.textContent).toBe('더 가까이'); // 확대 4 에서 열렸다
+    const r = savedPair();
+    expect([r.a.zoom, r.b.zoom]).toEqual([4, 4]);
+  });
 });
 
 describe('createApp: sky comparison display and wiring (task 16B)', () => {

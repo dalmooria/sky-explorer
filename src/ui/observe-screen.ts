@@ -80,6 +80,8 @@ export interface ObserveScreen {
   isOpen(): boolean;
   /** 마지막으로 그린 장면. 닫혀 있거나, 아직 그리지 않았거나, 조건이나 확대가 바뀐 뒤 아직 다시 그리지 않았으면 null. */
   snapshot(): ObserveSnapshot | null;
+  /** 지금의 확대(다시 그리기 전에도 맞다: 장비나 대상이 바뀌면 바로 1). 닫혀 있으면 마지막 값. */
+  zoom(): Zoom;
   /** "눈으로 보는 모습(근사)" 바로 아래 고정 줄의 한 줄(글로만 넣는다). null 이나 빈 글이면 줄이 없다. 닫으면 지워진다. */
   setHint(text: string | null): void;
   destroy(): void;
@@ -961,6 +963,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     close: (reason) => close(reason ?? 'user'),
     isOpen: () => isOpen,
     snapshot: currentSnapshot,
+    zoom: () => zoom,
     setHint(text) {
       // 줄이 생기거나 없어지거나 글이 바뀌면 고정 줄 높이가 바뀐다: 다음 그리기에서 다시 잰다(layoutKey 에 든다).
       if (applyHint(text)) markDirty();

@@ -22,7 +22,7 @@ import { pickSky } from './sky/pick-sky';
 import { pickTargets, type Pickable } from './sky/pick-target';
 import { DEFAULT_SKY_OPTIONS } from './sky/sky-options';
 import type { SkyScene, View } from './sky/sky-scene';
-import { createConditionStore, initialConditions, type ConditionStore } from './state/conditions';
+import { createConditionStore, initialConditions, type ConditionStore, type Conditions } from './state/conditions';
 import { loadEquipment, saveEquipment } from './state/equipment-store';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { readSettings, saveSettings, type Settings } from './state/settings';
@@ -697,12 +697,12 @@ export function createApp(deps: AppDeps): App {
     }),
   );
   /** 같은 대상·장소·순간·확대로 두 장비를 나란히 그리는 비교 화면을 연다. 조건은 바꾸지 않는다. */
-  function startEquipmentComparison(snapshot: ObserveSnapshot, chosen: Equipment): void {
-    const target = snapshot.conditions.targetId === null ? undefined : targetById(snapshot.conditions.targetId);
+  function startEquipmentComparison(conditions: Conditions, zoom: ObserveSnapshot['zoom'], chosen: Equipment): void {
+    const target = conditions.targetId === null ? undefined : targetById(conditions.targetId);
     if (!target) return;
-    const cur = { view: exp.state().view, mode: exp.state().mode, options: controls.options(), zoom: snapshot.zoom };
-    const a = captureState({ conditions: snapshot.conditions, ...cur });
-    const b = captureState({ conditions: { ...snapshot.conditions, equipment: chosen }, ...cur });
+    const cur = { view: exp.state().view, mode: exp.state().mode, options: controls.options(), zoom };
+    const a = captureState({ conditions, ...cur });
+    const b = captureState({ conditions: { ...conditions, equipment: chosen }, ...cur });
     const pair = normalizePair('eyepiece', null, a, b);
     playbackLock('equipment', true);
     compareMode = 'equipment';
@@ -716,9 +716,12 @@ export function createApp(deps: AppDeps): App {
       title: '비교할 장비를 골라 봐.',
       confirmText: '이 장비와 비교',
       // 같은 장비면 돌려주는 글이 가방 안의 알림(role=status)에 보이고 가방은 열려 있다(알림 토스트는 가방 아래에 가려질 수 있다).
+      // 가방은 sheet 라 고르는 동안에도 접안경 화면과 아래 판(재생, 시각 막대, "지금")은 살아 있다: 비교는 "장비 비교"를 누른 때가
+      // 아니라 확인하는 지금의 조건과 확대로 연다(그 순간 재생은 잠긴다). 접안경 화면도 지금의 조건으로 그리고 있다.
       onPick: (chosen) => {
-        if (sameEquipment(chosen, snapshot.conditions.equipment)) return SAME_EQUIPMENT_TEXT;
-        startEquipmentComparison(snapshot, chosen);
+        const conditions = store.get();
+        if (sameEquipment(chosen, conditions.equipment)) return SAME_EQUIPMENT_TEXT;
+        startEquipmentComparison(conditions, observeScreen.zoom(), chosen);
       },
       onCancel: () => {},
       returnFocus: compareButton,
