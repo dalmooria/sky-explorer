@@ -4525,6 +4525,29 @@ describe('createApp: the one-time dark-sky notice (8-18)', () => {
     expect(toastText()).toBe('');
   });
 
+  // 화면·시트가 열리지 않고 하늘이 덮이는 때는 그리는 훅이 걷는다(ov 구독은 불리지 않는다).
+  test('it is hidden on the next frame when the child goes back to walking (the mode button)', () => {
+    showNotice();
+    toggleMode();
+    expect(app.explorer.state().mode).toBe('walk');
+    expect(app.overlays.isOpen()).toBe(false);
+    fake.frame();
+    expect(toastText()).toBe('');
+  });
+
+  test('it is hidden on the next frame when a sky comparison starts without any layer opening', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    start({ [SETTINGS_KEY]: '' }, { sky: realSky });
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+    app.skyCompare!.start('sameDirection', { type: 'sky' });
+    expect(app.overlays.isOpen()).toBe(false);
+    expect(toastText()).toBe(TEXT); // 아직 그리는 훅이 돌지 않았다
+    fake.frame();
+    expect(toastText()).toBe('');
+  });
+
   test('another toast that replaced the notice is left alone when a layer opens', () => {
     showNotice();
     app.toast.show('도감에 기록했어!');
