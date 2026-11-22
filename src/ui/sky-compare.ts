@@ -14,6 +14,7 @@ import type { ConditionStore } from '../state/conditions';
 import { MY_LOCATION_ID, roundCoord } from '../location/my-location';
 import { targetById } from '../targets/targets';
 import { instantToLocal } from '../time/zoned';
+import { objectParticle } from '../text/particles';
 import { COMPARE_SAVE_FAIL } from './compare-screen';
 import { SIDE_MIN_HEIGHT_PX, SIDE_MIN_WIDTH_PX } from './compare-layout';
 import type { Controls } from './controls';
@@ -122,23 +123,6 @@ export const SKY_COMPARE_TEXT = {
   /** 장소만 바꾼 비교의 알림 줄 꼬리: 두 현지 시각이 달라도 같은 순간이다. 새 문구, 사용자 확인 필요. */
   sameMoment: '같은 순간',
 } as const;
-
-/** 읽으면 받침으로 끝나는 숫자(영 일 삼 육 칠 팔)와 로마자(엘 엠 엔 알). difference.ts 의 규칙을 옮겨 왔다(그쪽은 내보내지 않는다). */
-const CONSONANT_ENDINGS = new Set(['0', '1', '3', '6', '7', '8', 'L', 'M', 'N', 'R']);
-function hasFinalConsonant(word: string): boolean {
-  const s = word.trim();
-  if (s === '') return false;
-  const last = s[s.length - 1];
-  const code = last.charCodeAt(0);
-  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
-  return CONSONANT_ENDINGS.has(last.toUpperCase());
-}
-/** 목적격 조사 "을/를". */
-export const objectParticle = (word: string): '을' | '를' => (hasFinalConsonant(word) ? '을' : '를');
-/** 주격 조사 "이/가". */
-export const subjectParticle = (word: string): '이' | '가' => (hasFinalConsonant(word) ? '이' : '가');
-/** 보조사 "은/는". */
-export const topicParticle = (word: string): '은' | '는' => (hasFinalConsonant(word) ? '은' : '는');
 
 /** 현지 일시 YYYY-MM-DD HH:mm (compare-screen 의 것과 같은 모양). */
 function localText(s: SavedState): string {

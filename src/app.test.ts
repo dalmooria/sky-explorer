@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ART_LOAD_FAIL_TEXT, ART_LOADING_TEXT, createApp, DARK_SKY_TOAST_MS, FIND_BELOW_TEXT, objectParticle, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
+import { ART_LOAD_FAIL_TEXT, ART_LOADING_TEXT, createApp, DARK_SKY_TOAST_MS, FIND_BELOW_TEXT, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
 import { starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
@@ -34,6 +34,7 @@ import { renderEyepiece } from './observe/render-eyepiece';
 import { SUN_WARNING } from './targets/descriptions.ko';
 import { describeDifference } from './compare/difference';
 import { MISSIONS, missionsDone, orderForMission } from './missions/missions';
+import { objectParticle } from './text/particles';
 
 vi.mock('./sky/pick-sky', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sky/pick-sky')>();

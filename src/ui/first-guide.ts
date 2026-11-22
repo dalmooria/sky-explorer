@@ -6,8 +6,8 @@ import type { Explorer } from '../explore/explorer';
 import { loadGuideDone, saveGuideDone } from '../state/guide-store';
 import type { ConditionStore } from '../state/conditions';
 import { TARGETS, type Target } from '../targets/targets';
+import { objectParticle, subjectParticle } from '../text/particles';
 import { button } from './dom';
-import { objectParticle, subjectParticle } from './sky-compare';
 import { suggestionText } from './target-sheet';
 import type { Toast } from './toast';
 

@@ -4,7 +4,7 @@ import shippedConstellations from '../../public/data/constellations.v1.json';
 import shippedStars from '../../public/data/stars.v1.json';
 import { observability } from '../astro/observability';
 import * as differenceModule from '../compare/difference';
-import { directionalParticle } from '../compare/difference';
+import { directionalParticle } from '../text/particles';
 import { loadSkyData, type SkyData, type Star } from '../data/load';
 import { PLACES } from '../data/places';
 import { DATA_VERSION, type SavedPlace, type SavedState } from '../journal/record';

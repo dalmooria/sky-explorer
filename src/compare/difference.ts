@@ -13,6 +13,7 @@ import { equipmentShortLabel, NAKED_EYE, type Equipment } from '../optics/equipm
 import { opticsOf, type Basis, type OpticsResult } from '../optics/optics';
 import { SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
+import { conjunctionParticle, topicParticle } from '../text/particles';
 import { tooCloseToSunFor } from '../ui/sun-rule';
 import { subjectSky, type SubjectSky } from './subject';
 
@@ -52,42 +53,8 @@ const UNKNOWN_TEXT = {
   unknownEquipment: '이 기록의 장비는 지금 자료에 없어.',
 } as const;
 
-/** 읽으면 받침으로 끝나는 숫자(영 일 삼 육 칠 팔)와 로마자(엘 엠 엔 알). */
-const CONSONANT_ENDINGS = new Set(['0', '1', '3', '6', '7', '8', 'L', 'M', 'N', 'R']);
-
-/** 마지막 글자를 읽은 소리가 받침으로 끝나는가. 한글은 음절의 받침, 숫자와 로마자는 읽는 소리로, 그 밖에는 거짓. */
-function hasFinalConsonant(word: string): boolean {
-  const s = word.trim();
-  if (s === '') return false;
-  const last = s[s.length - 1];
-  const code = last.charCodeAt(0);
-  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
-  return CONSONANT_ENDINGS.has(last.toUpperCase());
-}
-/**
- * 방향의 조사 "로/으로": 받침이 없거나 ㄹ 받침이면 "로", 그 밖의 받침이면 "으로". 숫자와 로마자는 읽는 소리로 본다.
- * "mm"는 "밀리미터"로 읽는다(20mm로). 숫자는 끝자리를 읽고, 0 으로 끝나면 십·백·천·만(받침이 ㄹ 이 아님)이라 "으로".
- * 로마자는 엠·엔만 ㄹ 이 아닌 받침(엘·알은 ㄹ). 그 밖에는 "로".
- */
-export function directionalParticle(word: string): '로' | '으로' {
-  const s = word.trim();
-  if (s === '') return '로';
-  if (/mm$/i.test(s)) return '로';
-  const last = s[s.length - 1];
-  const code = last.charCodeAt(0);
-  if (code >= 0xac00 && code <= 0xd7a3) {
-    const jong = (code - 0xac00) % 28;
-    return jong === 0 || jong === 8 ? '로' : '으로';
-  }
-  const digits = /(\d+)$/.exec(s)?.[1];
-  if (digits) {
-    if (digits.endsWith('0')) return '으로'; // 영, 십, 백, 천, 만
-    return '36'.includes(digits[digits.length - 1]) ? '으로' : '로'; // 삼, 육 / 일 칠 팔(ㄹ), 이 사 오 구
-  }
-  return 'MN'.includes(last.toUpperCase()) ? '으로' : '로';
-}
-const topic = (name: string) => `${name}${hasFinalConsonant(name) ? '은' : '는'}`;
-const and = (name: string) => `${name}${hasFinalConsonant(name) ? '과' : '와'}`;
+const topic = (name: string) => `${name}${topicParticle(name)}`;
+const and = (name: string) => `${name}${conjunctionParticle(name)}`;
 
 const one = (text: string, basis: Basis = 'calculated'): Difference => ({ findings: {}, lines: [{ text, basis }], blocked: null });
 

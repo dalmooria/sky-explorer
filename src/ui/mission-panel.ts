@@ -13,10 +13,11 @@ import { equipmentShortLabel, eyepiecesFor } from '../optics/equipment';
 import type { ConditionStore } from '../state/conditions';
 import { opticsOf } from '../optics/optics';
 import { targetById } from '../targets/targets';
+import { eyepieceParticle, objectParticle, subjectParticle } from '../text/particles';
 import { button, div } from './dom';
 import { BASIS_TEXT } from './observe-screen';
 import type { Overlays } from './overlays';
-import { objectParticle, subjectParticle, type SkyCompare } from './sky-compare';
+import type { SkyCompare } from './sky-compare';
 import type { Toast } from './toast';
 
 /**
@@ -128,10 +129,6 @@ export const MISSION_TEXT = {
   doneByImport: '이 미션은 가져온 기록으로 이미 끝났어.',
 } as const;
 
-/** 접안렌즈 이름의 목적격 조사: "mm"는 "밀리미터"로 읽어 "를"(9mm를), 그 밖에는 읽는 소리대로. */
-function eyepieceParticle(name: string): '을' | '를' {
-  return /mm$/i.test(name.trim()) ? '를' : objectParticle(name);
-}
 /** 배율이 이만큼 달라야 saturnTwoScopes 를 끝낸다(missions.ts 의 판정과 같은 값). */
 const SATURN_RATIO = 2;
 

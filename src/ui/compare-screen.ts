@@ -1,4 +1,4 @@
-import { describeDifference, directionalParticle, type DifferenceLine } from '../compare/difference';
+import { describeDifference, type DifferenceLine } from '../compare/difference';
 import type { SkyData, Star } from '../data/load';
 import type { JournalStore, SaveResult } from '../journal/journal-store';
 import type { SavedState } from '../journal/record';
@@ -10,6 +10,7 @@ import { planEyepiece, renderEyepiece, type EyepieceInput, type EyepieceResult }
 import { equipmentLabel } from '../optics/equipment';
 import type { Basis } from '../optics/optics';
 import { SUN_WARNING } from '../targets/descriptions.ko';
+import { directionalParticle } from '../text/particles';
 import type { Target } from '../targets/targets';
 import { instantToLocal } from '../time/zoned';
 import { compareLayout, type CompareLayout, type CompareLayoutInput } from './compare-layout';

@@ -27,6 +27,7 @@ import { loadEquipment, saveEquipment } from './state/equipment-store';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
 import { readSettings, saveSettings, type Settings } from './state/settings';
 import { TARGETS, targetById } from './targets/targets';
+import { objectParticle, topicParticle } from './text/particles';
 import { createActivityBar, type ActivityBar } from './ui/activity-bar';
 import { createCompareScreen, type CompareScreen, type CompareScreenDeps } from './ui/compare-screen';
 import { createControls, type Controls } from './ui/controls';
@@ -51,7 +52,7 @@ import { createTargetSheet } from './ui/target-sheet';
 import { createTelescopePrompt } from './ui/telescope-prompt';
 import { createToast, type Toast } from './ui/toast';
 import { visiblePanelRects, watchPanelRects } from './ui/panel-rects';
-import { createSkyCompare, objectParticle, SKY_COMPARE_TEXT, topicParticle, type SkyCompare } from './ui/sky-compare';
+import { createSkyCompare, SKY_COMPARE_TEXT, type SkyCompare } from './ui/sky-compare';
 import { createSkyCompareView } from './ui/sky-compare-view';
 import { travelTo } from './ui/travel';
 
@@ -194,9 +195,6 @@ const SAVE_FAIL_TEXT: Record<Extract<SaveResult, { ok: false }>['reason'], strin
   duplicate: '저장하지 못했어. 브라우저의 저장 공간을 확인해 줘.', // 같은 id 가 이미 있다: 아이에게는 저장 실패와 같은 문장
 };
 const JUST_RECORDED_TEXT = '방금 기록했어.';
-
-/** 목적격 조사 "을/를"(정의는 sky-compare.ts 한 곳). */
-export { objectParticle };
 
 /** id 의 꼬리에 쓰는 무작위: 가능하면 crypto.getRandomValues, 없으면 Math.random. */
 function secureRandom(): number {
