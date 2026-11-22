@@ -44,11 +44,11 @@ describe('the design copy lists where it differs from the original design (G)', 
   const text = read('docs/design.md');
   const start = text.indexOf('## 원본 설계와 다른 곳\n');
   const end = text.indexOf('## 1. 의도\n');
-  it('the section comes before section 1 and lists five places, each with its reason or "까닭 기록 없음"', () => {
+  it('the section comes before section 1 and lists six places, each with its reason or "까닭 기록 없음"', () => {
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const items = text.slice(start, end).split('\n').filter((l) => /^\d+\. /.test(l));
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(6);
     for (const i of items) expect(i, i).toMatch(/까닭 기록 없음|커밋 메시지/);
   });
   it('the section writes no local path', () => {
@@ -60,8 +60,8 @@ describe('the design copy lists where it differs from the original design (G)', 
   it('apart from the added section, docs/design.md is byte for byte what it was', async () => {
     const crypto = await import('node:crypto');
     const before = text.slice(0, start) + text.slice(end);
-    // SHA-256 of docs/design.md at commit 15d22a8
-    expect(crypto.createHash('sha256').update(before).digest('hex')).toBe('c19615d7cc36c82f3a814c337b94411ef469bf2d0fe6ac1ff7cc745df4407db2');
+    // SHA-256 of docs/design.md at commit 15d22a8, with the one change of the link to the research document (difference 6)
+    expect(crypto.createHash('sha256').update(before).digest('hex')).toBe('362995aea3899aa5457badd24971df5f0f71364b7b1a079ee89cf6964392fd0f');
   });
 });
 
