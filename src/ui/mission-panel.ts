@@ -1,5 +1,5 @@
 import { observability } from '../astro/observability';
-import { starVisibility } from '../astro/sky-light';
+import { SKY_TAP_MIN_VISIBILITY, starVisibility } from '../astro/sky-light';
 import type { Suggestion } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import { diffStates } from '../compare/compare';
@@ -8,7 +8,7 @@ import { subjectSky, suggestForSubject } from '../compare/subject';
 import type { SkyData } from '../data/load';
 import type { JournalStore } from '../journal/journal-store';
 import type { JournalRecord, Subject } from '../journal/record';
-import { judge, MISSIONS, missionsDone, nextMission, orderForMission, shortfallText, type Known, type Mission } from '../missions/missions';
+import { judge, MISSIONS, missionsDone, nextMission, orderForMission, SATURN_MAGNIFICATION_RATIO, shortfallText, type Known, type Mission } from '../missions/missions';
 import { equipmentShortLabel, eyepiecesFor } from '../optics/equipment';
 import type { ConditionStore } from '../state/conditions';
 import { opticsOf } from '../optics/optics';
@@ -129,14 +129,7 @@ export const MISSION_TEXT = {
   doneByImport: '이 미션은 가져온 기록으로 이미 끝났어.',
 } as const;
 
-/** 배율이 이만큼 달라야 saturnTwoScopes 를 끝낸다(missions.ts 의 판정과 같은 값). */
-const SATURN_RATIO = 2;
 
-/**
- * 별자리 주제가 "잘 보인다"고 보는 가장 낮은 별의 보임 정도(starVisibility). 앱의 하늘 누르기 기준(SKY_TAP_MIN_VISIBILITY)과 같은 값이다.
- * 앱이 정한 값이다: 출처 없음.
- */
-const SEE_MIN_VISIBILITY = 0.3;
 const HOUR_MS = 3_600_000;
 
 type Phase = 'idle' | 'offer' | 'predict' | 'doing' | 'found' | 'explain' | 'allDone';
@@ -224,7 +217,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     const s = m.subject;
     if (s.type === 'constellation') {
       const x = subjectSky(s, place, when, sky);
-      return x.visibility !== 'below' && starVisibility(x.sunAltDeg) >= SEE_MIN_VISIBILITY;
+      return x.visibility !== 'below' && starVisibility(x.sunAltDeg) >= SKY_TAP_MIN_VISIBILITY;
     }
     const t = targetById(s.id);
     if (!t) return false;
@@ -276,7 +269,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
       const pick = eq.eyepieceId === low.ep.id ? high : low;
       const mine = opticsOf(eq).magnification;
       const ratio = Math.max(pick.mag, mine) / Math.min(pick.mag, mine);
-      return pick.ep.id !== eq.eyepieceId && ratio >= SATURN_RATIO ? MISSION_TEXT.saturnSameScope(pick.ep.nameKo) : MISSION_TEXT.saturnCompare;
+      return pick.ep.id !== eq.eyepieceId && ratio >= SATURN_MAGNIFICATION_RATIO ? MISSION_TEXT.saturnSameScope(pick.ep.nameKo) : MISSION_TEXT.saturnCompare;
     }
     // pleiadesTwoViews
     return kind === 'eye' ? MISSION_TEXT.pickBinocularWith(button) : kind === 'binocular' ? MISSION_TEXT.pleiadesCompareScope : MISSION_TEXT.pleiadesCompareBinocular;

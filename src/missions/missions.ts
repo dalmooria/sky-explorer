@@ -43,6 +43,8 @@ export const MISSIONS: readonly Mission[] = SPECS.map((s) => {
   };
 });
 
+/** 배율이 이만큼 달라야 saturnTwoScopes 를 끝낸다(미션 화면의 안내도 같은 값을 쓴다). */
+export const SATURN_MAGNIFICATION_RATIO = 2;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
@@ -87,7 +89,7 @@ export function judge(m: Mission, r: JournalRecord, known: Known): { done: boole
         if (oa.kind !== 'telescope' || ob.kind !== 'telescope') return 'magnification';
         const hi = Math.max(oa.magnification, ob.magnification);
         const lo = Math.min(oa.magnification, ob.magnification);
-        return hi / lo >= 2 ? null : 'magnification';
+        return hi / lo >= SATURN_MAGNIFICATION_RATIO ? null : 'magnification';
       }
       case 'pleiadesTwoViews': {
         const ka = optics(a).kind;

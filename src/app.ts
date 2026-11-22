@@ -1,5 +1,5 @@
 import { bodyState } from './astro/bodies';
-import { starVisibility } from './astro/sky-light';
+import { SKY_TAP_MIN_VISIBILITY, starVisibility } from './astro/sky-light';
 import { DARK_SKY_NOTICE_TEXT } from './attribution/sources';
 import { starHorizontal } from './astro/stars';
 import { targetHorizontal } from './astro/target-position';
@@ -155,12 +155,6 @@ export interface App {
   compareRecords(older: ObservationRecord, newer: ObservationRecord): void;
   destroy(): void;
 }
-
-/**
- * 별과 별자리를 누를 수 있는 가장 낮은 별의 보임 정도(starVisibility 0~1). 이보다 하늘이 밝으면 별이 거의 보이지 않으니 눌러도 안 닿는다.
- * 앱이 정한 값이다: 출처 없음, 사용자 확인 필요. 대상과 해의 누르기에는 적용하지 않는다.
- */
-export const SKY_TAP_MIN_VISIBILITY = 0.3;
 
 /** 장비 비교에서 지금과 같은 장비를 골랐을 때 가방 안에 보이는 글. */
 export const SAME_EQUIPMENT_TEXT = '다른 장비를 골라야 비교할 수 있어.';

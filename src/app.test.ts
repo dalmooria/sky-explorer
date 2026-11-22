@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ART_LOAD_FAIL_TEXT, ART_LOADING_TEXT, createApp, DARK_SKY_TOAST_MS, FIND_BELOW_TEXT, SKY_TAP_MIN_VISIBILITY, type App, type AppScene } from './app';
-import { starVisibility } from './astro/sky-light';
+import { ART_LOAD_FAIL_TEXT, ART_LOADING_TEXT, createApp, DARK_SKY_TOAST_MS, FIND_BELOW_TEXT, type App, type AppScene } from './app';
+import { SKY_TAP_MIN_VISIBILITY, starVisibility } from './astro/sky-light';
 import { bodyState } from './astro/bodies';
 import { targetHorizontal } from './astro/target-position';
 import type { Horizontal, Place } from './astro/types';

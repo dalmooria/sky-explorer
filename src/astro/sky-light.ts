@@ -10,6 +10,12 @@ export const MOON_WASH_FULL_ALT_DEG = 30;
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
+/**
+ * 별과 별자리를 누를 수 있는 가장 낮은 별의 보임 정도(starVisibility 0~1). 이보다 하늘이 밝으면 별이 거의 보이지 않으니 눌러도 안 닿는다.
+ * 별자리 미션이 "잘 보인다"고 보는 기준도 같은 값이다. 앱이 정한 값이다: 출처 없음, 사용자 확인 필요. 대상과 해의 누르기에는 적용하지 않는다.
+ */
+export const SKY_TAP_MIN_VISIBILITY = 0.3;
+
 /** 해의 고도에 따른 별의 보임 정도 0~1. 직선 보간. */
 export function starVisibility(sunAltDeg: number): number {
   return clamp01(
