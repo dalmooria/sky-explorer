@@ -48,12 +48,20 @@ describe('compareLayout', () => {
 
   test('a grid sweep (including NaN, Infinity and negatives) never gives NaN, a negative, a non-integer or a side under 200', () => {
     const vals = [Number.NaN, -500, -1, 0, 1, 199, 200, 201, 343.5, 600, 899, 900, 1264, 1920, Number.POSITIVE_INFINITY];
-    for (const vw of vals) for (const vh of vals) for (const aw of vals) for (const ah of vals) for (const f of [Number.NaN, -10, 0, 120, 400]) {
+    const fixed = [Number.NaN, -10, 0, 120, 400];
+    // Plain booleans per case, one assertion at the end: thousands of matcher calls were slow under load.
+    let cases = 0;
+    const failures: string[] = [];
+    for (const vw of vals) for (const vh of vals) for (const aw of vals) for (const ah of vals) for (const f of fixed) {
       const r = compareLayout({ viewportW: vw, viewportH: vh, availW: aw, availH: ah, fixedRowsH: f });
-      expect(Number.isInteger(r.side)).toBe(true);
-      expect(r.side).toBeGreaterThanOrEqual(200);
-      expect(r.mode === 'side' || r.mode === 'flip').toBe(true);
-      if (r.side > 200) expect(r.scroll).toBe(false);
+      cases += 1;
+      const ok = Number.isInteger(r.side)
+        && r.side >= 200
+        && (r.mode === 'side' || r.mode === 'flip')
+        && !(r.side > 200 && r.scroll);
+      if (!ok && failures.length < 10) failures.push(`${JSON.stringify([vw, vh, aw, ah, f])} -> ${JSON.stringify(r)}`);
     }
+    expect(cases).toBe(vals.length ** 4 * fixed.length);
+    expect(failures).toEqual([]);
   });
 });
