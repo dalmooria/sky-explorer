@@ -4261,6 +4261,109 @@ describe('createApp: the one-time dark-sky notice (8-18)', () => {
     expect(stored()).toEqual({ v: 1, autoSkyView: false, darkSkyNoticeShown: true });
   });
 
+  /** 서울의 저녁에서 해 고도가 처음으로 −14°(별이 다 보이는 어둠, STAR_FULL_SUN_ALT_DEG) 이하가 되는 1초와 그 1초 앞. */
+  function fullDarkBoundary(): { before: Date; at: Date } {
+    const seoul = placeById('seoul')!;
+    const alt = (ms: number) => bodyState('sun', seoul, new Date(ms)).horizontal.altDeg;
+    let lo = Date.parse('2026-11-20T08:00:00Z'); // 서울 17시: 해가 아직 위
+    let hi = Date.parse('2026-11-20T11:00:00Z'); // 서울 20시: −14° 아래
+    while (hi - lo > 1000) {
+      const mid = Math.round((lo + hi) / 2 / 1000) * 1000;
+      if (alt(mid) > -14) lo = mid;
+      else hi = mid;
+    }
+    return { before: new Date(lo), at: new Date(hi) };
+  }
+
+  test('not at dusk while stars only begin to show (Seoul, Sun −2.24°, star visibility 0.02)', () => {
+    start({ [SETTINGS_KEY]: '' });
+    const seoul = placeById('seoul')!;
+    // 해 고도가 −2.24° 가까이인 때를 찾는다(리뷰의 재현)
+    let t = Date.parse('2026-11-20T08:00:00Z');
+    while (bodyState('sun', seoul, new Date(t)).horizontal.altDeg > -2.24) t += 10_000;
+    const sunAlt = bodyState('sun', seoul, new Date(t)).horizontal.altDeg;
+    expect(starVisibility(sunAlt)).toBeGreaterThan(0);
+    expect(starVisibility(sunAlt)).toBeLessThan(0.05);
+    app.store.setInstant(new Date(t));
+    toSky();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    expect(stored()).toBeNull();
+  });
+
+  test('boundary: one second before the full star field (Sun just above −14°) nothing; at full darkness it is shown', () => {
+    start({ [SETTINGS_KEY]: '' });
+    const { before, at } = fullDarkBoundary();
+    const seoul = placeById('seoul')!;
+    expect(starVisibility(bodyState('sun', seoul, before).horizontal.altDeg)).toBeLessThan(1);
+    expect(starVisibility(bodyState('sun', seoul, at).horizontal.altDeg)).toBe(1);
+    app.store.setInstant(before);
+    toSky();
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    app.store.setInstant(at);
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test('not while a mission is in progress; it is shown after the mission is quit', () => {
+    start({ [SETTINGS_KEY]: '' }, { sky: realSky });
+    toSky();
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('미션', q('.menu-sheet')));
+    click(byText('시작', q('.mission-panel')));
+    click([...q('.mission-panel').querySelectorAll('button')][0]); // 첫 보기를 고른다: 미션이 진행 중이 된다
+    expect(app.missionPanel!.isOpen()).toBe(false);
+    expect(app.missionPanel!.inProgress()).toBe(true);
+    app.toast.show('');
+    fake.frame(16, 5);
+    expect(toastText()).toBe('');
+    expect(stored()).toBeNull();
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('미션', q('.menu-sheet')));
+    click(byText('미션 그만두기', q('.mission-panel')));
+    expect(app.missionPanel!.inProgress()).toBe(false);
+    if (app.missionPanel!.isOpen()) app.missionPanel!.close();
+    app.toast.show('');
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+  });
+
+  test.each([
+    ['v: 2', '{"v":2,"autoSkyView":false,"darkSkyNoticeShown":true}'],
+    ['v: 2.5', '{"v":2.5,"autoSkyView":false,"darkSkyNoticeShown":true}'],
+  ])('a newer settings format (%s) is never overwritten by the notice\'s automatic write', (_n, newer) => {
+    start({ [SETTINGS_KEY]: newer });
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT); // 이번 세션에서 한 번(받아들인 동작)
+    expect(storage.data.get(SETTINGS_KEY)).toBe(newer);
+    expect(storage.setItem.mock.calls.filter((c) => c[0] === SETTINGS_KEY)).toHaveLength(0);
+  });
+
+  test('a string version ("2") is a broken value: the notice may replace it with v: 1', () => {
+    start({ [SETTINGS_KEY]: '{"v":"2","autoSkyView":false}' });
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT);
+    expect(stored()).toEqual({ v: 1, autoSkyView: true, darkSkyNoticeShown: true });
+  });
+
+  test.each(['{"v":2,"kind":"binocular","binocularId":"cometron-7x50"}', '{"v":2.5,"kind":"eye"}'])(
+    'newer stored equipment (%s) is not written automatically; only a pick in the bag replaces it with v: 1',
+    (newer) => {
+      start({ [EQUIPMENT_KEY]: newer });
+      expect(app.store.get().equipment).toEqual({ kind: 'eye' });
+      toSky();
+      fake.frame(16, 5);
+      app.store.setTarget('moon');
+      expect(storage.data.get(EQUIPMENT_KEY)).toBe(newer);
+      click(q('.ctl-equipment'));
+      click([...q('.equipment-bag').querySelectorAll('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === '쌍안경')!);
+      expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toMatchObject({ v: 1, kind: 'binocular' });
+    },
+  );
+
   test('not in daytime (no stars showing); it waits for the night', () => {
     start({ [SETTINGS_KEY]: '' });
     app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 낮 12시

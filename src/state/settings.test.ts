@@ -55,6 +55,13 @@ describe('settings', () => {
     expect(s.data.get(SETTINGS_KEY)).toBe(raw);
   });
   test.each([
+    ['v: 2', '{"v":2,"autoSkyView":false}'],
+    ['v: 2.5 (not an integer, still newer)', '{"v":2.5,"autoSkyView":false}'],
+  ])('a newer format (%s): defaults and newer: true', (_n, raw) => {
+    expect(readSettings(memory(raw))).toEqual({ settings: DEFAULTS, newer: true });
+  });
+  test.each([
+    ['a version that is a string ("2")', '{"v":"2","autoSkyView":false}'],
     ['a version that is not a number', '{"v":"1","autoSkyView":false}'],
     ['version 0', '{"v":0,"autoSkyView":false}'],
   ])('%s gives the defaults (not newer)', (_n, raw) => {

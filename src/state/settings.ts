@@ -1,8 +1,9 @@
 /**
  * 저장하는 설정: 자동 시점 전환 켬·끔과 어두운 하늘 알림(8-18)을 했는지. 다른 곳으로 보내지 않는다.
  * 형식: {"v":1,"autoSkyView":...,"darkSkyNoticeShown":...}. 형식 번호가 없는 예전 값도 읽는다(다음에 쓸 때 v:1 로 바뀐다).
- * 더 새 형식(v > 1)은 읽지 않고(기본값) newer 로 알린다: 앱은 사용자가 설정을 바꿀 때까지 그 값을 덮어쓰지 않는다
- * (도감의 더 새 형식 규칙과 같다).
+ * 더 새 형식(v 가 1보다 큰 수, 2.5 같은 소수도)은 읽지 않고(기본값) newer 로 알린다. 앱은 그 값을 저절로 쓰는 일
+ * (어두운 하늘 알림의 표시)로는 덮어쓰지 않고, 사용자가 그 설정을 직접 바꿀 때만 v:1 로 바꿔 쓴다. 도감과는 다르다: 도감은 그 세션에서
+ * 아예 쓰지 않는다. 글자인 번호("2")나 1보다 작은 수는 깨진 값으로 보고 기본값으로 읽는다(다음 쓰기가 바꿔 쓴다).
  */
 export const SETTINGS_KEY = 'sky-explorer:settings';
 export const SETTINGS_FORMAT = 1;
@@ -34,7 +35,7 @@ export function readSettings(storage?: Pick<Storage, 'getItem'> | null): { setti
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return fallback;
     const o = parsed as { v?: unknown; autoSkyView?: unknown; darkSkyNoticeShown?: unknown };
-    if (typeof o.v === 'number' && Number.isInteger(o.v) && o.v > SETTINGS_FORMAT) return { settings: { ...DEFAULTS }, newer: true };
+    if (typeof o.v === 'number' && o.v > SETTINGS_FORMAT) return { settings: { ...DEFAULTS }, newer: true };
     if (o.v !== undefined && o.v !== SETTINGS_FORMAT) return fallback;
     if (typeof o.autoSkyView === 'boolean') {
       return { settings: { autoSkyView: o.autoSkyView, darkSkyNoticeShown: o.darkSkyNoticeShown === true }, newer: false };

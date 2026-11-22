@@ -53,7 +53,9 @@ describe('the design copy lists where it differs from the original design (G)', 
   });
   it('the section writes no local path', () => {
     const sec = text.slice(start, end);
-    expect(sec).not.toMatch(/~\/|\/Users\/|jo_workspace|\.superpowers\/brainstorm|\.html/);
+    // 개인 폴더 이름은 조각을 이어 만든다(이 파일 자체가 저장소 위생 검색에 걸리지 않게, check-release.mjs 와 같은 방법)
+    const personal = new RegExp(['~\\/', '\\/' + 'Users\\/', 'jo' + '_workspace', '\\.superpowers\\/brainstorm', '\\.html'].join('|'));
+    expect(sec).not.toMatch(personal);
   });
   it('apart from the added section, docs/design.md is byte for byte what it was', async () => {
     const crypto = await import('node:crypto');

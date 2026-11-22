@@ -25,4 +25,21 @@ describe('observe-screen.css: the easy meaning in the numbers panel', () => {
     expect(block('.os-scroll')).toMatch(/overflow-y:\s*auto/);
     expect(block('.os-scroll')).toMatch(/min-height:\s*0/);
   });
+  it('the meaning wraps inside the row: normal white space, breaks anywhere, may shrink (only the browser check covers the real layout)', () => {
+    const m = block('.os-row-meaning');
+    expect(m).toMatch(/white-space:\s*normal/);
+    expect(m).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(m).toMatch(/min-width:\s*0/);
+    expect(m).toMatch(/grid-column:\s*1\s*\/\s*-1/);
+  });
+  it('the value column cannot force the label column to one line, and the rows never widen the panel', () => {
+    expect(block('.os-row')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*max-content\)\s+auto/);
+    expect(block('.os-row')).toMatch(/min-width:\s*0/);
+    for (const sel of ['.os-row-label', '.os-row-value']) {
+      expect(block(sel), sel).toMatch(/min-width:\s*0/);
+      expect(block(sel), sel).toMatch(/overflow-wrap:\s*anywhere/);
+    }
+    expect(block('.os-numbers')).toMatch(/min-width:\s*0/);
+    expect(block('.os-numbers')).toMatch(/max-width:\s*100%/);
+  });
 });

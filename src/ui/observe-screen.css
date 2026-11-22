@@ -151,21 +151,23 @@
 .os-warn { grid-area: warn; margin: 0; color: #ffb4a8; font-weight: 700; }
 .os-state { font-weight: 600; }
 .os-notes { padding-left: 18px; }
-.os-numbers { align-self: stretch; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.os-numbers { align-self: stretch; min-width: 0; max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .os-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  /* 값 칸은 내용만큼이지만 줄어들 수 있다: 긴 값이나 뜻이 이름 칸을 한 줄로 밀어내거나 칸을 넓히지 않는다 */
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto;
+  min-width: 0;
   grid-template-areas: 'label value basis' 'meaning meaning meaning' 'extra extra extra';
   column-gap: 8px;
   align-items: baseline;
   padding-bottom: 3px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
-.os-row-label { grid-area: label; opacity: 0.85; }
-.os-row-value { grid-area: value; font-weight: 600; text-align: right; }
+.os-row-label { grid-area: label; min-width: 0; overflow-wrap: anywhere; opacity: 0.85; }
+.os-row-value { grid-area: value; min-width: 0; overflow-wrap: anywhere; font-weight: 600; text-align: right; }
 .os-row-basis { grid-area: basis; font-size: 12px; padding: 0 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); }
 .os-row-basis:empty { display: none; }
 .os-row-extra { grid-area: extra; font-size: 13px; color: #ffd479; }
 /* 전문용어의 쉬운 뜻(10-8): 이름 아래 한 줄, 작지만 12px 이상. 뜻이 없는 줄에서는 이 줄의 높이가 0 이다. */
-.os-row-meaning { grid-area: meaning; font-size: 12px; opacity: 0.8; overflow-wrap: anywhere; }
+.os-row-meaning { grid-area: meaning; grid-column: 1 / -1; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 12px; opacity: 0.8; }
 .os-real-note { margin: 4px 0 0; font-size: 13px; opacity: 0.85; }

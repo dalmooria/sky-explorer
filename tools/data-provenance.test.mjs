@@ -7,19 +7,28 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 }
 
-/** JSON 안의 source 와 날짜(맨 위 또는 source 안의 checked·fetched). */
+/** 비어 있지 않은 출처: 글자가 있는 문자열, 항목이 있는 배열, 값이 있는 키를 가진 객체. */
+export function nonEmpty(v) {
+  if (typeof v === 'string') return v.trim() !== '';
+  if (Array.isArray(v)) return v.some(nonEmpty);
+  if (v && typeof v === 'object') return Object.values(v).some(nonEmpty);
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+/** JSON 안의 비어 있지 않은 source 와 날짜(YYYY-MM-DD, 맨 위 또는 source 안의 checked·fetched). */
 function inFileSource(file) {
   if (!file.endsWith('.json')) return false;
   const j = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!j || typeof j !== 'object' || j.source === undefined) return false;
+  if (!j || typeof j !== 'object' || !nonEmpty(j.source)) return false;
   const dates = [j.checked, j.fetched, j.source?.checked, j.source?.fetched];
-  return dates.some((d) => typeof d === 'string' && DATE.test(d));
+  return dates.some((d) => typeof d === 'string' && DATE_ONLY.test(d));
 }
 
 /** 옆의 <이름>.LICENSE.md, 또는 같은 폴더의 LICENSE.md. 날짜가 적혀 있어야 한다. */
@@ -39,6 +48,19 @@ describe('every file under public/data records its source and a date', () => {
   });
   it.each(files.map((f) => [path.relative(ROOT, f).split(path.sep).join('/'), f]))('%s', (_rel, f) => {
     expect(inFileSource(f) || sideLicence(f)).toBe(true);
+  });
+});
+
+describe('the in-file source check is strict', () => {
+  it('an empty source or a missing date does not count', () => {
+    expect(nonEmpty('')).toBe(false);
+    expect(nonEmpty('  ')).toBe(false);
+    expect(nonEmpty({})).toBe(false);
+    expect(nonEmpty({ repo: '' })).toBe(false);
+    expect(nonEmpty([])).toBe(false);
+    expect(nonEmpty(null)).toBe(false);
+    expect(nonEmpty('HYG v4.4')).toBe(true);
+    expect(nonEmpty({ repo: 'https://example.org' })).toBe(true);
   });
 });
 

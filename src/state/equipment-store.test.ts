@@ -79,7 +79,16 @@ describe('equipment store', () => {
     ['a version that is not a number', '{"v":"1","kind":"eye"}'],
     ['version 0', '{"v":0,"kind":"binocular","binocularId":"cometron-7x50"}'],
     ['a fractional version', '{"v":1.5,"kind":"binocular","binocularId":"cometron-7x50"}'],
+    ['a string version ("2")', '{"v":"2","kind":"binocular","binocularId":"cometron-7x50"}'],
   ])('%s gives the naked eye', (_n, raw) => {
     expect(loadEquipment(memory(raw))).toEqual(NAKED_EYE);
+  });
+  test.each([
+    ['v: 2', '{"v":2,"kind":"binocular","binocularId":"cometron-7x50"}'],
+    ['v: 2.5', '{"v":2.5,"kind":"binocular","binocularId":"cometron-7x50"}'],
+  ])('a newer format (%s) is read as the naked eye and reading leaves it alone', (_n, raw) => {
+    const m = memory(raw);
+    expect(loadEquipment(m)).toEqual(NAKED_EYE);
+    expect(m.data.get(EQUIPMENT_KEY)).toBe(raw);
   });
 });

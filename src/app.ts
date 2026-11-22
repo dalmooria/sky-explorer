@@ -341,7 +341,7 @@ export function createApp(deps: AppDeps): App {
   // 걷기와 시점: 키보드·스틱은 이동, 끌기는 둘러보기. 시선과 카메라는 explorer 가 정한다.
   const settingsRead = readSettings(deps.storage);
   let settings: Settings = settingsRead.settings;
-  /** 저장된 설정이 더 새 형식이다: 사용자가 설정을 바꿀 때까지 덮어쓰지 않는다(어두운 하늘 알림은 쓰지 않는다). */
+  /** 저장된 설정이 더 새 형식이다: 저절로 쓰는 일(어두운 하늘 알림)은 덮어쓰지 않는다. 사용자가 설정을 바꾸면 이 앱의 v:1 로 덮어쓴다. */
   let settingsNewer = settingsRead.newer;
   const keyboard = createKeyboardInput(win, win.document);
   const zones = createPointerZones({
@@ -1089,8 +1089,8 @@ export function createApp(deps: AppDeps): App {
     infoSheet?.hide();
   };
 
-  // 어두운 하늘 알림(설계 8절, 8-18): 하늘 보기에서 별이 보이는 밤하늘을 처음 볼 때 이 기기에서 한 번만 알린다.
-  // 첫 안내, 화면·시트·대화 상자, 하늘 비교, 다시 보기가 있는 동안, 다른 알림이 보이는 동안(첫 안내의 "내 위치" 알림,
+  // 어두운 하늘 알림(설계 8절, 8-18): 하늘 보기에서 별이 다 보이는 어두운 밤하늘을 처음 볼 때 이 기기에서 한 번만 알린다.
+  // 첫 안내, 진행 중인 미션, 화면·시트·대화 상자, 하늘 비교, 다시 보기가 있는 동안, 다른 알림이 보이는 동안(첫 안내의 "내 위치" 알림,
   // 다시 보기의 문장 등)은 기다린다: 다른 알림을 지우지도 그 뒤에 붙지도 않는다. 아무것도 스스로 열지 않는다.
   // 저장하지 못하면 이번 세션에서만 한 것으로 본다(다음에 다시 보일 수 있다).
   let darkSkyTold = settings.darkSkyNoticeShown;
@@ -1099,12 +1099,14 @@ export function createApp(deps: AppDeps): App {
   let starsShowing = false;
   const tellDarkSky = () => {
     if (darkSkyTold || exp.state().mode !== 'sky') return;
-    if (guideActive || replaying || ov.isOpen() || (skyCompare?.active() ?? false) || toast.showing()) return;
+    if (guideActive || replaying || ov.isOpen() || (skyCompare?.active() ?? false) || (missionPanel?.inProgress() ?? false) || toast.showing()) return;
     const { place, instant } = store.get();
     const key = `${placeKey(place)}|${instant.getTime()}`;
     if (key !== starsKey) {
       starsKey = key;
-      starsShowing = starVisibility(bodyState('sun', place, instant).horizontal.altDeg) > 0;
+      // 별이 다 보이는 어둠: 해의 고도로 정한 별의 보임 정도가 1(해 ≤ STAR_FULL_SUN_ALT_DEG, −14°). 달빛과 어둠 적응은 보지 않는다
+      // (달이 밝은 밤에는 별 밝기 배율이 1보다 작아도, 해로는 별이 다 보일 만큼 어둡다).
+      starsShowing = starVisibility(bodyState('sun', place, instant).horizontal.altDeg) >= 1;
     }
     if (!starsShowing) return;
     darkSkyTold = true;

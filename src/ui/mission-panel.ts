@@ -33,6 +33,8 @@ export interface MissionPanel {
   open(): void;
   close(): void;
   isOpen(): boolean;
+  /** 미션을 하고 있다(예상을 고른 뒤 끝나거나 그만둘 때까지, 결과와 설명을 보는 동안도). 어두운 하늘 알림은 그동안 기다린다. */
+  inProgress(): boolean;
   /**
    * 아이가 이 앱에서 스스로 저장한 기록(관측 화면의 기록, 별자리 기록, 장비 비교·하늘 비교의 저장). 앱이 저장에 성공한 바로 뒤에 부른다.
    * 미션의 결과(또는 모자람 알림)는 이것으로 들어온 기록만으로 판단한다. 도감의 알림(가져오기, 다른 탭)은 미션이 다른 길로 끝났는지만 본다.
@@ -656,6 +658,7 @@ export function createMissionPanel(deps: MissionPanelDeps): MissionPanel {
     open,
     close,
     isOpen: () => opened,
+    inProgress: () => phase === 'predict' || phase === 'doing' || phase === 'found' || phase === 'explain',
     noteSaved,
     destroy() {
       if (destroyed) return;
