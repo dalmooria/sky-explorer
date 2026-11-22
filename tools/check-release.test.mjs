@@ -15,8 +15,10 @@ import {
   checkRequestUrls,
   checkTextUrls,
   isAllowedTextUrl,
+  checkLicenses,
   loadAllowedUrls,
 } from './check-release.mjs';
+import { collectNotices, renderLicenses, RULES, OUTPUT_NAME } from './third-party-licenses.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const made = [];
@@ -33,6 +35,9 @@ const ART = { 'aquila.webp': webp('aquila'), 'ara.webp': webp('ara') };
 /** Stand-in for an excluded original (its hash is pinned in the fake root). */
 const ORION = webp('orion-original');
 const FONT = Buffer.from('f'.repeat(100));
+// Stand-in notices (the real texts are not retyped anywhere; these only have the shape the tool looks for).
+const FAKE_THREE = 'The MIT License\n\nCopyright (c) test authors\n\nPermission is hereby granted, free of charge, to any person.\n';
+const FAKE_ASTRO = '/**\n    @preserve\n\n    MIT License\n\n    Copyright (c) test <someone@example.com>\n\n    Permission is hereby granted, free of charge.\n\n    SOFTWARE.\n*/\nexport const x = 1;\n';
 const rootOf = (dist) => path.dirname(dist);
 
 /**
@@ -66,6 +71,11 @@ function fakeDist(files = {}) {
     'fonts/LICENSE.md': `- SHA-256: \`${sha(FONT)}\`\n`,
   };
   for (const [f, c] of Object.entries(publicFiles)) put(root, `public/${f}`, c);
+  put(root, 'package.json', JSON.stringify({ dependencies: { three: '^1.0.0', 'astronomy-engine': '2.0.0' } }));
+  put(root, 'node_modules/three/package.json', JSON.stringify({ name: 'three', version: '1.2.3', license: 'MIT' }));
+  put(root, 'node_modules/three/LICENSE', FAKE_THREE);
+  put(root, 'node_modules/astronomy-engine/package.json', JSON.stringify({ name: 'astronomy-engine', version: '2.0.0', license: 'MIT' }));
+  put(root, 'node_modules/astronomy-engine/esm/astronomy.js', FAKE_ASTRO);
   const base = {
     'index.html': `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><link rel="icon" href="data:,"><script type="module" src="./assets/a.js"></script><link rel="stylesheet" href="./assets/a.css"></head><body></body></html>`,
     'assets/a.js': 'console.log(1)',
@@ -74,6 +84,7 @@ function fakeDist(files = {}) {
     'data/constellations.v1.json': 'x'.repeat(100),
     'data/constellation-art.v1.json': JSON.stringify({ items: [{ iau: 'Aql', file: 'aquila.webp' }, { iau: 'Ara', file: 'ara.webp' }], excluded: [{ iau: 'Ori', reason: 'r' }] }),
     ...publicFiles,
+    [OUTPUT_NAME]: renderLicenses(collectNotices(root)),
     '_headers': `/*\n  Content-Security-Policy: ${POLICY}; frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n`,
   };
   for (const [f, content] of Object.entries({ ...base, ...files })) if (content !== null) put(d, f, content);
@@ -508,5 +519,54 @@ describe('checkRelease runs every check (wiring)', () => {
   });
   it('a good dist has none', () => {
     expect(run({})).toBe('');
+  });
+});
+
+describe('checkLicenses', () => {
+  const file = (d) => path.join(d, OUTPUT_NAME);
+  it('passes the file written by the tool', () => {
+    const d = fakeDist();
+    expect(checkLicenses(d, rootOf(d))).toEqual([]);
+  });
+  it('fails when the file is missing', () => {
+    const d = fakeDist({ [OUTPUT_NAME]: null });
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/THIRD-PARTY-LICENSES\.txt is missing/);
+  });
+  it('fails when a dependency is not named', () => {
+    const d = fakeDist();
+    const text = fs.readFileSync(file(d), 'utf8');
+    fs.writeFileSync(file(d), text.slice(0, text.indexOf('\n' + '-'.repeat(72) + '\nastronomy-engine')));
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/astronomy-engine 2\.0\.0/);
+  });
+  it('fails when the version is not the installed one', () => {
+    const d = fakeDist();
+    fs.writeFileSync(file(d), fs.readFileSync(file(d), 'utf8').replace('three 1.2.3', 'three 1.2.4'));
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/three 1\.2\.3/);
+  });
+  it('fails when a licence text is altered by one character', () => {
+    const d = fakeDist();
+    fs.writeFileSync(file(d), fs.readFileSync(file(d), 'utf8').replace('Permission is hereby granted', 'Permission is hereby granted,'));
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/three 1\.2\.3.*differs|differs.*three/);
+  });
+  it('fails when the installed package has no notice where the rule looks', () => {
+    const d = fakeDist();
+    fs.writeFileSync(path.join(rootOf(d), 'node_modules/three/LICENSE'), 'no notice here');
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/Permission is hereby granted/);
+  });
+  it('fails for a dependency without a rule', () => {
+    const d = fakeDist();
+    fs.writeFileSync(path.join(rootOf(d), 'package.json'), JSON.stringify({ dependencies: { three: '1', 'new-lib': '1' } }));
+    expect(checkLicenses(d, rootOf(d)).join('\n')).toMatch(/new-lib: no rule/);
+  });
+  it('is part of checkRelease', () => {
+    const d = fakeDist({ [OUTPUT_NAME]: null });
+    expect(checkRelease(d, { root: rootOf(d), allowedUrls: allowed }).failures.join('\n')).toMatch(/licences: /);
+  });
+  it('has a rule for every real dependency, and the real installed notices are found', () => {
+    const real = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).dependencies;
+    for (const name of Object.keys(real)) expect(RULES[name]).toBeDefined();
+    const notices = collectNotices(ROOT);
+    expect(notices.map((n) => n.name).sort()).toEqual(Object.keys(real).sort());
+    for (const n of notices) expect(n.text).toMatch(/Copyright/);
   });
 });

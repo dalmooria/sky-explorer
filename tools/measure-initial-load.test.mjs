@@ -41,6 +41,12 @@ describe('measureInitialLoad', () => {
     ]);
   });
 
+  it('does not count THIRD-PARTY-LICENSES.txt (nothing requests it at start)', () => {
+    const d = fakeDist();
+    fs.writeFileSync(path.join(d, 'THIRD-PARTY-LICENSES.txt'), 'x'.repeat(5000));
+    expect(measureInitialLoad(d).rows.map((x) => x[0])).not.toContain('THIRD-PARTY-LICENSES.txt');
+  });
+
   it('reports the illustrations separately and keeps them out of the total', () => {
     const d = fakeDist();
     const r = measureInitialLoad(d);

@@ -2,7 +2,7 @@
 // Checks: (1) first-load size within the budget (reuses tools/measure-initial-load.mjs), (2) dist/data/art holds exactly the included illustrations byte for byte (names == alignment items == review, SHA-256 == pinned), no original's bytes and no unlisted image anywhere in dist, (3) no external address in a request position (html src/href, css url()/@import, string-literal argument of
 // fetch/import/new Worker/XMLHttpRequest.open/sendBeacon/WebSocket/EventSource in js), (4) every address that is only text is on the
 // allow list built from the source documents and the generated data, (5) no personal path or local address in any text file,
-// (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script.
+// (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script, (7) dist/THIRD-PARTY-LICENSES.txt names every runtime dependency with its installed version and holds each licence text byte for byte as installed.
 // Limit: (3) sees string literals directly inside the listed calls only (see docs/deploy.md). The real
 // requests are counted in a browser (docs/verification). Usage: npm run build && npm run check:release
 import { createHash } from 'node:crypto';
@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUDGET, measureInitialLoad } from './measure-initial-load.mjs';
 import { parseHeadersFile } from './serve-dist.mjs';
+import { collectNotices, headerLine, OUTPUT_NAME, renderNotice } from './third-party-licenses.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEXT_EXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.txt', '.md', '.svg', '.xml', '.webmanifest', '.map']);
@@ -393,6 +394,31 @@ export function checkHeaders(dist) {
   return out;
 }
 
+// ---------- 7. licence notices of the runtime dependencies ----------
+/**
+ * dist/THIRD-PARTY-LICENSES.txt must hold, for every entry of `dependencies`, the block the tool writes (name, installed version, licence, source file, then the
+ * text copied from the installed package), compared as bytes with what is installed now. The text is not read from this repository's notes: it is taken
+ * from node_modules again. The notice contains its author's e-mail address (upstream's own text); no pattern of check 5 looks for e-mail addresses, so nothing is
+ * allowed or loosened for it.
+ */
+export function checkLicenses(dist, root = ROOT) {
+  let notices;
+  try {
+    notices = collectNotices(root);
+  } catch (e) {
+    return [`licences: ${e.message}`];
+  }
+  const file = path.join(dist, OUTPUT_NAME);
+  if (!fs.existsSync(file)) return [`licences: dist/${OUTPUT_NAME} is missing (npm run build writes it)`];
+  const have = fs.readFileSync(file);
+  const out = [];
+  for (const n of notices) {
+    if (!have.includes(`\n${headerLine(n)}\n`)) out.push(`licences: dist/${OUTPUT_NAME} does not name ${headerLine(n)} (the installed version)`);
+    else if (!have.includes(Buffer.from(renderNotice(n), 'utf8'))) out.push(`licences: the text of ${headerLine(n)} in dist/${OUTPUT_NAME} differs from the installed ${n.source}`);
+  }
+  return out;
+}
+
 // ---------- all ----------
 export function checkRelease(dist, { root = ROOT, allowedUrls } = {}) {
   const allowed = allowedUrls ?? loadAllowedUrls(root);
@@ -406,6 +432,7 @@ export function checkRelease(dist, { root = ROOT, allowedUrls } = {}) {
     ...checkTextUrls(dist, allowed),
     ...checkLocalPatterns(dist),
     ...checkHeaders(dist),
+    ...checkLicenses(dist, root),
   ];
   return { failures };
 }
@@ -423,5 +450,5 @@ if (isMain) {
     for (const f of failures) console.error(`  - ${f}`);
     process.exit(1);
   }
-  console.log('release check passed: budget, illustration and image bytes, font, request addresses, text addresses, personal/local patterns, headers.');
+  console.log('release check passed: budget, illustration and image bytes, font, request addresses, text addresses, personal/local patterns, headers, licence notices.');
 }
