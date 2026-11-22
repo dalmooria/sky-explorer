@@ -46,13 +46,17 @@ default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; scri
 - `style-src`에 `'unsafe-inline'`이 있는 까닭은 `index.html`에 인라인 `<style>`이 있기 때문이다. 스크립트에는 `'unsafe-inline'`도 `'unsafe-eval'`도 없다. 빌드한 `index.html`에 인라인 스크립트는 없다.
 - `img-src 'self' data:`: 이미지 요청은 같은 출처와 `data:`뿐이다. 이 앱에서 `data:`를 쓰는 곳은 `index.html`의 탭 아이콘(`<link rel="icon" href="data:,">`) 하나다. 별자리 그림은 파일을 받아 `createImageBitmap`으로 풀고(주소를 거치지 않는다), 은하수 그림은 같은 출처의 파일이다. 아이콘 요청에 `img-src`가 적용되는지는 CSP 명세에서 확인하지 못했다. 확인 필요(브라우저에서는 `data:`를 빼면 위반 보고가 나는지 보아야 한다).
 - `blob:`은 `img-src`에도 작업자에도 넣지 않았다. 앱에는 `blob:` 주소로 그리는 이미지나 CSS 그림이 없고 작업자(Worker)도 없다. 이전 정책에 있던 `img-src blob:`과 `worker-src blob:`은 필요한 근거가 없어 뺐다. `worker-src` 줄은 두지 않아 작업자는 `default-src 'self'`로 돌아간다. 명세(W3C CSP Level 3, https://www.w3.org/TR/CSP3/, 2026-11-22)는 `worker-src`가 없으면 `child-src`로, 그것도 없으면 `script-src`로, 끝내 `default-src`로 넘어간다고 적고 있다(1.3절 "deferring to `child-src` if not present (which likewise defers to `script-src` and eventually `default-src`)").
-- 도감 내보내기는 `blob:` 주소의 내려받기 링크를 쓴다. 이것이 어느 지시어의 대상인지는 위 명세에서 확인하지 못했다(받아 읽은 부분에 `blob:` 내려받기의 규칙이 없고, 탐색 지시어는 `form-action`과 `frame-ancestors`만 나온다). 확인 필요. 이전 정책으로는 브라우저에서 내려받기가 막히지 않았다.
+- 도감 내보내기는 `blob:` 주소의 내려받기 링크를 쓴다. 이것이 어느 지시어의 대상인지는 위 명세에서 확인하지 못했다(받아 읽은 부분에 `blob:` 내려받기의 규칙이 없고, 탐색 지시어는 `form-action`과 `frame-ancestors`만 나온다). 확인 필요. 이전 정책으로도, 지금의 정책으로 다시 돌린 내보내기에서도 브라우저가 내려받기를 막지 않았다(아래 "브라우저에서 확인한 것").
 - `frame-ancestors`는 `meta`에서 무시되므로 `meta`에는 넣지 않고 `_headers`에만 넣는다.
 - 정책 때문에 앱의 어떤 기능이 깨지면 `public/_headers`와 `vite.config.ts`의 정책을 함께 고치고 까닭을 이 문서에 적는다. `check:release`가 두 정책이 같은지 확인한다.
 
 ### 브라우저에서 확인한 것 (2026-11-22)
 
-빌드한 결과를 `serve:dist`로 띄우고 자동 브라우저(Chromium)로 열어 정책 아래에서 다음을 했다: 처음 화면, 별자리 그림 켜기와 그림 받기, 관측 화면 열기, 기록 남기기, 장비 비교 열기, 하늘 비교 시작과 그만두기, 도감 열기, 내보내기(파일이 내려받아졌다), 가져오기 선택, 자료 출처 열기. (이 확인은 `blob:`을 뺀 지금의 정책이 아니라 이전 정책으로 했다. 지금의 정책으로 다시 확인해야 한다. 확인 필요.) 정책 위반 보고는 0건이었고, 콘솔의 오류와 경고는 0건이었다. 같은 출처가 아닌 곳으로 나간 요청은 0건이었다. 휴대폰 실물에서는 확인하지 않았다.
+`npm run build` 뒤 `node tools/serve-dist.mjs`(`serve:dist`)로 빌드한 결과를 띄우고, 데스크톱 Chromium(Playwright, 헤드리스)으로 열어 확인했다. 이 서버는 `dist/_headers`의 머리글(정책 포함)을 응답에 붙인다. 확인한 날은 2026-11-22이고, 기록은 `docs/verification/phase-5-finish.md`에 있다.
+
+- 처음에는 `blob:`을 뺀 뒤가 아니라 이전 정책으로 다음을 했다: 처음 화면, 별자리 그림 켜기와 그림 받기, 관측 화면, 기록 남기기, 장비 비교, 하늘 비교 시작과 그만두기, 도감, 내보내기(파일이 내려받아졌다), 가져오기 선택, 자료 출처. 정책 위반 보고, 콘솔의 오류와 경고, 같은 출처가 아닌 곳으로 나간 요청은 모두 0건이었다.
+- 이어서 `blob:`과 워커 항목을 뺀 지금의 정책으로 내보내기·가져오기, 그림, 처음부터 끝까지의 흐름을 다시 돌려 통과를 확인했다. 지도, 내 위치, 관측, 장비 비교, 하늘 비교, 도감, 그림을 이 머리글을 붙인 서버에서 돌려 콘솔 오류 0건, 정책 위반 0건이었다는 기록(확인 표의 9번)도 있다. 지금의 정책으로 다시 돌린 범위는 기록의 문장이 말하는 위 세 가지이고, 그 밖의 화면까지 지금의 정책으로 한 번 더 돌렸다고는 적혀 있지 않다.
+- 확인하지 않은 것: 실제 호스팅이 `_headers`를 적용하는지(아래 호스팅 절), 실제 휴대폰, Safari. 이 확인은 로컬 서버와 데스크톱 헤드리스 Chromium에서만 했다.
 
 ## 호스팅이 `_headers`를 어떻게 다루는가
 
