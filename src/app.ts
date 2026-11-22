@@ -25,7 +25,7 @@ import type { SkyScene, View } from './sky/sky-scene';
 import { createConditionStore, initialConditions, type ConditionStore } from './state/conditions';
 import { loadEquipment, saveEquipment } from './state/equipment-store';
 import { loadLastPlace, saveLastPlace } from './state/last-place';
-import { loadSettings, saveSettings, type Settings } from './state/settings';
+import { readSettings, saveSettings, type Settings } from './state/settings';
 import { TARGETS, targetById } from './targets/targets';
 import { createActivityBar, type ActivityBar } from './ui/activity-bar';
 import { createCompareScreen, type CompareScreen, type CompareScreenDeps } from './ui/compare-screen';
@@ -339,7 +339,10 @@ export function createApp(deps: AppDeps): App {
   });
 
   // 걷기와 시점: 키보드·스틱은 이동, 끌기는 둘러보기. 시선과 카메라는 explorer 가 정한다.
-  let settings: Settings = loadSettings(deps.storage);
+  const settingsRead = readSettings(deps.storage);
+  let settings: Settings = settingsRead.settings;
+  /** 저장된 설정이 더 새 형식이다: 사용자가 설정을 바꿀 때까지 덮어쓰지 않는다(어두운 하늘 알림은 쓰지 않는다). */
+  let settingsNewer = settingsRead.newer;
   const keyboard = createKeyboardInput(win, win.document);
   const zones = createPointerZones({
     canvas,
@@ -378,6 +381,7 @@ export function createApp(deps: AppDeps): App {
     set: (on: boolean) => {
       settings = { ...settings, autoSkyView: on };
       exp.setAutoSkyView(on);
+      settingsNewer = false; // 사용자가 바꿨다: 이제 이 앱의 형식으로 쓴다
       saveSettings(settings, deps.storage);
     },
   };
@@ -1105,7 +1109,7 @@ export function createApp(deps: AppDeps): App {
     if (!starsShowing) return;
     darkSkyTold = true;
     settings = { ...settings, darkSkyNoticeShown: true };
-    saveSettings(settings, deps.storage);
+    if (!settingsNewer) saveSettings(settings, deps.storage);
     toast.append(DARK_SKY_NOTICE_TEXT, { ms: DARK_SKY_TOAST_MS });
   };
   disposers.push(scene.onBeforeRender(() => tellDarkSky()));

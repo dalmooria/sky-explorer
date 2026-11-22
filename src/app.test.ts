@@ -488,7 +488,7 @@ describe('createApp: equipment and target', () => {
     app.store.setTarget('moon');
     expect(storage.data.has(EQUIPMENT_KEY)).toBe(false);
     app.store.setEquipment(scope);
-    expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toEqual(scope);
+    expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toEqual({ v: 1, ...scope });
   });
 });
 
@@ -504,7 +504,7 @@ describe('createApp: equipment bag (task 8)', () => {
     click([...q('.equipment-bag').querySelectorAll('.eb-item')].find((b) => b.querySelector('.eb-name')!.textContent === '203mm 반사 망원경')!);
     click(byText('X-Cel LX 9mm · 133배', q('.equipment-bag')));
     expect(app.store.get().equipment).toEqual({ kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' });
-    expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toEqual({ kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' });
+    expect(JSON.parse(storage.data.get(EQUIPMENT_KEY)!)).toEqual({ v: 1, kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' });
     expect(eq.textContent).toBe('203mm');
     click(eq); // 다시 누르면 닫힌다
     expect(app.overlays.isOpen('equipment-bag')).toBe(false);
@@ -1172,7 +1172,7 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
     expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('true');
     click(inMenu('올려다보면 하늘 보기'));
     expect(inMenu('올려다보면 하늘 보기').getAttribute('aria-pressed')).toBe('false');
-    expect(JSON.parse(storage.data.get(SETTINGS_KEY)!)).toEqual({ autoSkyView: false, darkSkyNoticeShown: true }); // 이미 한 알림은 그대로 남는다
+    expect(JSON.parse(storage.data.get(SETTINGS_KEY)!)).toEqual({ v: 1, autoSkyView: false, darkSkyNoticeShown: true }); // 이미 한 알림은 그대로 남는다
     expect(app.menu.isOpen()).toBe(true);
   });
 
@@ -4217,7 +4217,7 @@ describe('createApp: the one-time dark-sky notice (8-18)', () => {
     toSky();
     fake.frame();
     expect(toastText()).toBe(TEXT);
-    expect(stored()).toEqual({ autoSkyView: true, darkSkyNoticeShown: true });
+    expect(stored()).toEqual({ v: 1, autoSkyView: true, darkSkyNoticeShown: true });
     app.toast.show('');
     toggleMode(); // 걷기로
     expect(app.explorer.state().mode).toBe('walk');
@@ -4258,7 +4258,7 @@ describe('createApp: the one-time dark-sky notice (8-18)', () => {
     toSky();
     fake.frame();
     expect(toastText()).toBe(TEXT);
-    expect(stored()).toEqual({ autoSkyView: false, darkSkyNoticeShown: true });
+    expect(stored()).toEqual({ v: 1, autoSkyView: false, darkSkyNoticeShown: true });
   });
 
   test('not in daytime (no stars showing); it waits for the night', () => {
@@ -4365,6 +4365,18 @@ describe('createApp: the one-time dark-sky notice (8-18)', () => {
     app.toast.show('');
     fake.frame(16, 5);
     expect(toastText()).toBe('');
+  });
+
+  test('settings stored by a newer app version (v > 1) are not overwritten by the notice; a user change does write v: 1', () => {
+    const newer = '{"v":2,"autoSkyView":false,"darkSkyNoticeShown":true}';
+    start({ [SETTINGS_KEY]: newer });
+    toSky();
+    fake.frame();
+    expect(toastText()).toBe(TEXT); // 읽지 못한 값은 없는 것으로 본다(이번 세션에서 한 번)
+    expect(storage.data.get(SETTINGS_KEY)).toBe(newer);
+    click(byText('메뉴', q('.ctl-top-right')));
+    click(byText('올려다보면 하늘 보기', q('.menu-sheet')));
+    expect(stored()).toEqual({ v: 1, autoSkyView: false, darkSkyNoticeShown: true });
   });
 
   test('it never opens anything by itself', () => {

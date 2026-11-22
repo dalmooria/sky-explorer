@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { loadSettings, saveSettings, SETTINGS_KEY } from './settings';
+import { loadSettings, readSettings, saveSettings, SETTINGS_KEY } from './settings';
 
 const memory = (initial?: string) => {
   const data = new Map<string, string>();
@@ -35,5 +35,33 @@ describe('settings', () => {
   });
   test('알림 표시가 boolean 이 아니면 아직 하지 않은 것으로 본다(자동 시점 전환은 그대로)', () => {
     expect(loadSettings(memory('{"autoSkyView":false,"darkSkyNoticeShown":"yes"}'))).toEqual({ autoSkyView: false, darkSkyNoticeShown: false });
+  });
+  test('new writes carry the format version (12-8)', () => {
+    const s = memory();
+    saveSettings({ autoSkyView: false, darkSkyNoticeShown: true }, s);
+    expect(JSON.parse(s.data.get(SETTINGS_KEY)!)).toEqual({ v: 1, autoSkyView: false, darkSkyNoticeShown: true });
+  });
+  test('the old unversioned value still loads (not newer); the next save writes v: 1', () => {
+    const s = memory('{"autoSkyView":false}');
+    expect(readSettings(s)).toEqual({ settings: { autoSkyView: false, darkSkyNoticeShown: false }, newer: false });
+    saveSettings(loadSettings(s), s);
+    expect(JSON.parse(s.data.get(SETTINGS_KEY)!)).toEqual({ v: 1, autoSkyView: false, darkSkyNoticeShown: false });
+  });
+  test('a newer format (v > 1) is ignored: defaults, newer: true, and reading leaves it alone', () => {
+    const raw = '{"v":2,"autoSkyView":false,"darkSkyNoticeShown":true}';
+    const s = memory(raw);
+    expect(readSettings(s)).toEqual({ settings: DEFAULTS, newer: true });
+    expect(loadSettings(s)).toEqual(DEFAULTS);
+    expect(s.data.get(SETTINGS_KEY)).toBe(raw);
+  });
+  test.each([
+    ['a version that is not a number', '{"v":"1","autoSkyView":false}'],
+    ['version 0', '{"v":0,"autoSkyView":false}'],
+  ])('%s gives the defaults (not newer)', (_n, raw) => {
+    expect(readSettings(memory(raw))).toEqual({ settings: DEFAULTS, newer: false });
+  });
+  test('readSettings with no storage or a throwing one: defaults, not newer', () => {
+    expect(readSettings(null)).toEqual({ settings: DEFAULTS, newer: false });
+    expect(readSettings({ getItem: () => { throw new Error('denied'); } })).toEqual({ settings: DEFAULTS, newer: false });
   });
 });

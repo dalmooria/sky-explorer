@@ -1,7 +1,12 @@
 import { NAKED_EYE, isValidEquipment, type Equipment } from '../optics/equipment';
 
-/** 마지막으로 쓴 장비. 장비 종류와 id 만 적는다. 다른 곳으로 보내지 않는다. */
+/**
+ * 마지막으로 쓴 장비. 형식 번호와 장비 종류·id 만 적는다: {"v":1,"kind":...}. 다른 곳으로 보내지 않는다.
+ * 형식 번호가 없는 예전 값도 읽는다(다음에 쓸 때 v:1 로 바뀐다). 더 새 형식(v > 1)은 읽지 않고(맨눈) 건드리지 않는다:
+ * 사용자가 장비를 바꿀 때에야 쓴다(도감의 더 새 형식 규칙과 같다).
+ */
 export const EQUIPMENT_KEY = 'sky-explorer:equipment';
+export const EQUIPMENT_FORMAT = 1;
 
 function defaultStorage(): Storage | null {
   try {
@@ -19,7 +24,11 @@ export function loadEquipment(storage?: Pick<Storage, 'getItem'> | null): Equipm
     const raw = s.getItem(EQUIPMENT_KEY);
     if (raw === null) return NAKED_EYE;
     const parsed: unknown = JSON.parse(raw);
-    if (isValidEquipment(parsed)) return normalizeEquipment(parsed);
+    if (!parsed || typeof parsed !== 'object') return NAKED_EYE;
+    const { v, ...rest } = parsed as Record<string, unknown>;
+    // 예전 값(형식 번호 없음)과 v:1 만 읽는다. 더 새 형식이나 이상한 번호는 맨눈.
+    if (v !== undefined && v !== EQUIPMENT_FORMAT) return NAKED_EYE;
+    if (isValidEquipment(rest)) return normalizeEquipment(rest);
   } catch {
     // 깨졌거나 저장소가 막힘: 맨눈
   }
@@ -30,7 +39,7 @@ export function saveEquipment(e: Equipment, storage?: Pick<Storage, 'setItem'> |
   const s = storage === undefined ? defaultStorage() : storage;
   if (!s) return;
   try {
-    s.setItem(EQUIPMENT_KEY, JSON.stringify(normalizeEquipment(e)));
+    s.setItem(EQUIPMENT_KEY, JSON.stringify({ v: EQUIPMENT_FORMAT, ...normalizeEquipment(e) }));
   } catch {
     // 저장 실패는 무시한다.
   }

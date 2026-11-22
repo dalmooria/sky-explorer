@@ -50,9 +50,36 @@ describe('equipment store', () => {
     expect(loadEquipment(bad)).toEqual(NAKED_EYE);
     expect(() => saveEquipment({ kind: 'binocular', binocularId: 'cometron-7x50' }, bad)).not.toThrow();
   });
-  test('saved text holds only the equipment fields', () => {
+  test('saved text holds the format version and only the equipment fields (12-8)', () => {
     const m = memory();
     saveEquipment({ kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' }, m);
-    expect(JSON.parse(m.data.get(EQUIPMENT_KEY)!)).toEqual({ kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' });
+    expect(JSON.parse(m.data.get(EQUIPMENT_KEY)!)).toEqual({ v: 1, kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' });
+    saveEquipment(NAKED_EYE, m);
+    expect(JSON.parse(m.data.get(EQUIPMENT_KEY)!)).toEqual({ v: 1, kind: 'eye' });
+  });
+  test('the old unversioned value still loads, and the next save writes it with v: 1', () => {
+    const old = '{"kind":"scope","scopeId":"starsense-130","eyepieceId":"starsense-130-10mm"}';
+    const m = memory(old);
+    const e = loadEquipment(m);
+    expect(e).toEqual({ kind: 'scope', scopeId: 'starsense-130', eyepieceId: 'starsense-130-10mm' });
+    expect(m.data.get(EQUIPMENT_KEY)).toBe(old); // 읽기만으로는 쓰지 않는다
+    saveEquipment(e, m);
+    expect(JSON.parse(m.data.get(EQUIPMENT_KEY)!)).toEqual({ v: 1, ...e });
+  });
+  test('the loaded equipment never carries the version field', () => {
+    expect(loadEquipment(memory('{"v":1,"kind":"binocular","binocularId":"cometron-7x50"}'))).toEqual({ kind: 'binocular', binocularId: 'cometron-7x50' });
+  });
+  test('a newer format (v > 1) is ignored (naked eye) and left as it is', () => {
+    const newer = '{"v":2,"kind":"binocular","binocularId":"cometron-7x50","extra":true}';
+    const m = memory(newer);
+    expect(loadEquipment(m)).toEqual(NAKED_EYE);
+    expect(m.data.get(EQUIPMENT_KEY)).toBe(newer);
+  });
+  test.each([
+    ['a version that is not a number', '{"v":"1","kind":"eye"}'],
+    ['version 0', '{"v":0,"kind":"binocular","binocularId":"cometron-7x50"}'],
+    ['a fractional version', '{"v":1.5,"kind":"binocular","binocularId":"cometron-7x50"}'],
+  ])('%s gives the naked eye', (_n, raw) => {
+    expect(loadEquipment(memory(raw))).toEqual(NAKED_EYE);
   });
 });
