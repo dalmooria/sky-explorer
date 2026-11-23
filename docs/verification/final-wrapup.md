@@ -84,7 +84,7 @@
 5. **걷기 시점의 조작 힌트를 지웠다.** 첫 안내가 대신해 화면에 나오지 않던 요소다(`49de2ca`). README에는 그 힌트를 말하는 문장이 없었다.
 6. **번들에 든 three.js 0.187.0과 astronomy-engine 2.1.19의 MIT 고지 전문**을 빌드가 `dist/THIRD-PARTY-LICENSES.txt`(2,852바이트, 이 빌드에서 확인)로 만든다(`tools/third-party-licenses.mjs`, `22675e5`). 글은 설치된 패키지의 파일에서 그대로 옮긴다. 배포 점검이 설치된 파일과 바이트로 견주고, SHA-256 고정값(`tools/third-party-license-pins.json`)과 맞춘다(`a76c80f`, `01f06fd`). 출처 화면의 두 줄은 "MIT. 전체 글은 THIRD-PARTY-LICENSES.txt 파일에 있어"로 그 파일을 가리킨다.
 7. **관측 화면의 재생과 밤하늘 이름표의 계산을 줄였다**(`74f0742`, `72154f9`, 2절의 Node 값). 보이는 결과는 같다.
-8. **그 밖의 정리.** 토성 미션의 배율 비율 2와 밝기 문턱 0.3을 한 곳에 둔 것(`8e73262`, `src/missions/missions.ts`, `src/astro/sky-light.ts`), 시간대가 있는 날짜 표기를 한 함수로 모은 것(`3dd4d3e`, `src/time/zoned.ts`의 `localStamp`), 저장소를 쓸 수 없을 때의 기본 저장소를 하나로 모은 것(`1993fcc`, `src/state/default-storage.ts`)은 모두 `refactor:` 커밋이고, 커밋 메시지는 동작이 같다고 적는다. 사용자에게 보이는 차이는 커밋 메시지에서 확인되지 않아 동작의 변화로 적지 않는다.
+8. **그 밖의 정리.** 토성 미션의 배율 비율 2(`SATURN_MAGNIFICATION_RATIO`, `src/missions/missions.ts`)와 밝기 문턱 0.3(`SKY_TAP_MIN_VISIBILITY`, `src/astro/sky-light.ts`)을 한 곳씩에 둔 것(`8e73262`), 시간대가 있는 날짜 표기를 한 함수로 모은 것(`3dd4d3e`, `src/time/zoned.ts`의 `localStamp`), 저장소를 쓸 수 없을 때의 기본 저장소를 하나로 모은 것(`1993fcc`, `src/state/default-storage.ts`)은 모두 `refactor:` 커밋이다. 세 커밋 메시지는 옮긴 곳만 적고 사용자에게 보이는 차이를 적지 않는다(`1993fcc`은 정책 자체는 그대로라고 적는다). 그래서 동작의 변화로 적지 않는다.
 
 ## 5. 정한 것
 
