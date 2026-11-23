@@ -2,6 +2,12 @@
 
 실제 천문 계산으로 밤하늘을 보여 주는 정적 웹 앱이다. TypeScript, Vite, three.js, astronomy-engine, Vitest를 쓰며 UI 프레임워크는 쓰지 않는다.
 
+| 관측 장소 걷기 | 별자리 그림 | 망원경으로 본 토성 |
+|---|---|---|
+| ![관측 장소를 걷는 화면. 서울, 2026년 1월 15일 21시의 남쪽 하늘](docs/screenshots/walk.png) | ![하늘 보기에서 별자리 그림을 켠 화면. 오리온자리와 둘레의 별자리](docs/screenshots/sky-art.png) | ![203mm 반사 망원경으로 본 토성을 4배 키운 관측 화면](docs/screenshots/observe-saturn.png) |
+
+화면은 빌드한 앱을 데스크톱 브라우저(1280×720)에서 2026-11-23에 찍은 것이다.
+
 지금은 5단계(마무리)까지 만들어져 있다. 장소와 날짜를 고르면 그때 그곳의 별, 해, 달, 행성, 은하수를 보여 주고, 관측 장소의 지형을 걸어 다닐 수 있다. 장비를 골라 달, 행성, 이중성, 성단, 성운, 은하 29개를 그 장비로 본 모습으로 볼 수 있다. 4단계에서 발견 도감, 장비 비교와 하늘 비교, 미션, 첫 안내를, 5단계에서 별자리 그림, 자료 출처 화면, 한글 픽셀 글꼴, 배포 준비를 더했다. 확인 상태는 [1단계](docs/verification/phase-1-gates.md), [2단계](docs/verification/phase-2-exploration.md), [3단계](docs/verification/phase-3-telescope.md), [4단계](docs/verification/phase-4-discovery.md), [5단계](docs/verification/phase-5-finish.md) 문서에 있다. 5단계 뒤의 최종 마무리(설계 전체 대조, 처음부터 끝까지의 흐름, 전체 리뷰, 측정)는 [최종 마무리](docs/verification/final-wrapup.md) 문서에 있다.
 
 아직 하지 않은 것: 실제 휴대폰에서의 확인, 배포, 어린이 시험. 사용자가 볼 것은 [docs/trial-test.md](docs/trial-test.md)에 모았다.
