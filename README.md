@@ -35,7 +35,7 @@ npm run serve:dist   # dist/ 를 _headers 의 보안 머리글과 함께 띄운�
 
 ## 배포 준비
 
-배포는 하지 않았다. 원격 저장소, 푸시, 호스팅 설정이 없다. 점검 방법, 보안 머리글, 호스팅별 절차(사용자가 직접 할 일), 일반 공개 전의 절차는 [docs/deploy.md](docs/deploy.md)에, 사용자가 휴대폰과 어린이로 볼 것의 표는 [docs/trial-test.md](docs/trial-test.md)에 있다.
+배포는 하지 않았다. 호스팅 설정이 없다. 소스는 2026-11-23에 공개 저장소(https://github.com/dalmooria/sky-explorer)에 푸시했다. 점검 방법, 보안 머리글, 호스팅별 절차(사용자가 직접 할 일), 일반 공개 전의 절차는 [docs/deploy.md](docs/deploy.md)에, 사용자가 휴대폰과 어린이로 볼 것의 표는 [docs/trial-test.md](docs/trial-test.md)에 있다.
 
 ## 조작
 
