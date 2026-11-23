@@ -8,7 +8,8 @@
 
 ## 준비된 것
 
-- `npm run check:release`: 빌드 결과(`dist/`)를 글자로 점검한다.
+- `npm run check:release`: 빌드 결과(`dist/`)를 글자와 바이트로 점검한다. 네트워크에 접속하지 않는다.
+- `dist/THIRD-PARTY-LICENSES.txt`: 번들에 든 three.js와 astronomy-engine의 라이선스 고지 전문. `npm run build`의 마지막 단계(`tools/third-party-licenses.mjs`)가 설치된 패키지의 파일에서 그대로 옮겨 만든다.
 - `public/_headers`: 보안 머리글. 빌드하면 `dist/_headers`로 복사된다.
 - `index.html`의 정책 `meta`: 빌드한 결과에만 들어간다(개발 서버에는 넣지 않는다).
 - `npm run serve:dist`: `dist/`를 `_headers`의 머리글과 함께 띄우는 작은 서버.
@@ -17,20 +18,21 @@
 ## 빌드와 점검
 
 ```sh
-npm run build          # 타입 검사 뒤 dist/ 생성
+npm run build          # 타입 검사 뒤 dist/ 생성, 이어서 dist/THIRD-PARTY-LICENSES.txt 생성
 npm run check:release  # 점검. 빌드하지 않으므로 먼저 build 를 실행한다
 npm run measure:size   # 처음 불러오는 용량
 ```
 
-`check:release`는 하나라도 어긋나면 종료 코드 1로 끝나고 어긋난 것의 목록을 보인다. 점검 항목은 다음과 같다.
+`check:release`는 하나라도 어긋나면 종료 코드 1로 끝나고 어긋난 것의 목록을 보인다. `dist/index.html`이 없으면 점검하지 않고 종료 코드 1로 끝난다. 점검 항목은 다음과 같다(`tools/check-release.mjs`의 `checkRelease`).
 
 1. 처음 불러오는 용량(gzip)이 예산(3 MiB) 이하인가. `measure:size`와 같은 계산이다.
-2. `dist/data/art/`와 `dist`의 모든 파일을 바이트로 확인한다(이름이 아니다). `dist/data/art/`의 파일 이름 집합이 `dist/data/constellation-art.v1.json`의 `items`와 `tools/constellation-art-review.json`이 싣기로 한 그림의 집합과 같고, 파일마다 SHA-256이 `tools/constellation-art-hashes.json`에 고정된 이름의 값과 같은가. 하위 폴더와 `LICENSE.md` 밖의 파일이 없는가. `dist` 어디에든(폴더, 확장자, 이름과 상관없이) 원본 85장 가운데 하나와 바이트가 같은 파일이 있으면, 싣기로 한 그림이 제 이름으로 `data/art/`에 있는 경우만 빼고 실패한다. 그림 형식 파일(webp, png, jpg, jpeg, gif, avif, svg는 확장자의 대소문자와 상관없이, 또 파일 머리의 바이트로도)은 `public/`의 git 추적 파일과 같은 경로, 같은 바이트일 때만 허용한다. 빌드 자체가 만든 다른 그림이 생기면 실패하는 것이 맞다. 고정한 해시는 저장소에 들어 있어 `data-src/` 없이 확인한다.
-3. 요청에 쓰이는 바깥 주소가 없는가: `<script src>`, `<link href>`, `<img src>`, CSS의 `url()`과 `@import`, 그리고 JS에서 `fetch(`, `import(`, `new Worker(`, `XMLHttpRequest`의 `open(`, `navigator.sendBeacon(`, `new WebSocket(`, `new EventSource(`의 인자로 쓰인 글자 상수가 `http:`, `https:`, `//`로 시작하는 경우.
+2. `dist/data/art/`와 `dist`의 모든 파일을 바이트로 확인한다(이름이 아니다). `dist/data/art/`의 파일 이름 집합이 `dist/data/constellation-art.v1.json`의 `items`와 `tools/constellation-art-review.json`이 싣기로 한 그림의 집합과 같고, 파일마다 SHA-256이 `tools/constellation-art-hashes.json`에 고정된 이름의 값과 같은가. 하위 폴더와 `LICENSE.md` 밖의 파일이 없는가. `dist` 어디에든(폴더, 확장자, 이름과 상관없이) 원본 85장 가운데 하나와 바이트가 같은 파일이 있으면, 싣기로 한 그림이 제 이름으로 `data/art/`에 있는 경우만 빼고 실패한다. 그림 형식 파일(webp, png, jpg, jpeg, gif, avif, svg는 확장자의 대소문자와 상관없이, 또 파일 머리의 바이트로도)은 `public/`의 git 추적 파일과 같은 경로, 같은 바이트일 때만 허용한다. 빌드 자체가 만든 다른 그림이 생기면 실패하는 것이 맞다. 고정한 해시는 저장소에 들어 있어 `data-src/` 없이 확인한다. 글꼴 `dist/fonts/Galmuri11.woff2`는 SHA-256이 `public/fonts/LICENSE.md`에 적힌 값과 같은가.
+3. 요청에 쓰이는 바깥 주소가 없는가: `<script src>`, `<link href>`, `<img src>`, CSS의 `url()`과 `@import`, 그리고 JS에서 `fetch(`, `import(`, `new Worker(`, `new SharedWorker(`, `XMLHttpRequest`의 `open(`, `navigator.sendBeacon(`, `new WebSocket(`, `new EventSource(`의 인자로 쓰인 글자 상수가 `http:`, `https:`, `ws:`, `wss:`, `//`로 시작하는 경우. JS 안에 쓰인 CSS의 `url()`도 본다.
 4. 글자로만 쓰인 주소(출처, 근거 문헌)가 허용된 주소인가. 허용 목록은 `ATTRIBUTION.md`, `src/attribution/sources.ts`, `docs/observing-reference.md`, `public/data/` 아래의 사용 조건 문서, 생성된 자료의 출처 칸에서 읽는다. 끝의 문장 부호는 떼고 비교하고, 허용된 주소로 시작하는 주소도 받는다. 표준 이름공간 `http://www.w3.org/`는 허용한다. 소스 코드가 제품 이름을 이어 붙여 만드는 `https://www.celestron.com/products/`만 이름을 적어 따로 허용한다.
-5. 개인 경로와 로컬 주소의 무늬가 `dist`의 모든 글자 파일에 없는가. 로컬 주소는 `10.`, `172.16.`~`172.31.`, `192.168`로 시작하는 주소, 루프백 주소, IPv6 루프백(`[::1]` 같은 자리와 홀로 쓰인 낱말)이다.
+5. 개인 경로와 로컬 주소의 무늬가 `dist`의 모든 글자 파일(`_headers` 포함)에 없는가. 개인 경로는 맥·리눅스·윈도의 사용자 폴더 경로와 `file:` 주소다. 로컬 주소는 `10.`, `172.16.`~`172.31.`, `192.168`로 시작하는 주소, 루프백 주소, IPv6 루프백(`[::1]` 같은 자리와 홀로 쓰인 낱말)이다.
 6. 빌드한 `index.html`에 정책 `meta`가 있고, `dist/_headers`의 정책과 같은가(`frame-ancestors`만 다르다). 인라인 스크립트가 없는가.
 7. `dist/THIRD-PARTY-LICENSES.txt`가 실행에 쓰는 패키지마다 설치된 판의 이름과 라이선스 글을 설치된 파일과 바이트로 같게 담는가. 파일에서 잘라 낸 글마다 MIT 글의 네 부분이 다 있고, SHA-256이 `tools/third-party-license-pins.json`에 그 판으로 고정된 값과 같은가. 패키지의 판이 바뀌어 고정값의 판과 다르면 실패한다: 설치된 파일의 라이선스 글을 다시 확인하고 그 파일에서 해시를 다시 계산해 고정값을 고친다.
+8. `dist` 어디에도 심볼릭 링크가 없는가(파일이든 폴더든, 가리키는 곳이 없는 링크든). 링크는 따라가지 않는다.
 
 **한계.** 3번은 지정한 호출의 바로 안에 있는 글자 상수만 본다. 다음은 보이지 않는다: 주소를 실행 중에 만들어 붙이거나 변수에 담아 `fetch`에 넘기는 것, 글자를 이어 붙인 것(`"https:" + "//..."`), 지정한 호출 밖에 쓰인 `//`로 시작하는 주소(예: 요소의 `src`에 넣는 값), 호출을 다른 이름에 담아 부르는 것(`const f = fetch; f(...)`, `sendBeacon.bind(...)`). `https:`처럼 체계가 붙은 글자는 4번(글자로만 쓰인 주소)에서 허용 목록에 없으면 걸린다. 5번의 `10.`으로 시작하는 주소는 앞에 낱말 글자가 붙어 있으면(`x10.0.0.7`) 표시하지 않는다. 지금의 `fetch`는 모두 변수를 인자로 받는다. 실제로 나가는 요청은 브라우저에서 세어야 한다. 이 점검은 글자만 보고, 네트워크에 접속하지 않는다.
 
@@ -58,6 +60,14 @@ default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; scri
 - 처음에는 `blob:`을 뺀 뒤가 아니라 이전 정책으로 다음을 했다: 처음 화면, 별자리 그림 켜기와 그림 받기, 관측 화면, 기록 남기기, 장비 비교, 하늘 비교 시작과 그만두기, 도감, 내보내기(파일이 내려받아졌다), 가져오기 선택, 자료 출처. 정책 위반 보고, 콘솔의 오류와 경고, 같은 출처가 아닌 곳으로 나간 요청은 모두 0건이었다.
 - 이어서 `blob:`과 워커 항목을 뺀 지금의 정책으로 내보내기·가져오기, 그림, 처음부터 끝까지의 흐름을 다시 돌려 통과를 확인했다. 지도, 내 위치, 관측, 장비 비교, 하늘 비교, 도감, 그림을 이 머리글을 붙인 서버에서 돌려 콘솔 오류 0건, 정책 위반 0건이었다는 기록(확인 표의 9번)도 있다. 지금의 정책으로 다시 돌린 범위는 기록의 문장이 말하는 위 세 가지이고, 그 밖의 화면까지 지금의 정책으로 한 번 더 돌렸다고는 적혀 있지 않다.
 - 확인하지 않은 것: 실제 호스팅이 `_headers`를 적용하는지(아래 호스팅 절), 실제 휴대폰, Safari. 이 확인은 로컬 서버와 데스크톱 헤드리스 Chromium에서만 했다.
+
+## 푸시 전에 (사용자가 직접)
+
+원격 저장소를 만들어 공개 푸시하기 전에 다음을 한다.
+
+1. `docs/verification/phase-1-gates.md` 0절의 푸시 전 점검(작업 트리의 개인 경로·로컬 주소 검색, `public/data/stars.LICENSE.md`와 `ATTRIBUTION.md`가 들어 있는가, 커밋 기록의 작성자·커미터 이름과 전자우편).
+2. 커밋 기록의 작성자 주소와 세션 줄. 모든 커밋에 작성자 주소가 들어 있고, 커밋 메시지에 세션 줄이 들어 있다(`6db9daa`까지 280개 가운데 253개). 공개 푸시 뒤에는 되돌릴 수 없으므로, 그대로 둘지 이력을 고칠지 푸시 전에 사용자가 정한다. 이 저장소의 작업에서는 이력을 고치지 않았다(새 커밋만 더했다).
+3. `npm run build`와 `npm run check:release`를 다시 돌린다.
 
 ## 호스팅이 `_headers`를 어떻게 다루는가
 
@@ -109,7 +119,7 @@ default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; scri
 
 시범 배포의 접근 제한은 위 "접근 제한"의 방법을 쓴다. 호스팅 없이 시험하는 방법은 둘이다.
 
-**내 컴퓨터에서.** `npm run build` 뒤 `npm run serve:dist`를 실행한다. 기본은 컴퓨터 자신의 주소(루프백)에만 열리고 포트는 4180이다. 터미널에 나온 주소를 브라우저에서 연다. 응답 머리글은 개발자 도구의 네트워크 탭에서 본다. `--port 번호`로 포트를 바꾼다.
+**내 컴퓨터에서.** `npm run build` 뒤 `npm run serve:dist`를 실행한다. 기본은 컴퓨터 자신의 주소(루프백)에만 열리고 포트는 4180이다. 터미널에 나온 주소를 브라우저에서 연다. 응답 머리글은 개발자 도구의 네트워크 탭에서 본다. `--port 번호`로 포트를, `--dist 폴더`로 띄울 폴더를 바꾼다. 이 서버는 GET과 HEAD만 받고, 폴더 목록을 보이지 않으며, 없는 주소를 `index.html`로 돌리지 않는다. `_headers`는 요청마다 다시 읽으므로 다시 빌드해도 서버를 다시 띄울 필요가 없다.
 
 **같은 네트워크의 휴대폰에서.** `npm run serve:dist -- --host 0.0.0.0`으로 띄우면 같은 Wi-Fi의 다른 기기가 접속할 수 있다. 터미널에 이 컴퓨터의 네트워크 주소가 나오면 휴대폰 브라우저에서 그 주소를 연다. 같은 네트워크의 누구나 열 수 있으므로 시험이 끝나면 `Ctrl+C`로 끈다.
 
