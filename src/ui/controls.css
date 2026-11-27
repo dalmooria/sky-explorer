@@ -86,6 +86,25 @@
 .ctl-placerow .ctl-place { flex: 0 1 auto; min-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctl-placerow .ctl-equipment { flex: 0 0 auto; white-space: nowrap; }
 
+/*
+ * 도구 그림 단추(맨눈, 쌍안경, 망원경). 위 왼쪽 판의 .ctl-row 안: 자리가 모자라면 판 안의 새 줄로 접힌다.
+ * 고른 도구는 색만이 아니라 두꺼운 밝은 테와 아래 막대(모양)로도 보인다. 고르지 않은 것은 조금 흐리다.
+ */
+.ctl-tools { display: flex; flex-wrap: nowrap; gap: 4px; }
+.ctl-btn.ctl-tool { display: inline-flex; align-items: center; justify-content: center; position: relative; width: 44px; padding: 0; opacity: 0.72; }
+.ctl-tool-svg { display: block; width: 28px; height: 28px; }
+.ctl-btn.ctl-tool[aria-pressed="true"] { opacity: 1; background: rgba(255, 255, 255, 0.3); border: 2px solid #ffd479; }
+.ctl-btn.ctl-tool[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ffd479;
+}
+
 /* 모든 누르는 것은 44 CSS 픽셀 이상. */
 .ctl-btn, .ctl-select {
   box-sizing: border-box;

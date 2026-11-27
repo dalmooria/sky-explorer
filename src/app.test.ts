@@ -666,6 +666,97 @@ describe('createApp: tapping targets in the sky (task 7)', () => {
     expect(app.store.get().targetId).toBeNull();
   });
 
+  /** 위 왼쪽 판의 도구 그림 단추. */
+  const tool = (name: '맨눈' | '쌍안경' | '망원경') =>
+    [...q('.ctl-tools').querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label')!.split(':')[0] === name)!;
+
+  test.each(['쌍안경', '망원경'] as const)('with %s, tapping a single target goes straight to the observation screen; closing it puts focus on the sky', (name) => {
+    click(tool(name));
+    expect(app.store.get().equipment.kind).not.toBe('eye');
+    placeSaturnAt300x200();
+    tap(300, 200);
+    expect(sheetShown()).toBe(false);
+    expect(app.overlays.isOpen('target-sheet')).toBe(false);
+    expect(app.store.get().targetId).toBe('saturn');
+    expect(app.observeScreen.isOpen()).toBe(true);
+    click(q('.os-close'));
+    expect(app.observeScreen.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(canvas); // 대상 시트가 열린 적이 없다
+  });
+
+  test('with a tool, the tap closes the menu, the info sheet, the mission panel and the bag as the sheet does', () => {
+    click(tool('쌍안경'));
+    click(tool('쌍안경')); // 고른 도구를 다시 누르면 장비 가방
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    placeSaturnAt300x200();
+    tap(300, 200);
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(app.menu.isOpen()).toBe(false);
+    expect(app.observeScreen.isOpen()).toBe(true);
+  });
+
+  test('with a tool, overlapping targets still open the sheet to choose', () => {
+    click(tool('망원경'));
+    // 지평선 위의 모든 대상을 같은 자리에(해는 밤이라 땅 아래)
+    fake.scene.projectHorizontal.mockImplementation(() => ({ x: 300, y: 200 }));
+    tap(300, 200);
+    expect(sheetShown()).toBe(true);
+    expect(app.observeScreen.isOpen()).toBe(false);
+    expect(app.store.get().targetId).toBeNull();
+  });
+
+  test('with a tool, the Sun still opens the sheet with only the warning', () => {
+    click(tool('망원경'));
+    app.store.setInstant(new Date('2026-11-20T03:00:00Z')); // 서울 정오
+    const { place, instant } = app.store.get();
+    const sun = bodyState('sun', place, instant).horizontal;
+    fake.scene.projectHorizontal.mockImplementation((h) =>
+      Math.abs(h.azDeg - sun.azDeg) < 1e-6 && Math.abs(h.altDeg - sun.altDeg) < 1e-6 ? { x: 500, y: 100 } : null,
+    );
+    tap(500, 100);
+    expect(sheetShown()).toBe(true);
+    expect(q('.target-sheet').textContent).toContain('절대 안 돼');
+    expect(app.observeScreen.isOpen()).toBe(false);
+    expect(app.store.get().targetId).toBeNull();
+  });
+
+  test('with the naked eye, a single target opens the sheet as before', () => {
+    click(tool('쌍안경'));
+    click(tool('맨눈'));
+    placeSaturnAt300x200();
+    tap(300, 200);
+    expect(sheetShown()).toBe(true);
+    expect(app.observeScreen.isOpen()).toBe(false);
+  });
+
+  test('in walk mode the same rule holds', () => {
+    expect(app.explorer.state().mode).toBe('walk');
+    click(tool('쌍안경'));
+    placeSaturnAt300x200();
+    tap(500, 200); // 토성은 (300, 200) 에 있으므로 빈 하늘이다: 대조
+    expect(app.observeScreen.isOpen()).toBe(false);
+    tap(300, 200);
+    expect(app.observeScreen.isOpen()).toBe(true);
+  });
+
+  test('pressing the chosen tool again opens the equipment bag; Escape returns focus to the equipment button', () => {
+    click(tool('맨눈'));
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+    expect(q('.ctl-equipment').getAttribute('aria-expanded')).toBe('true');
+    escape();
+    expect(app.overlays.isOpen('equipment-bag')).toBe(false);
+    expect(q('.ctl-equipment').getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(q('.ctl-equipment'));
+  });
+
+  test('the chosen tool while the menu is open: the bag opens and the menu closes (one at a time)', () => {
+    click(byText('메뉴', q('.ctl-top-right')));
+    expect(app.menu.isOpen()).toBe(true);
+    click(tool('맨눈'));
+    expect(app.menu.isOpen()).toBe(false);
+    expect(app.overlays.isOpen('equipment-bag')).toBe(true);
+  });
+
   test('while the sheet is open walking is paused but looking around and tapping still work', () => {
     placeSaturnAt300x200();
     tap(300, 200);

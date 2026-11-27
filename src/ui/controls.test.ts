@@ -10,6 +10,7 @@ import { MAX_YEAR, MIN_YEAR } from './controls-date';
 import { createMenuSheet, type MenuSheet } from './menu-sheet';
 import { createOverlays, type Overlays } from './overlays';
 import { NIGHT_SKY_MS_PER_REAL_SECOND } from './playback';
+import { BINOCULARS, defaultEquipmentFor, equipmentLabel, NAKED_EYE, SCOPES, type Equipment } from '../optics/equipment';
 
 const tromso = PLACES.find((p) => p.id === 'tromso')!;
 
@@ -22,7 +23,7 @@ let onToggleMap: Mock<() => void>;
 let onOpenEquipment: Mock<() => void>;
 let equipmentOpen = false;
 
-function setup(initial = initialConditions(new Date('2026-11-20T03:00:00Z'))): void {
+function setup(initial: Parameters<typeof createConditionStore>[0] = initialConditions(new Date('2026-11-20T03:00:00Z'))): void {
   store = createConditionStore(initial);
   scene = { setOptions: vi.fn<(o: { lines: boolean; names: boolean }) => void>(), setAdaptation: vi.fn<(v: number) => void>() };
   frames = [];
@@ -306,6 +307,92 @@ describe('controls', () => {
     });
     click(document.querySelector('.ctl-compass')!);
     expect(faceNorth).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('tool icons', () => {
+  beforeEach(() => setup());
+  const group = () => document.querySelector<HTMLElement>('.ctl-tools')!;
+  const tool = (label: string) => [...group().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label')!.split(':')[0] === label)!;
+  const pressed = () => [...group().querySelectorAll('button')].map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')]);
+
+  test('three icon buttons in a "도구" group inside the top left panel', () => {
+    const g = group();
+    expect(g.getAttribute('role')).toBe('group');
+    expect(g.getAttribute('aria-label')).toBe('도구');
+    expect(g.closest('.ctl-top-left')).not.toBeNull();
+    const buttons = [...g.querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['맨눈', '쌍안경', '망원경']);
+    for (const b of buttons) {
+      expect(b.type).toBe('button');
+      expect(b.classList.contains('ctl-btn')).toBe(true); // 44px 이상, 초점 표시
+      expect(b.textContent).toBe(''); // 그림뿐: 글자는 aria-label
+      const svg = b.querySelector('svg')!;
+      expect(svg.getAttribute('aria-hidden')).toBe('true');
+      expect(svg.querySelector('text, title')).toBeNull();
+    }
+    expect(pressed()).toEqual([['맨눈', 'true'], ['쌍안경', 'false'], ['망원경', 'false']]);
+    // 기존 장비 단추는 그대로 있다
+    expect(document.querySelector('.ctl-equipment')!.getAttribute('aria-label')).toBe('장비: 맨눈');
+  });
+
+  test('binoculars and naked eye set the equipment and the pressed icon follows', () => {
+    click(tool('쌍안경'));
+    expect(store.get().equipment).toEqual({ kind: 'binocular', binocularId: BINOCULARS[0].id });
+    expect(pressed()).toEqual([['맨눈', 'false'], ['쌍안경', 'true'], ['망원경', 'false']]);
+    click(tool('맨눈'));
+    expect(store.get().equipment).toEqual(NAKED_EYE);
+    expect(pressed()[0]).toEqual(['맨눈', 'true']);
+    expect(onOpenEquipment).not.toHaveBeenCalled();
+  });
+
+  test('the telescope without one used before: the first scope with its first eyepiece', () => {
+    click(tool('망원경'));
+    const want = defaultEquipmentFor(SCOPES[0].id);
+    expect(store.get().equipment).toEqual(want);
+    expect(pressed()[2]).toEqual([`망원경: ${equipmentLabel(want)}`, 'true']);
+  });
+
+  test('the telescope comes back as the last one used while the app is open', () => {
+    const used: Equipment = { kind: 'scope', scopeId: 'starsense-8', eyepieceId: 'xcel-lx-9mm' };
+    store.setEquipment(used); // 가방에서 골랐다
+    expect(tool('망원경').getAttribute('aria-label')).toBe(`망원경: ${equipmentLabel(used)}`);
+    click(tool('맨눈'));
+    expect(tool('망원경').getAttribute('aria-label')).toBe(`망원경: ${equipmentLabel(used)}`);
+    expect(tool('망원경').getAttribute('aria-pressed')).toBe('false');
+    click(tool('망원경'));
+    expect(store.get().equipment).toEqual(used);
+  });
+
+  test('a saved telescope is the one the icon starts with', () => {
+    controls.destroy();
+    document.body.replaceChildren();
+    const saved: Equipment = { kind: 'scope', scopeId: 'nexstar-5se', eyepieceId: 'nexstar-5se-25mm' };
+    setup({ ...initialConditions(new Date('2026-11-20T03:00:00Z')), equipment: saved });
+    expect(tool('망원경').getAttribute('aria-label')).toBe(`망원경: ${equipmentLabel(saved)}`);
+    expect(tool('망원경').getAttribute('aria-pressed')).toBe('true');
+    click(tool('쌍안경'));
+    click(tool('망원경'));
+    expect(store.get().equipment).toEqual(saved);
+  });
+
+  test('pressing the tool already chosen opens the equipment bag (the equipment button\'s path) and changes nothing', () => {
+    click(tool('쌍안경'));
+    const before = store.get().equipment;
+    click(tool('쌍안경'));
+    expect(onOpenEquipment).toHaveBeenCalledTimes(1);
+    expect(store.get().equipment).toEqual(before);
+    click(tool('맨눈'));
+    click(tool('맨눈'));
+    expect(onOpenEquipment).toHaveBeenCalledTimes(2);
+  });
+
+  test('pressing the chosen tool closes an open date picker first, like the equipment button', () => {
+    click(byText('년'));
+    expect(controls.datePickerOpen()).toBe(true);
+    click(tool('맨눈'));
+    expect(controls.datePickerOpen()).toBe(false);
+    expect(onOpenEquipment).toHaveBeenCalledTimes(1);
   });
 });
 

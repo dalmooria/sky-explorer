@@ -6,9 +6,9 @@ import type { SkyScene, View } from '../sky/sky-scene';
 import { DEFAULT_SKY_OPTIONS, type SkyOptions } from '../sky/sky-options';
 import { instantToLocal, localToInstant, MAX_LOCAL, shiftDate, type WallTime } from '../time/zoned';
 import { createDatePicker } from './controls-date';
-import { equipmentLabel, equipmentShortLabel } from '../optics/equipment';
+import { BINOCULARS, defaultEquipmentFor, equipmentLabel, equipmentShortLabel, NAKED_EYE, SCOPES, type Equipment } from '../optics/equipment';
 import { button, div, pad2 } from './dom';
-import { compassIcon } from './icons';
+import { compassIcon, toolIcon, type ToolKind } from './icons';
 import { createPlayback, type Playback, type PlaybackMode } from './playback';
 
 export const DAY_GUIDANCE = '밤이 되면 별이 보여. 시간을 돌려 볼까?';
@@ -126,7 +126,23 @@ export function createControls(deps: ControlsDeps): Controls {
   // 도시와 장비는 한 줄 묶음: 긴 도시 이름은 줄여서(…) 좁은 화면에서도 두 줄(도시+장비, 날짜)로 끝낸다.
   const placeRow = div('ctl-placerow');
   placeRow.append(placeBtn, equipBtn);
-  header.append(placeRow, dateBtn);
+  // 도구 그림 단추(맨눈, 쌍안경, 망원경). 줄이 모자라면 판 안의 새 줄로 접힌다(.ctl-row 는 flex-wrap).
+  const tools = div('ctl-tools');
+  tools.setAttribute('role', 'group');
+  tools.setAttribute('aria-label', '도구');
+  const TOOL_NAMES: Record<ToolKind, string> = { eye: '맨눈', binocular: '쌍안경', scope: '망원경' };
+  const toolBtns = new Map<ToolKind, HTMLButtonElement>();
+  for (const kind of ['eye', 'binocular', 'scope'] as const) {
+    const b = button(`ctl-btn ctl-tool ctl-tool-${kind}`, '', TOOL_NAMES[kind]);
+    b.append(toolIcon(kind));
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => pickTool(kind));
+    toolBtns.set(kind, b);
+    tools.appendChild(b);
+  }
+  header.append(placeRow, dateBtn, tools);
+  /** 이 기기에서 마지막으로 쓴 망원경+접안렌즈(앱이 떠 있는 동안만 기억한다. 저장된 장비가 망원경이면 그것으로 시작한다). */
+  let lastScope: Equipment | null = store.get().equipment.kind === 'scope' ? store.get().equipment : null;
 
   const picker = createDatePicker(
     tz,
@@ -159,11 +175,23 @@ export function createControls(deps: ControlsDeps): Controls {
     equipBtn.setAttribute('aria-expanded', String(deps.equipmentOpen?.() ?? false));
     renderGuidance();
   }
-  equipBtn.addEventListener('click', () => {
+  /** 장비 버튼과 같은 길: 날짜 고르기를 닫고 가방을 열고 닫는다. */
+  function toggleEquipment(): void {
     setOpen(null);
     deps.onOpenEquipment?.();
     syncMap();
-  });
+  }
+  equipBtn.addEventListener('click', toggleEquipment);
+  /** 도구 그림을 눌렀다: 다른 도구면 그 도구로 바꾸고, 이미 고른 도구면 장비 가방(망원경 종류와 접안렌즈는 거기서 고른다). */
+  function pickTool(kind: ToolKind): void {
+    if (store.get().equipment.kind === kind) {
+      toggleEquipment();
+      return;
+    }
+    if (kind === 'eye') store.setEquipment(NAKED_EYE);
+    else if (kind === 'binocular') store.setEquipment({ kind: 'binocular', binocularId: BINOCULARS[0].id });
+    else store.setEquipment(lastScope ?? defaultEquipmentFor(SCOPES[0].id));
+  }
   placeBtn.addEventListener('click', () => {
     setOpen(null);
     deps.onToggleMap();
@@ -347,11 +375,17 @@ export function createControls(deps: ControlsDeps): Controls {
     placeBtn.title = c.place.nameKo;
     equipBtn.textContent = equipmentShortLabel(c.equipment);
     equipBtn.setAttribute('aria-label', `장비: ${equipmentLabel(c.equipment)}`);
+    renderTools(c.equipment);
     dateBtn.textContent = `${l.year}년 ${l.month}월 ${l.day}일 ${pad2(l.hour)}:${pad2(l.minute)}`;
     dateBtn.setAttribute('aria-label', `${dateBtn.textContent}. 눌러서 날짜 고르기`);
     picker.sync(l);
     renderTime();
     renderGuidance();
+  }
+  function renderTools(equipment: Equipment): void {
+    if (equipment.kind === 'scope') lastScope = equipment;
+    for (const [kind, b] of toolBtns) b.setAttribute('aria-pressed', String(equipment.kind === kind));
+    toolBtns.get('scope')!.setAttribute('aria-label', lastScope ? `망원경: ${equipmentLabel(lastScope)}` : '망원경');
   }
   function renderGuidance(): void {
     if (playMode !== 'off' || open !== null || (deps.suppressGuidance?.() ?? false)) {

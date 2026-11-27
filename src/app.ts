@@ -1117,6 +1117,14 @@ export function createApp(deps: AppDeps): App {
       // 장비 가방(z 12)도 닫는다: 하늘을 눌러 연 시트(z 7)가 가방 밑에서 초점과 첫 Escape 를 받지 않게. 고르기 가방은 접안경 화면
       // 위에만 있고 화면 위에서는 누름이 여기 오지 않는다. 반대 순서(시트 다음에 장비 버튼)는 그대로: 가방이 위에서 Escape 를 먼저 받는다.
       bag?.close();
+      // 쌍안경이나 망원경을 들고 대상 하나를 누르면 시트를 거치지 않고 바로 관측한다(시트의 "관측"과 같은 길).
+      // 해는 어느 도구로도 바로 가지 않는다(안전 안내는 시트에 있다). 겹쳐서 여럿이면 시트에서 고른다.
+      // 시트가 열린 적이 없으므로 관측 화면을 닫으면 초점은 하늘 캔버스로 간다(관측 화면의 returnFocus).
+      if (store.get().equipment.kind !== 'eye' && ids.length === 1 && ids[0] !== 'sun') {
+        targetSheet.hide();
+        observe(ids[0]);
+        return;
+      }
       targetSheet.show(ids);
       return;
     }
