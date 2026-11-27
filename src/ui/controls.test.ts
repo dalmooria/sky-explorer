@@ -336,6 +336,33 @@ describe('tool icons', () => {
     expect(document.querySelector('.ctl-equipment')!.getAttribute('aria-label')).toBe('장비: 맨눈');
   });
 
+  test('the tools follow the city and equipment buttons, before the date (DOM, tab and wrap order)', () => {
+    // 568×320 측정(2026-11-27): 도시+장비(118px) 다음에 도구(140px)가 오면 한 줄에 들고, 날짜(207px)는 둘째 줄로 접힌다.
+    const row = document.querySelector('.ctl-top-left .ctl-row')!;
+    expect([...row.children].map((c) => c.className.split(' ')[0])).toEqual(['ctl-placerow', 'ctl-tools', 'ctl-btn']);
+    expect(row.children[2].classList.contains('ctl-date')).toBe(true);
+  });
+
+  test('low screens: the top left panel leaves room for the two-column top right panel (216px + 8px gap)', async () => {
+    // Vitest 는 CSS 를 빈 글로 바꾸므로 파일을 직접 읽는다.
+    const fs = (await import(/* @vite-ignore */ 'node:fs' as string)) as { readFileSync(p: string, enc: string): string };
+    const css = fs.readFileSync('src/ui/controls.css', 'utf8');
+    const i = css.indexOf('@media (max-height: 480px)');
+    expect(i).toBeGreaterThanOrEqual(0);
+    let depth = 0;
+    let j = css.indexOf('{', i);
+    const start = j;
+    for (; j < css.length; j++) {
+      if (css[j] === '{') depth++;
+      else if (css[j] === '}' && --depth === 0) break;
+    }
+    const media = css.slice(start, j);
+    expect(/\.ctl-top-right\s*\{[^}]*width\s*:\s*216px/.exec(media)).not.toBeNull();
+    const left = /\.ctl-top-left\s*\{([^}]*)\}/.exec(media);
+    expect(left, 'a .ctl-top-left rule inside @media (max-height: 480px)').not.toBeNull();
+    expect(left![1]).toMatch(/max-width\s*:\s*calc\(100vw - 16px - env\(safe-area-inset-left\) - env\(safe-area-inset-right\) - 224px\)/);
+  });
+
   test('binoculars and naked eye set the equipment and the pressed icon follows', () => {
     click(tool('쌍안경'));
     expect(store.get().equipment).toEqual({ kind: 'binocular', binocularId: BINOCULARS[0].id });

@@ -126,7 +126,7 @@ export function createControls(deps: ControlsDeps): Controls {
   // 도시와 장비는 한 줄 묶음: 긴 도시 이름은 줄여서(…) 좁은 화면에서도 두 줄(도시+장비, 날짜)로 끝낸다.
   const placeRow = div('ctl-placerow');
   placeRow.append(placeBtn, equipBtn);
-  // 도구 그림 단추(맨눈, 쌍안경, 망원경). 줄이 모자라면 판 안의 새 줄로 접힌다(.ctl-row 는 flex-wrap).
+  // 도구 그림 단추(맨눈, 쌍안경, 망원경). 줄이 모자라면 판 안에서 접힌다(.ctl-row 는 flex-wrap).
   const tools = div('ctl-tools');
   tools.setAttribute('role', 'group');
   tools.setAttribute('aria-label', '도구');
@@ -140,7 +140,8 @@ export function createControls(deps: ControlsDeps): Controls {
     toolBtns.set(kind, b);
     tools.appendChild(b);
   }
-  header.append(placeRow, dateBtn, tools);
+  // 도구는 도시+장비 바로 뒤, 날짜 앞: 낮은 화면(568×320)에서 도시+장비+도구가 한 줄, 날짜가 둘째 줄이 되어 판이 두 줄로 끝난다.
+  header.append(placeRow, tools, dateBtn);
   /** 이 기기에서 마지막으로 쓴 망원경+접안렌즈(앱이 떠 있는 동안만 기억한다. 저장된 장비가 망원경이면 그것으로 시작한다). */
   let lastScope: Equipment | null = store.get().equipment.kind === 'scope' ? store.get().equipment : null;
 

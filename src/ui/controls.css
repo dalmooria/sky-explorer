@@ -219,6 +219,11 @@ body.quiet .ctl-bottom.is-playing, body.quiet .ctl-top-left.is-open { opacity: 1
   .ctl-dock-upper { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
   .ctl-dock-upper > .ctl-dock-row { flex: 0 0 auto; }
   .ctl-top-right { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 216px; }
+  /*
+   * 위 왼쪽 판은 두 칸이 된 위 오른쪽 판(216px)과 틈 8px 을 비운다. 넓은 판의 규칙(190px, 좁으면 148px)은 위 오른쪽 판이
+   * 132px(124px)일 때의 값이라, 568×320 에서 위 왼쪽 판이 404px 까지 넓어져 위 오른쪽 판을 68px 덮었다(브라우저 측정, 2026-11-27).
+   */
+  .ctl-top-left { max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right) - 224px); }
   .ctl-top-right .ctl-compass { grid-column: 1 / -1; }
   .ctl-top-right .ctl-btn { padding: 4px 6px; font-size: 14px; }
 }
