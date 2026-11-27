@@ -372,17 +372,17 @@ describe('Milky Way picture', () => {
 });
 
 describe('effects', () => {
-  const always = () => 0.5; // 첫 별똥별 ≈ 27.7초
+  const always = () => 0.5; // 첫 별똥별 ≈ 13.9초(평균 간격 20초)
 
   test('meteors appear with the injected random source and can be switched off', () => {
     scene.dispose();
     scene = new SkyScene(canvas, data, { ...deps(), random: always });
     scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
-    runFrames(0, 27_900);
+    runFrames(0, 13_900);
     expect(scene.ambience().meteorVisible).toBe(true);
     scene.setEffects({ meteors: false });
     expect(scene.ambience().meteorVisible).toBe(false);
-    runFrames(28_000, 200_000, 250);
+    runFrames(14_000, 200_000, 250);
     expect(scene.ambience().meteorVisible).toBe(false);
   });
 
@@ -1267,7 +1267,7 @@ describe('captureStill', () => {
     scene.dispose();
     scene = new SkyScene(canvas, data, { ...deps(), copyTo, random: () => 0.5 });
     scene.update(live.place, live.when);
-    runFrames(0, 27_900);
+    runFrames(0, 13_900);
     const meteors = internals().layers.meteors;
     expect(meteors.object.visible).toBe(true);
     expect(internals().layers.world.object.visible).toBe(true);
@@ -1279,7 +1279,7 @@ describe('captureStill', () => {
     expect(renders[1].world).toBe(true);
     expect(renders[1].meteors).toBe(true);
     expect(meteors.object.visible).toBe(true);
-    flushFrame(28_000);
+    flushFrame(14_000);
     expect(meteors.object.visible).toBe(true);
     expect(meteors.started).toBe(started);
   });
@@ -1552,12 +1552,12 @@ describe('setSteadyView', () => {
     scene.dispose();
     scene = new SkyScene(canvas, data, { ...deps(), random: always });
     scene.update(PLACES[0], new Date('2026-11-20T12:00:00Z'));
-    runFrames(0, 27_900);
+    runFrames(0, 13_900);
     expect(scene.ambience().meteorVisible).toBe(true);
     scene.setSteadyView(true);
     expect(scene.ambience().meteorVisible).toBe(false);
     let seen = false;
-    for (let t = 28_000; t <= 400_000; t += 250) {
+    for (let t = 14_000; t <= 400_000; t += 250) {
       flushFrame(t);
       seen ||= scene.ambience().meteorVisible;
     }

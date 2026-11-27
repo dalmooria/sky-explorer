@@ -368,7 +368,7 @@ export class SkyScene {
     // 끌 때 하늘이 어두워지지 않게 적응 1 에서 이어 간다. 그 뒤의 setAdaptation 만 값을 바꾼다.
     if (!on) this.adaptation = 1;
     this.applyLook();
-    this.layers?.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
+    this.updateEffects();
   }
 
   /** WebGL 컨텍스트를 되살린 뒤 한 번씩 부른다. 푸는 함수를 돌려준다. */
@@ -444,7 +444,7 @@ export class SkyScene {
   /** 꾸밈 효과를 켜고 끈다. 별똥별을 끄면 날고 있던 것도 바로 사라진다. */
   setEffects(effects: SkyEffects): void {
     this.effects = { ...effects };
-    this.layers?.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
+    this.updateEffects();
   }
 
   /** 지금의 분위기 상태(테스트와 `?debug=1` 용). */
@@ -876,6 +876,13 @@ export class SkyScene {
     return this.effects.meteors && !this.reducedMotion && !this.steady;
   }
 
+  /** 연출(별똥별)을 그리기 시계로 진행한다. 새 별똥별은 지금 보는 화면 안에서 시작한다. */
+  private updateEffects(): void {
+    if (!this.layers) return;
+    const view = { azDeg: this.view.azDeg, altDeg: this.view.altDeg, fovDeg: this.view.fovDeg, aspect: this.camera.aspect };
+    this.layers.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain, view);
+  }
+
   private effectiveAdaptation(): number {
     return this.steady ? 1 : this.adaptation;
   }
@@ -949,7 +956,7 @@ export class SkyScene {
     this.applyLook();
     if (!this.layers) return;
     this.layers.stars.setTime(this.clockSec);
-    this.layers.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
+    this.updateEffects();
   }
 
   private scheduleFrame(): void {
@@ -997,7 +1004,7 @@ export class SkyScene {
   private readonly onReducedMotionChange = (event: MediaQueryListEvent): void => {
     this.reducedMotion = event.matches;
     this.layers?.stars.setTwinkle(!this.reducedMotion);
-    this.layers?.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain);
+    this.updateEffects();
   };
 
   private readonly onVisibilityChange = (): void => {
