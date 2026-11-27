@@ -1571,6 +1571,100 @@ describe('setSteadyView', () => {
   });
 });
 
+describe('glints', () => {
+  const always = () => 0.5; // 첫 반짝임 ≈ 3.47초(평균 간격 5초), 첫 별똥별 ≈ 13.9초
+  const when = new Date('2026-11-20T12:00:00Z'); // 서울 21:00
+  type GlintInternals = { skyGroup: THREE.Group; layers: { glints: { object: THREE.Object3D; started: number } } };
+  const glints = () => (scene as unknown as GlintInternals).layers.glints;
+  /** 시험 별(오리온자리, 모두 2.5등급보다 밝다)의 가운데를 본다. */
+  function lookAtOrion() {
+    const h = starHorizontal(stars[2], PLACES[0], when);
+    expect(h.altDeg).toBeGreaterThan(5);
+    scene.setView({ azDeg: h.azDeg, altDeg: h.altDeg, fovDeg: 70 });
+  }
+  function fresh(extra: Record<string, unknown> = {}) {
+    scene.dispose();
+    scene = new SkyScene(canvas, data, { ...deps(), random: always, ...extra });
+    scene.resize(800, 400, 1);
+    scene.update(PLACES[0], when);
+  }
+
+  test('a bright star in view glints with the injected random source; the glint lives in the sky group', () => {
+    fresh();
+    lookAtOrion();
+    runFrames(0, 3_400);
+    expect(scene.ambience().glintVisible).toBe(false);
+    runFrames(3_500, 3_600);
+    expect(scene.ambience().glintVisible).toBe(true);
+    expect(glints().started).toBe(1);
+    expect(glints().object.parent).toBe((scene as unknown as GlintInternals).skyGroup);
+    runFrames(4_300, 4_300);
+    expect(scene.ambience().glintVisible).toBe(false);
+  });
+
+  test('no bright star in view: none glint', () => {
+    fresh();
+    const h = starHorizontal(stars[2], PLACES[0], when);
+    scene.setView({ azDeg: h.azDeg + 180, altDeg: 30, fovDeg: 70 });
+    runFrames(0, 60_000, 100);
+    expect(glints().started).toBe(0);
+    expect(scene.ambience().glintVisible).toBe(false);
+  });
+
+  test('a bright sky (star gain 0) starts none', () => {
+    fresh();
+    scene.update(PLACES[0], new Date('2026-11-20T03:00:00Z')); // 서울 정오
+    expect(scene.ambience().look.starGain).toBe(0);
+    lookAtOrion();
+    runFrames(0, 60_000, 100);
+    expect(glints().started).toBe(0);
+  });
+
+  test('switched off with the meteors, while steady, and with reduced motion', () => {
+    fresh();
+    lookAtOrion();
+    runFrames(0, 3_500);
+    expect(scene.ambience().glintVisible).toBe(true);
+    scene.setEffects({ meteors: false });
+    expect(scene.ambience().glintVisible).toBe(false);
+    runFrames(3_600, 60_000, 100);
+    expect(glints().started).toBe(1);
+    scene.setEffects({ meteors: true });
+    scene.setSteadyView(true);
+    runFrames(60_100, 120_000, 100);
+    expect(glints().started).toBe(1);
+    scene.setSteadyView(false);
+    runFrames(120_100, 180_000, 100);
+    expect(glints().started).toBeGreaterThan(1);
+
+    const mql = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    fresh({ matchMedia: () => mql as unknown as MediaQueryList });
+    lookAtOrion();
+    runFrames(0, 60_000, 100);
+    expect(glints().started).toBe(0);
+  });
+
+  test('hidden in the still draw with the meteors and back afterwards', () => {
+    fresh();
+    lookAtOrion();
+    runFrames(0, 3_500);
+    expect(glints().object.visible).toBe(true);
+    const seen: boolean[] = [];
+    renderer.render.mockImplementation(() => {
+      seen.push(glints().object.visible);
+      renderer.info.render.calls = 6;
+      renderer.info.render.triangles = 23_044;
+    });
+    const into = document.createElement('canvas');
+    into.getContext = (() => createFakeContext().ctx) as unknown as HTMLCanvasElement['getContext'];
+    const ok = scene.captureStill({ place: PLACES[0], when, view: { azDeg: 0, altDeg: 30, fovDeg: 70 }, options: { lines: true, names: false, art: false } }, into);
+    expect(ok).toBe(true);
+    expect(seen[0]).toBe(false); // 정지 화면
+    expect(seen.at(-1)).toBe(true); // 되돌린 살아 있는 그리기
+    expect(glints().object.visible).toBe(true);
+  });
+});
+
 describe('onRestored', () => {
   test('is called once after each context restore and can be unsubscribed', () => {
     const listener = vi.fn();

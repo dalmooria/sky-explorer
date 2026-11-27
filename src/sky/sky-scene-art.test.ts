@@ -282,6 +282,8 @@ describe('art layer in the sky scene', () => {
   });
 
   test('draw calls: baseline + one per drawn picture, never more than baseline + 24', async () => {
+    // 이 시험은 그림의 그리기 호출만 센다: 연출(별똥별, 반짝이는 별)은 Math.random 으로 아무 때나 하나를 더하므로 끈다.
+    scene.setEffects({ meteors: false });
     scene.setArtData(ART);
     aimAt('Tau', 120);
     flushFrame(16);

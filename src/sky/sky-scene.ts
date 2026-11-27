@@ -23,6 +23,7 @@ import {
   type SkyLabels,
 } from './labels';
 import { createMeteors, type Meteors } from './meteors';
+import { brightGlintStars, createGlints, visibleGlintCandidates, type GlintFrame, type Glints, type GlintStar } from './glints';
 import { createMilkyWay, type MilkyWay } from './milky-way';
 import { DEFAULT_SKY_OPTIONS, type SkyOptions } from './sky-options';
 import { horizontalToScene, orientCamera, rotationMatrix, type View } from './orientation';
@@ -103,6 +104,7 @@ interface Layers {
   markers: TargetMarkers;
   world: WorldLayer;
   meteors: Meteors;
+  glints: Glints;
 }
 
 interface Anchor {
@@ -177,6 +179,10 @@ export class SkyScene {
   private conditions: { place: Place; when: Date } | null = null;
   /** 지금 하늘 층에 들어가 있는 장소·순간(멈춘 동안에는 conditions 보다 옛것일 수 있다). */
   private applied: { place: Place; when: Date } | null = null;
+  /** 살아 있는 하늘의 J2000 부터의 해(고유운동). 반짝이는 별의 자리에 쓴다. */
+  private liveYears = 0;
+  /** 반짝일 수 있는 밝은 별(2.5등급보다 밝은 별, 층을 만들 때 한 번 고른다). */
+  private glintStars: GlintStar[] = [];
   /** 비교 중: 어둠 적응을 1 로 보고 별똥별을 내지 않는다. */
   private steady = false;
   private readonly restoredListeners = new Set<() => void>();
@@ -403,6 +409,7 @@ export class SkyScene {
     const visible = {
       world: layers.world.object.visible,
       meteors: layers.meteors.object.visible,
+      glints: layers.glints.object.visible,
       lines: layers.lines.object.visible,
     };
     let ok = false;
@@ -415,6 +422,7 @@ export class SkyScene {
       layers.stars.setTime(STILL_TWINKLE_SEC);
       layers.world.object.visible = false;
       layers.meteors.object.visible = false;
+      layers.glints.object.visible = false;
       layers.lines.object.visible = options.lines;
       orientCamera(this.camera, view);
       // 그림은 살아 있는 그리기와 같은 길로: 정지 화면의 회전과 밝기 계수. 살아 있는 그림을 놓지 않게 함께 keep 한다.
@@ -453,6 +461,7 @@ export class SkyScene {
     look: SkyLook;
     twinkle: boolean;
     meteorVisible: boolean;
+    glintVisible: boolean;
     milkyWayVisible: boolean;
     milkyWayTextureVersion: number;
   } {
@@ -461,6 +470,7 @@ export class SkyScene {
       look: this.look,
       twinkle: !this.reducedMotion,
       meteorVisible: this.layers?.meteors.object.visible ?? false,
+      glintVisible: this.layers?.glints.object.visible ?? false,
       milkyWayVisible: this.layers?.milkyWay.object.visible ?? false,
       milkyWayTextureVersion: this.milkyWayTextureVersion,
     };
@@ -633,6 +643,8 @@ export class SkyScene {
     world.setCharacter(this.character);
     world.setLight(this.groundLevel);
     const meteors = createMeteors(SKY_RADIUS * 0.9, this.random);
+    const glints = createGlints(SKY_RADIUS * 0.9, this.random);
+    this.glintStars = brightGlintStars(this.data.stars, QUALITY_SETTINGS[this.quality].glowScale);
     for (const layer of [stars, bodies, markers]) {
       layer.setPixelRatio(this.pixelRatio);
       layer.setPointSizeLimit(this.pointSizeLimit);
@@ -640,9 +652,9 @@ export class SkyScene {
     lines.object.visible = this.options.lines;
     stars.setTwinkle(!this.reducedMotion);
     stars.setTime(this.clockSec);
-    this.skyGroup.add(milkyWay.object, stars.object, lines.object);
+    this.skyGroup.add(milkyWay.object, stars.object, lines.object, glints.object);
     this.scene.add(dome.object, bodies.object, markers.object, world.object, meteors.object);
-    this.layers = { dome, milkyWay, stars, lines, bodies, markers, world, meteors };
+    this.layers = { dome, milkyWay, stars, lines, bodies, markers, world, meteors, glints };
     this.placeWorld();
     this.uploadMilkyWay();
     this.applyConditions();
@@ -704,10 +716,10 @@ export class SkyScene {
    */
   private dropLayers(disposeGpu: boolean): void {
     if (!this.layers) return;
-    const { dome, milkyWay, stars, lines, bodies, markers, world, meteors } = this.layers;
-    this.skyGroup.remove(milkyWay.object, stars.object, lines.object);
+    const { dome, milkyWay, stars, lines, bodies, markers, world, meteors, glints } = this.layers;
+    this.skyGroup.remove(milkyWay.object, stars.object, lines.object, glints.object);
     this.scene.remove(dome.object, bodies.object, markers.object, world.object, meteors.object);
-    if (disposeGpu) for (const layer of [dome, milkyWay, stars, lines, bodies, markers, world, meteors]) layer.dispose();
+    if (disposeGpu) for (const layer of [dome, milkyWay, stars, lines, bodies, markers, world, meteors, glints]) layer.dispose();
     this.layers = null;
   }
 
@@ -735,6 +747,7 @@ export class SkyScene {
     this.climate = climateOf(place);
     this.layers.world.setClimate(this.climate);
     const sky = this.applySky(place, when);
+    this.liveYears = sky.years;
     this.sunAltDeg = sky.sunAltDeg;
     this.groundLevel = groundLight(this.sunAltDeg);
     this.layers.world.setLight(this.groundLevel);
@@ -772,7 +785,7 @@ export class SkyScene {
   }
 
   /** 정지 화면 뒤: 하늘 층·분위기·반짝임 시계·층의 보이기·카메라를 살아 있는 값으로 되돌리고, 그리기가 켜져 있으면 한 번 그린다. */
-  private restoreLive(visible: { world: boolean; meteors: boolean; lines: boolean }): void {
+  private restoreLive(visible: { world: boolean; meteors: boolean; glints: boolean; lines: boolean }): void {
     const layers = this.layers;
     if (!layers) return;
     if (this.applied) this.applySky(this.applied.place, this.applied.when);
@@ -780,6 +793,7 @@ export class SkyScene {
     layers.stars.setTime(this.clockSec);
     layers.world.object.visible = visible.world;
     layers.meteors.object.visible = visible.meteors;
+    layers.glints.object.visible = visible.glints;
     layers.lines.object.visible = visible.lines;
     orientCamera(this.camera, this.view);
     this.updateLiveArt(0); // 정지 화면의 그림이 살아 있는 화면에 남지 않게(새 텍스처는 만들지 않는다)
@@ -876,12 +890,28 @@ export class SkyScene {
     return this.effects.meteors && !this.reducedMotion && !this.steady;
   }
 
-  /** 연출(별똥별)을 그리기 시계로 진행한다. 새 별똥별은 지금 보는 화면 안에서 시작한다. */
+  /**
+   * 연출(별똥별, 반짝이는 별)을 그리기 시계로 진행한다. 새 별똥별은 지금 보는 화면 안에서 시작하고, 반짝이는 별은 그때 화면 안에
+   * 보이는 밝은 별 가운데 하나다. 켜짐 조건은 둘 다 같다(효과 설정, 움직임 줄이기, 비교의 정지 화면).
+   */
   private updateEffects(): void {
     if (!this.layers) return;
+    const enabled = this.meteorsEnabled();
     const view = { azDeg: this.view.azDeg, altDeg: this.view.altDeg, fovDeg: this.view.fovDeg, aspect: this.camera.aspect };
-    this.layers.meteors.update(this.clockSec, this.meteorsEnabled(), this.look.starGain, view);
+    this.layers.meteors.update(this.clockSec, enabled, this.look.starGain, view);
+    this.layers.glints.update(this.clockSec, enabled, this.look.starGain, this.glintFrame);
   }
+
+  /** 반짝임이 시작할 때만 부른다: 살아 있는 하늘의 회전과 카메라로 화면 안의 밝은 별을 고른다. */
+  private readonly glintFrame = (): GlintFrame => {
+    const matrix = this.skyGroup.matrix;
+    const up = new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(matrix).transpose()).normalize();
+    return {
+      candidates: visibleGlintCandidates(this.glintStars, this.liveYears, matrix, this.camera),
+      radPerCssPx: (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / this.height,
+      up: [up.x, up.y, up.z],
+    };
+  };
 
   private effectiveAdaptation(): number {
     return this.steady ? 1 : this.adaptation;
