@@ -265,6 +265,48 @@ describe('controls', () => {
     controls.setView({ azDeg: 92, altDeg: 10, fovDeg: 70 });
     expect(document.querySelector('.ctl-compass')!.textContent).toContain('동');
   });
+
+  test('the compass is a button with a needle drawing, the text and a label that says what pressing does', () => {
+    const compass = document.querySelector<HTMLElement>('.ctl-compass')!;
+    expect(compass.tagName).toBe('BUTTON');
+    expect(compass.getAttribute('type')).toBe('button');
+    expect(compass.hasAttribute('role')).toBe(false);
+    expect(compass.classList.contains('ctl-btn')).toBe(true);
+    expect(compass.textContent).toBe('남 180°');
+    expect(compass.getAttribute('aria-label')).toBe('보는 방향: 남쪽. 누르면 북쪽을 봐.');
+    const dial = compass.querySelector<HTMLElement>('.ctl-compass-dial')!;
+    expect(dial.getAttribute('aria-hidden')).toBe('true');
+    const svg = dial.querySelector('svg')!;
+    expect(svg.querySelector('circle')).not.toBeNull(); // 둥근 테
+    expect(svg.querySelector('.ctl-needle-n')).not.toBeNull(); // 붉은 북쪽 끝(뾰족한 화살)
+    expect(svg.querySelector('.ctl-needle-s')).not.toBeNull(); // 밝은 회색 남쪽 끝
+    expect(svg.querySelector('text, title')).toBeNull(); // 글자는 svg 밖(읽어 주는 글과 textContent 를 바꾸지 않는다)
+    expect(dial.querySelector('.ctl-compass-north')).not.toBeNull(); // "북" 글자는 CSS 로 그린다
+    // 남을 보면 바늘을 −180° 돌린다(북쪽 끝이 아래).
+    expect(dial.style.transform).toBe('rotate(-180deg)');
+    controls.setView({ azDeg: 90, altDeg: 10, fovDeg: 70 });
+    expect(dial.style.transform).toBe('rotate(-90deg)');
+    expect(compass.getAttribute('aria-label')).toBe('보는 방향: 동쪽. 누르면 북쪽을 봐.');
+    expect(compass.textContent).toBe('동 90°');
+    controls.setView({ azDeg: 0, altDeg: 10, fovDeg: 70 });
+    expect(dial.style.transform).toBe('rotate(0deg)');
+  });
+
+  test('pressing the compass asks the app to face north', () => {
+    const faceNorth = vi.fn<() => void>();
+    controls.destroy();
+    document.body.replaceChildren();
+    controls = createControls({
+      container: document.body,
+      store,
+      scene,
+      initialView: { azDeg: 180, altDeg: 35, fovDeg: 70 },
+      onToggleMap,
+      faceNorth,
+    });
+    click(document.querySelector('.ctl-compass')!);
+    expect(faceNorth).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('intended wall time across a DST gap (New York)', () => {

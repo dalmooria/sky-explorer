@@ -7,6 +7,7 @@ import type { Place } from './astro/types';
 import type { SkyData, Star } from './data/load';
 import { PLACES } from './data/places';
 import { createExplorer, type Explorer } from './explore/explorer';
+import { createFaceNorth, type FaceNorth } from './explore/face-north';
 import { createKeyboardInput } from './input/keyboard';
 import { normalizePair } from './compare/compare';
 import { aimAtSubject, subjectSky } from './compare/subject';
@@ -268,6 +269,7 @@ export function createApp(deps: AppDeps): App {
   };
   let onSkyTap: (xPx: number, yPx: number) => void = () => {};
   let skyCompare: SkyCompare | null = null;
+  let faceNorth: FaceNorth | null = null;
   const controls = createControls({
     container,
     store,
@@ -305,6 +307,7 @@ export function createApp(deps: AppDeps): App {
       bag?.close();
     },
     artAvailable,
+    faceNorth: () => faceNorth?.start(),
   });
   disposers.push(() => controls.destroy());
   // 재생 잠금은 여기 한 곳: 잡은 쪽(하늘 비교, 장비 비교)이 하나라도 있으면 잠근다. 한쪽이 놓아도 다른 쪽이 잡고 있으면 그대로다.
@@ -372,6 +375,16 @@ export function createApp(deps: AppDeps): App {
   explorer = exp;
   disposers.push(() => exp.destroy());
   disposers.push(exp.onView((v) => controls.setView(v)));
+  // 나침반을 누르면 북쪽으로(방위만, 0.6초). 같은 대상 하늘 비교는 시선이 그 대상에 잠겨 있어 돌지 않는다.
+  // 같은 방향 하늘 비교 중에 돌면 다른 시선 바꾸기와 같이 비교가 정지 화면을 다시 찍는다(exp.onView).
+  const fn = createFaceNorth({
+    explorer: exp,
+    onFrame: (l) => scene.onBeforeRender(l),
+    reducedMotion: () => reducedQuery?.matches ?? false,
+    blocked: () => (skyCompare?.active() ?? false) && skyCompare?.snapshot()?.aim === 'sameSubject',
+  });
+  faceNorth = fn;
+  disposers.push(() => fn.destroy());
   const hud = createExploreHud({
     container,
     explorer: exp,

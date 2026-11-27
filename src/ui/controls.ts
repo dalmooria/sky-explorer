@@ -8,6 +8,7 @@ import { instantToLocal, localToInstant, MAX_LOCAL, shiftDate, type WallTime } f
 import { createDatePicker } from './controls-date';
 import { equipmentLabel, equipmentShortLabel } from '../optics/equipment';
 import { button, div, pad2 } from './dom';
+import { compassIcon } from './icons';
 import { createPlayback, type Playback, type PlaybackMode } from './playback';
 
 export const DAY_GUIDANCE = '밤이 되면 별이 보여. 시간을 돌려 볼까?';
@@ -50,6 +51,8 @@ export interface ControlsDeps {
   onOpenDatePicker?: () => void;
   /** 별자리 그림을 켤 수 있는가(정렬 자료가 있는가). false 면 setOptions 가 art 를 끔으로 둔다. 없으면 늘 켤 수 있다. */
   artAvailable?: () => boolean;
+  /** 나침반 단추: 북쪽으로 돌려 달라고 한다(도는 일은 앱이 맡는다). */
+  faceNorth?: () => void;
 }
 
 export interface Controls {
@@ -189,7 +192,19 @@ export function createControls(deps: ControlsDeps): Controls {
 
   // ---- 위 오른쪽: 나침반과 켜고 끄기
   const topRight = div('ctl-panel ctl-top-right idle-fade');
-  const compass = div('ctl-compass');
+  // 나침반: 바늘 그림(보는 방위만큼 거꾸로 돈다)과 "남 180°" 글. 누르면 북쪽을 본다.
+  const compass = button('ctl-btn ctl-compass', '');
+  const dial = document.createElement('span');
+  dial.className = 'ctl-compass-dial';
+  dial.setAttribute('aria-hidden', 'true');
+  // "북" 글자는 CSS 로 그린다(::before): 단추의 글(textContent)과 읽어 주는 글을 바꾸지 않는다. 바늘과 함께 돌되 글자는 바로 선다.
+  const northMark = document.createElement('span');
+  northMark.className = 'ctl-compass-north';
+  dial.append(compassIcon(), northMark);
+  const compassText = document.createElement('span');
+  compassText.className = 'ctl-compass-text';
+  compass.append(dial, compassText);
+  compass.addEventListener('click', () => deps.faceNorth?.());
   const options: SkyOptions = { ...DEFAULT_SKY_OPTIONS };
   // "별자리 선"·"별자리 이름"·"별자리 그림" 켜고 끄기는 메뉴(menu-sheet)로 옮겼다. 설정값은 여기서 계속 쥐고 있다(options/setOptions).
   topRight.append(compass);
@@ -361,9 +376,12 @@ export function createControls(deps: ControlsDeps): Controls {
   }
   function renderCompass(view: View): void {
     const az = ((view.azDeg % 360) + 360) % 360;
-    compass.textContent = `${cardinal(az)} ${Math.round(az) % 360}°`;
-    compass.setAttribute('aria-label', `보는 방향: ${cardinal(az)}쪽`);
-    compass.setAttribute('role', 'img');
+    const shown = Math.round(az) % 360;
+    compassText.textContent = `${cardinal(az)} ${shown}°`;
+    compass.setAttribute('aria-label', `보는 방향: ${cardinal(az)}쪽. 누르면 북쪽을 봐.`);
+    // 북을 보면 바늘이 위, 동을 보면 왼쪽(−방위만큼 돈다). 글과 같은 반올림한 방위로 돌린다.
+    dial.style.transform = `rotate(${shown === 0 ? 0 : -shown}deg)`;
+    northMark.style.transform = `rotate(${shown}deg)`;
   }
 
   // ---- 흘려보내기: requestAnimationFrame 고리 하나

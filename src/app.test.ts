@@ -228,6 +228,35 @@ describe('createApp: map pauses walking and drawing', () => {
     fake.frame(500);
     expect(q('.ctl-compass').textContent).toBe('남서 225°');
   });
+
+  test('pressing the compass turns the view to north over 0.6 s, keeping altitude, fov and mode', () => {
+    const before = app.explorer.state();
+    expect(before.view.azDeg).toBe(180);
+    click(q('.ctl-compass'));
+    fake.frame(300);
+    const mid = app.explorer.state().view.azDeg;
+    expect(mid === 0 || mid === 180).toBe(false); // 도는 중
+    fake.frame(300);
+    const after = app.explorer.state();
+    expect(after.view.azDeg).toBe(0);
+    expect(after.view.altDeg).toBe(before.view.altDeg);
+    expect(after.view.fovDeg).toBe(before.view.fovDeg);
+    expect(after.mode).toBe(before.mode);
+    expect(q('.ctl-compass').textContent).toBe('북 0°');
+    expect(q('.ctl-compass').getAttribute('aria-label')).toBe('보는 방향: 북쪽. 누르면 북쪽을 봐.');
+  });
+
+  test('turning with a key during the compass turn stops it', () => {
+    click(q('.ctl-compass'));
+    fake.frame(100);
+    key('keydown', 'ArrowRight');
+    fake.frame(100);
+    key('keyup', 'ArrowRight');
+    const az = app.explorer.state().view.azDeg;
+    fake.frame(100, 10);
+    expect(app.explorer.state().view.azDeg).toBe(az);
+    expect(az).not.toBe(0);
+  });
 });
 
 describe('createApp: overlay coordinator', () => {
@@ -1133,7 +1162,8 @@ describe('createApp: menu, activity bar and toast (task 11)', () => {
 
   test('the top right panel holds only the compass, the mode button and "메뉴"', () => {
     expect([...q('.ctl-top-right').children].map((c) => c.textContent?.replace(/\s+/g, ' ').trim().slice(0, 2))).toEqual(['남 ', '하늘', '메뉴']);
-    expect([...q('.ctl-top-right').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['하늘 보기', '메뉴']);
+    // 나침반은 누르면 북쪽을 보는 단추가 되었다(글은 그대로 "남 180°").
+    expect([...q('.ctl-top-right').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['남 180°', '하늘 보기', '메뉴']);
     expect(menuBtn().getAttribute('aria-haspopup')).toBe('dialog');
   });
 
@@ -2168,6 +2198,29 @@ describe('createApp: sky comparison display and wiring (task 16B)', () => {
     for (const b of q('.ctl-bottom').querySelectorAll('[aria-pressed]')) expect(b.getAttribute('aria-disabled')).toBe('true');
     expect(q('.sky-compare-bar .sc-state').textContent).toBe('처음 하늘을 기억했어. 장소나 시간을 한 가지만 바꿔 봐.');
     expect(fake.scene.setSteadyView).toHaveBeenLastCalledWith(true);
+  });
+
+  test('the compass during a same-direction comparison turns to north and the still is retaken', () => {
+    openMenu();
+    click(menuItem('하늘 비교'));
+    pump();
+    const captures = fake.scene.captureStill.mock.calls.length;
+    click(q('.ctl-compass'));
+    fake.frame(300, 3);
+    pump();
+    expect(app.explorer.state().view.azDeg).toBe(0);
+    expect(fake.scene.captureStill.mock.calls.length).toBeGreaterThan(captures);
+    expect(lastCapture()[0].view.azDeg).toBe(0);
+  });
+
+  test('the compass does nothing during a same-subject comparison (the view is locked on the subject)', () => {
+    sc().start('sameSubject', { type: 'constellation', iau: 'Ori' });
+    pump();
+    const az = app.explorer.state().view.azDeg;
+    expect(Math.round(az) % 360).not.toBe(0);
+    click(q('.ctl-compass'));
+    fake.frame(300, 3);
+    expect(app.explorer.state().view.azDeg).toBe(az);
   });
 
   test('menu "하늘 비교" during an active comparison only shows "이미 비교하고 있어." and does not restart', () => {
