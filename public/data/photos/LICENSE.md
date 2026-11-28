@@ -138,7 +138,7 @@
 
 - Target: `epsilon-lyrae`
 - Source: Wikimedia Commons, `File:Epsilon Lyrae the double-double.jpg`, https://commons.wikimedia.org/wiki/File:Epsilon_Lyrae_the_double-double.jpg
-- Credit: Nikolay Nikolov (Own work)
+- Credit: Nikolay NIkolov (Own work)
 - Licence: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0
 - Changes: none (the downloaded file, byte for byte) (Korean: 바꾸지 않음)
 - Pixels: 904 × 600, 5370 bytes

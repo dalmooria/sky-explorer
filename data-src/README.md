@@ -203,5 +203,5 @@ Files (target, source and id, page, download address -> file, credit, licence, d
   - Licence: CC0, http://creativecommons.org/publicdomain/zero/1.0/deed.en. Downloaded 2026-11-28
 - `epsilon-lyrae`: Wikimedia Commons `File:Epsilon Lyrae the double-double.jpg`, https://commons.wikimedia.org/wiki/File:Epsilon_Lyrae_the_double-double.jpg
   - https://upload.wikimedia.org/wikipedia/commons/3/35/Epsilon_Lyrae_the_double-double.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled -> `other-photos/epsilon-lyrae.jpg` (5370 bytes, sha256 `919332137ff1d8fe4d1c8fdf9511278d0bbe2d05037e7025f3330caecaf33bb1`)
-  - Credit: Nikolay Nikolov (Own work)
+  - Credit: Nikolay NIkolov (Own work)
   - Licence: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0. Downloaded 2026-11-28
