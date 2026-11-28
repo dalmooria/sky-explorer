@@ -130,3 +130,78 @@ Same endpoint, places and instants as `tools/fetch-horizons.mjs`; nothing is kep
 ## Saturn ring dimensions
 
 No download: the five numbers were read from https://nssdc.gsfc.nasa.gov/planetary/factsheet/satringfact.html on 2026-11-21 (page sha256 `95d44c887d4fa6f235ec0ba0cce2352c6c542243c05cf66e20cdf86ceeddd957`) and written into `src/observe/reference-data.ts`.
+
+## Real photographs (`tools/build-photos.mjs`)
+
+Downloaded by hand on 2026-11-28 into two folders (not committed): `nasa-photos/` (with `SOURCES.md` and `downloaded.json`) and `other-photos/` (with `SOURCES.md` and `downloaded-other.json`). `SOURCES.md` records the source, the credit exactly as the source page writes it and the terms read at the source; the json files record the page, the download address, the size and the SHA-256 of each file. The tool has no `--fetch`: to download again, save each address below under the file name shown, keep the two `SOURCES.md` and json records next to them, and run
+
+    node tools/build-photos.mjs
+
+The script reads the credit of each photo from the tables of the two `SOURCES.md` files (cell for cell), checks every original against the size and SHA-256 in the json records and against `tools/photo-hashes.json`, and stops on any difference. It needs `cwebp` (libwebp) on PATH and stops with an install hint without it. Photos with a long side over 1280 px are resized to 1280 px; all but `epsilon-lyrae.jpg` are converted to WebP (cwebp `-q 80 -metadata none`); `epsilon-lyrae.jpg` (CC BY-SA 4.0) is copied byte for byte. The SHA-256 of every output is pinned in `tools/photo-hashes.json` (with the cwebp version): an output that differs stops the build, `--pin` rewrites the pins after you have looked at the new files.
+
+Outputs: `public/data/photos/*` (the folder is emptied first), `public/data/photos/LICENSE.md`, `src/photos/photos.generated.json`, and the photo section of `ATTRIBUTION.md` between its markers.
+
+Terms pages (read 2026-11-28): NASA Images and Media Usage Guidelines https://www.nasa.gov/nasa-brand-center/images-and-media/ ; NOIRLab https://noirlab.edu/public/copyright/ ; Wikimedia Commons: the licence of each file page. `jewel-box-hubble.jpg` (ESA/Hubble, https://esahubble.org/copyright/) is in the folder but not used.
+
+Files (target, source and id, page, download address -> file, credit, licence, downloaded):
+
+- `orion-nebula`: NASA Image and Video Library `PIA01322`, https://images.nasa.gov/details/PIA01322
+  - https://images-assets.nasa.gov/image/PIA01322/PIA01322~large.jpg -> `nasa-photos/orion-nebula.jpg` (258661 bytes, sha256 `4780e0fdba27be91107e6df1fd6b227e911525dfa7798af92c8c36137ceae7fe`)
+  - Credit: NASA/JPL-Caltech/STScI
+  - Licence: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/. Downloaded 2026-11-28
+- `ring-nebula`: NASA Image and Video Library `GSFC_20171208_Archive_e001464`, https://images.nasa.gov/details/GSFC_20171208_Archive_e001464
+  - https://images-assets.nasa.gov/image/GSFC_20171208_Archive_e001464/GSFC_20171208_Archive_e001464~orig.jpg -> `nasa-photos/ring-nebula.jpg` (176460 bytes, sha256 `c1993c367417eaf1b630040c7bc20324821f70652a9f0c6a21262befca44ae69`)
+  - Credit: NASA, ESA, C.R. Robert O'Dell (Vanderbilt University), G.J. Ferland (University of Kentucky), W.J. Henney and M. Peimbert (National Autonomous University of Mexico). Credit for Large Binocular Telescope data: David Thompson (University of Arizona)
+  - Licence: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/. Downloaded 2026-11-28
+- `lagoon-nebula`: NASA Image and Video Library `GSFC_20171208_Archive_e001955`, https://images.nasa.gov/details/GSFC_20171208_Archive_e001955
+  - https://images-assets.nasa.gov/image/GSFC_20171208_Archive_e001955/GSFC_20171208_Archive_e001955~large.jpg -> `nasa-photos/lagoon-nebula.jpg` (172111 bytes, sha256 `a57c819e664c0dff937814e4c21e0f1ffc56bca0301a87661019d45871314292`)
+  - Credit: NASA, ESA
+  - Licence: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/. Downloaded 2026-11-28
+- `carina-nebula`: NASA Image and Video Library `carina_nebula`, https://images.nasa.gov/details/carina_nebula
+  - https://images-assets.nasa.gov/image/carina_nebula/carina_nebula~large.jpg -> `nasa-photos/carina-nebula.jpg` (389076 bytes, sha256 `e84c3f04074f32bada99d54c7d5b8632bba687ed287850674bcd26a692be34bd`)
+  - Credit: NASA, ESA, CSA, STScI
+  - Licence: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/. Downloaded 2026-11-28
+- `pleiades`: NASA Image and Video Library `PIA09262`, https://images.nasa.gov/details/PIA09262
+  - https://images-assets.nasa.gov/image/PIA09262/PIA09262~large.jpg -> `nasa-photos/pleiades.jpg` (435621 bytes, sha256 `ffc1535437478bb36757da617e43f39afd4ab48d37ccd26c293616a6be9c914f`)
+  - Credit: NASA/JPL-Caltech
+  - Licence: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/. Downloaded 2026-11-28
+- `omega-centauri`: NASA Image and Video Library `PIA13125`, https://images.nasa.gov/details/PIA13125
+  - https://images-assets.nasa.gov/image/PIA13125/PIA13125~large.jpg -> `nasa-photos/omega-centauri.jpg` (459428 bytes, sha256 `f4bc6d038452488a9b813a73a654ccfe9736d479ae17de4c5e45621b11ae028b`)
+  - Credit: NASA/JPL-Caltech/UCLA
+  - Licence: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/. Downloaded 2026-11-28
+- `47-tucanae`: NASA Image and Video Library `hubble-catches-stellar-exodus-in-action_17644845341_o`, https://images.nasa.gov/details/hubble-catches-stellar-exodus-in-action_17644845341_o
+  - https://images-assets.nasa.gov/image/hubble-catches-stellar-exodus-in-action_17644845341_o/hubble-catches-stellar-exodus-in-action_17644845341_o~large.jpg -> `nasa-photos/47-tucanae.jpg` (1156465 bytes, sha256 `1cf4c3ac880e3d66a5504cd62ef95706a4c7f4ca7c86f4b422dd11e4cb2957df`)
+  - Credit: NASA, ESA, and H. Richer and J. Heyl (University of British Columbia, Vancouver, Canada); acknowledgement: J. Mack (STScI) and G. Piotto (University of Padova, Italy)
+  - Licence: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/. Downloaded 2026-11-28
+- `m13`: NOIRLab `noao-m13kpno4m`, https://noirlab.edu/public/images/noao-m13kpno4m/
+  - https://storage.noirlab.edu/media/archives/images/screen/noao-m13kpno4m.jpg -> `other-photos/m13.jpg` (420930 bytes, sha256 `eae279ca9eb386404edc577ec7c88956c880807c228f4aa105ac14e848b458d9`)
+  - Credit: T.A. Rector (University of Alaska Anchorage) and H. Schweiker (WIYN and NOIRLab/NSF/AURA)
+  - Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0. Downloaded 2026-11-28
+- `hyades`: NOIRLab `noirlab2018e`, https://noirlab.edu/public/images/noirlab2018e/
+  - https://storage.noirlab.edu/media/archives/images/screen/noirlab2018e.jpg -> `other-photos/hyades.jpg` (162713 bytes, sha256 `7305d376b2333309d625a113d274b3ffcc440928ed745e7a7f2ba39990dd882b`)
+  - Credit: NOIRLab/NSF/AURA/Digitized Sky Survey 2
+  - Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0. Downloaded 2026-11-28
+- `beehive`: NOIRLab `noao-m44bash`, https://noirlab.edu/public/images/noao-m44bash/
+  - https://storage.noirlab.edu/media/archives/images/large/noao-m44bash.jpg -> `other-photos/beehive.jpg` (498998 bytes, sha256 `4972273c1519364766656d7469996e20a4de1657184a8d17fac86b497b154eec`)
+  - Credit: KPNO/NOIRLab/NSF/AURA/Tom Bash and John Fox/Adam Block
+  - Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0. Downloaded 2026-11-28
+- `double-cluster`: NOIRLab `noao-hcper`, https://noirlab.edu/public/images/noao-hcper/
+  - https://storage.noirlab.edu/media/archives/images/large/noao-hcper.jpg -> `other-photos/double-cluster.jpg` (5814431 bytes, sha256 `8458277f7b7d25e65eaefb6bfa921950c6441e546c601a3bfc62124a861c5062`)
+  - Credit: N.A.Sharp/NOIRLab/NSF/AURA
+  - Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0. Downloaded 2026-11-28
+- `jewel-box`: NOIRLab `noao-6053`, https://noirlab.edu/public/images/noao-6053/
+  - https://storage.noirlab.edu/media/archives/images/large/noao-6053.jpg -> `other-photos/jewel-box.jpg` (391730 bytes, sha256 `eed401fb4afd778fbaa91847545044f28f929c81e10559c3f2f22c9484664c3c`)
+  - Credit: NOIRLab/NSF/AURA
+  - Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0. Downloaded 2026-11-28
+- `albireo`: Wikimedia Commons `File:Albireo Killarney Provincial Park Observatory.jpg`, https://commons.wikimedia.org/wiki/File:Albireo_Killarney_Provincial_Park_Observatory.jpg
+  - https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Albireo_Killarney_Provincial_Park_Observatory.jpg/1920px-Albireo_Killarney_Provincial_Park_Observatory.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail -> `other-photos/albireo.jpg` (16951 bytes, sha256 `2930c05537e572b4eabe16532af00cafa2b1b763499189e2d084e0726cd31438`)
+  - Credit: Brucewaters (Own work)
+  - Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0. Downloaded 2026-11-28
+- `mizar`: Wikimedia Commons `File:Mizar and Alcor.png`, https://commons.wikimedia.org/wiki/File:Mizar_and_Alcor.png
+  - https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/Mizar_and_Alcor.png/1920px-Mizar_and_Alcor.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail -> `other-photos/mizar.png` (3036760 bytes, sha256 `4dda83c405cc286180ca429af3bb141398b90c656555e0344931314129ca72f1`)
+  - Credit: Chuck Ayoub (Own work)
+  - Licence: CC0, http://creativecommons.org/publicdomain/zero/1.0/deed.en. Downloaded 2026-11-28
+- `epsilon-lyrae`: Wikimedia Commons `File:Epsilon Lyrae the double-double.jpg`, https://commons.wikimedia.org/wiki/File:Epsilon_Lyrae_the_double-double.jpg
+  - https://upload.wikimedia.org/wikipedia/commons/3/35/Epsilon_Lyrae_the_double-double.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled -> `other-photos/epsilon-lyrae.jpg` (5370 bytes, sha256 `919332137ff1d8fe4d1c8fdf9511278d0bbe2d05037e7025f3330caecaf33bb1`)
+  - Credit: Nikolay Nikolov (Own work)
+  - Licence: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0. Downloaded 2026-11-28
