@@ -69,6 +69,8 @@ npm run serve:dist   # dist/ 를 _headers 의 보안 머리글과 함께 띄운�
 
 어떤 장비로 무엇이 어디까지 보이는지의 규칙과 표는 [docs/observing-reference.md](docs/observing-reference.md)에 있다.
 
+**실제 사진 보기.** 대상 시트와 관측 화면에 "실제 사진 보기" 단추가 있는 대상이 있다: 오리온 대성운, 고리성운, 석호성운, 용골자리 성운, 플레이아데스, 오메가 센타우리, 큰부리새자리 47, M13, 히아데스, 벌집성단, 이중성단, 보석상자성단, 알비레오, 미자르와 알코르, 거문고자리 엡실론(15개). 누르면 우주 망원경이나 천문대, 별지기가 찍은 실제 사진(NASA, NOIRLab, 위키미디어 공용에서 받은 것)이 대화 상자로 열리고, 사진 아래에 크레딧, 조건, 바꾼 것이 늘 보인다. 망원경으로 눈을 대고 보는 모습과는 다르다는 말도 함께 나온다. 사진은 단추를 눌렀을 때 처음 받는다(처음 불러오는 용량에 들지 않는다). 알마크, 남십자자리 알파, 달, 행성, 은하는 사진이 없어 단추가 나오지 않는다. 출처와 조건은 [ATTRIBUTION.md](ATTRIBUTION.md)의 "실제 사진" 절과 `public/data/photos/LICENSE.md`에 있다.
+
 ## 도감, 비교, 미션
 
 위 오른쪽 판의 "메뉴"에 도감, 하늘 비교, 미션이 있다. 별자리 선, 별자리 이름, 별자리 그림, "올려다보면 하늘 보기"의 켜고 끄기도 메뉴 안에 있다. 처음에는 별자리 선과 이름이 켜져 있고 그림은 꺼져 있다. 표시 설정은 기기에 저장하지 않고, 도감의 기록에는 그때의 표시 설정이 함께 남는다(그림은 켰을 때만 적힌다).
@@ -112,6 +114,7 @@ node tools/fetch-horizons.mjs                # 시험 기준값(JPL Horizons) ->
 node tools/fetch-horizons-phase3.mjs         # 토성 북극·목성 위성·천왕성/해왕성 기준값(JPL Horizons) -> tests/fixtures/horizons-phase3.v1.json
 node tools/build-moon-map.mjs --fetch        # 달 표면 밝기 격자(NASA SVS CGI Moon Kit) -> src/observe/moon-map.v1.json
 node tools/build-constellation-art.mjs --fetch  # 별자리 그림(원본 그대로)과 정렬 자료 -> public/data/art/, constellation-art.v1.json
+node tools/build-photos.mjs                  # 실제 사진 15장(손으로 받은 원본에서, cwebp 필요) -> public/data/photos/, src/photos/photos.generated.json
 ```
 
 - `--fetch`를 빼면 이미 `data-src/`에 있는 원본으로만 다시 만든다.
@@ -119,6 +122,7 @@ node tools/build-constellation-art.mjs --fetch  # 별자리 그림(원본 그대
 - `fetch-horizons.mjs --parse-only`는 이미 받은 응답만 다시 해석한다. 앱과 자동 테스트는 Horizons를 호출하지 않는다.
 - `build-constellation-art.mjs`는 `data-src/`의 원본 그림 85개를 `tools/constellation-art-hashes.json`의 SHA-256과 대조하고, 검토표(`tools/constellation-art-review.json`)를 통과한 그림만 `public/data/art/`에 그대로 복사한다. 그 폴더는 먼저 비운다. 별 좌표는 `hyg_v44.csv.gz`에서 읽으므로 `build-stars.mjs`처럼 `data-src/`에 HYG 파일이 있어야 한다.
 - 고정한 해시를 다시 쓰는 것은 검증과 따로다. `node tools/build-constellation-art.mjs --hash`는 `data-src/`의 그림과 고정한 커밋이 지금의 고정값과 달라지는 것(바뀐 해시, 새 파일, 사라진 파일, 바뀐 커밋)을 찍는다. 달라지는 것이 없으면 아무것도 쓰지 않고 종료 코드 0으로 끝난다. 달라지는 것이 있으면 파일을 쓰지 않고 종료 코드 1로 끝난다. 원본을 고정한 커밋의 것과 대조해 확인한 뒤에만 `--hash --i-verified-upstream`을 함께 주어 다시 쓴다(종료 코드 0). 일반 빌드는 해시를 확인만 하고 쓰지 않는다. 배포 점검(`npm run check:release`)은 `dist`의 그림을 이 해시와 바이트로 대조한다.
+- `build-photos.mjs`는 `data-src/nasa-photos/`와 `data-src/other-photos/`의 원본을 받은 기록(`downloaded*.json`)과 `tools/photo-hashes.json`의 SHA-256에 대조하고, 크레딧은 두 `SOURCES.md`의 표에서 글자 그대로 옮긴다. 만든 파일의 SHA-256도 고정되어 있어 달라지면 멈춘다(`--pin`으로만 다시 쓴다). `PATH`에 `cwebp`가 없으면 설치하라고 말하고 멈춘다. 원본은 내려받기 기능이 없어 `data-src/README.md`의 주소에서 손으로 받는다.
 - 은하수 그림 `public/data/milky-way.jpg`는 스크립트 없이 직접 넣은 파일이다. 출처는 `ATTRIBUTION.md`에 있다.
 
 ## 자료 출처
@@ -134,6 +138,7 @@ node tools/build-constellation-art.mjs --fetch  # 별자리 그림(원본 그대
 - 별 목록과 별자리 선, 별자리 한국어 이름은 CC BY-SA이다. 이 자료를 가져다 쓰면 같은 조건으로 공개해야 한다.
 - 은하수 그림은 NASA 자료로 공공 저작물이다. 크레디트 요청이 있다.
 - 별자리 그림(`public/data/art/`)은 Stellarium 스카이컬처 저장소의 원본 파일 그대로이다. 원본 문구와 조건은 `public/data/art/LICENSE.md`와 ATTRIBUTION.md에 있다.
+- 실제 사진(`public/data/photos/`)은 사진마다 조건이 다르다: NASA 사진은 NASA의 이미지 사용 지침, NOIRLab 사진과 알비레오는 CC BY 4.0, 미자르와 알코르는 CC0, 거문고자리 엡실론은 CC BY-SA 4.0(받은 파일 그대로)이다. 크레딧과 조건 주소는 ATTRIBUTION.md와 `public/data/photos/LICENSE.md`에 있다.
 - 한글 픽셀 글꼴 Galmuri11(`public/fonts/Galmuri11.woff2`)은 원본 저장소(quiple/galmuri, 태그 v2.40.4)의 웹 글꼴 파일을 고치지 않고 그대로 싣는다. 조건은 SIL Open Font License 1.1이고, 원문은 `public/fonts/LICENSE.md`에 있다. 글꼴을 불러오지 못하면 기기의 글꼴로 보인다.
 
 출처와 조건은 [ATTRIBUTION.md](ATTRIBUTION.md)와 각 데이터 파일에 적는다.

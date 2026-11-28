@@ -1,5 +1,5 @@
 // Release check on a built dist/ (it does not build: run `npm run build` first). Text only; it never opens a network connection.
-// Checks: (1) first-load size within the budget (reuses tools/measure-initial-load.mjs), (2) dist/data/art holds exactly the included illustrations byte for byte (names == alignment items == review, SHA-256 == pinned), no original's bytes and no unlisted image anywhere in dist, (3) no external address in a request position (html src/href, css url()/@import, string-literal argument of
+// Checks: (1) first-load size within the budget (reuses tools/measure-initial-load.mjs), (2) dist/data/art holds exactly the included illustrations byte for byte (names == alignment items == review, SHA-256 == pinned), no original's bytes and no unlisted image anywhere in dist, dist/data/photos holds exactly the photos pinned in tools/photo-hashes.json (== the photo list) byte for byte, (3) no external address in a request position (html src/href, css url()/@import, string-literal argument of
 // fetch/import/new Worker/XMLHttpRequest.open/sendBeacon/WebSocket/EventSource in js), (4) every address that is only text is on the
 // allow list built from the source documents and the generated data, (5) no personal path or local address in any text file,
 // (6) the CSP meta is in index.html, agrees with dist/_headers, and there is no inline script, (7) dist/THIRD-PARTY-LICENSES.txt names every runtime dependency with its installed version, holds each licence text byte for byte as installed, and every section in it has the four parts of an MIT notice and the SHA-256 pinned for the installed version.
@@ -188,6 +188,46 @@ export function checkImages(dist, root = ROOT, pins) {
       out.push(allowed.has(name) ? `images: ${name} differs from the tracked image of public/` : `images: ${name} is an image that is not a tracked image of public/`);
     }
   }
+  return out;
+}
+
+/**
+ * dist/data/photos must hold exactly the photos pinned in tools/photo-hashes.json (files), byte for byte, and LICENSE.md;
+ * no sub-folders, no other file. The photo list the app imports (src/photos/photos.generated.json) must name the same files.
+ */
+export function checkPhotos(dist, root = ROOT, pins) {
+  let want;
+  try {
+    want = (pins ?? readJson(path.join(root, 'tools/photo-hashes.json'))).files;
+    if (!want || typeof want !== 'object') throw new Error('no "files" in it');
+  } catch (e) {
+    return [`photos: cannot read the pinned hashes in tools/photo-hashes.json (${e.message})`];
+  }
+  const out = [];
+  const pinned = Object.keys(want);
+  let listed = [];
+  try {
+    listed = readJson(path.join(root, 'src/photos/photos.generated.json')).items.map((i) => i.file);
+  } catch (e) {
+    out.push(`photos: cannot read the photo list src/photos/photos.generated.json (${e.message})`);
+  }
+  for (const f of listed) if (!pinned.includes(f)) out.push(`photos: ${f} is in the photo list but has no pinned hash`);
+  for (const f of pinned) if (!listed.includes(f)) out.push(`photos: ${f} is pinned but not in the photo list`);
+  const dir = path.join(dist, 'data/photos');
+  if (!fs.existsSync(dir)) return [...out, 'photos: dist/data/photos is missing'];
+  const have = [];
+  let licence = false;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) out.push(`photos: data/photos/${e.name} is a folder (no sub-folders are allowed)`);
+    else if (e.name === 'LICENSE.md') licence = true;
+    else have.push(e.name);
+  }
+  if (!licence) out.push('photos: data/photos/LICENSE.md is missing');
+  for (const f of have) {
+    if (!(f in want)) out.push(`photos: data/photos/${f} is not a pinned photo`);
+    else if (sha256(fs.readFileSync(path.join(dir, f))) !== want[f]) out.push(`photos: data/photos/${f} differs from its pinned hash`);
+  }
+  for (const f of pinned) if (!have.includes(f)) out.push(`photos: data/photos/${f} is pinned but not in dist`);
   return out;
 }
 
@@ -464,6 +504,7 @@ export function checkRelease(dist, { root = ROOT, allowedUrls } = {}) {
     ...checkBudget(dist),
     ...checkArt(dist, root),
     ...checkImages(dist, root),
+    ...checkPhotos(dist, root),
     ...checkFont(dist, root),
     ...checkRequestUrls(dist),
     ...checkTextUrls(dist, allowed),
@@ -487,5 +528,5 @@ if (isMain) {
     for (const f of failures) console.error(`  - ${f}`);
     process.exit(1);
   }
-  console.log('release check passed: budget, illustration and image bytes, font, request addresses, text addresses, personal/local patterns, headers, licence notices.');
+  console.log('release check passed: budget, illustration, photo and image bytes, font, request addresses, text addresses, personal/local patterns, headers, licence notices.');
 }

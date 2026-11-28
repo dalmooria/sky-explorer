@@ -16,6 +16,7 @@ import {
   checkTextUrls,
   isAllowedTextUrl,
   checkLicenses,
+  checkPhotos,
   loadAllowedUrls,
   noticeSectionProblems,
 } from './check-release.mjs';
@@ -37,6 +38,8 @@ const ART = { 'aquila.webp': webp('aquila'), 'ara.webp': webp('ara') };
 /** Stand-in for an excluded original (its hash is pinned in the fake root). */
 const ORION = webp('orion-original');
 const FONT = Buffer.from('f'.repeat(100));
+/** Stand-ins for the real photos (their hashes are pinned in the fake root's tools/photo-hashes.json). */
+const PHOTOS = { 'm13.webp': webp('m13-photo'), 'epsilon-lyrae.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]) };
 // Stand-in notices (the real texts are not retyped anywhere; these only have the shape the tool looks for).
 // They carry the four parts the tool requires of every MIT notice (missingMitParts), each as a short test phrase.
 const FAKE_THREE = 'The MIT License\n\nCopyright (c) test authors\n\nPermission is hereby granted, free of charge, to any person.\n\nThe above copyright notice and this permission notice shall be included, test.\n\nTHE SOFTWARE IS PROVIDED "AS IS", test.\n';
@@ -65,6 +68,8 @@ function fakeDist(files = {}) {
   const hashes = { files: { 'aquila.webp': sha(ART['aquila.webp']), 'ara.webp': sha(ART['ara.webp']), 'orion.webp': sha(ORION) } };
   put(root, 'tools/constellation-art-review.json', JSON.stringify(review));
   put(root, 'tools/constellation-art-hashes.json', JSON.stringify(hashes));
+  put(root, 'tools/photo-hashes.json', JSON.stringify({ tool: { cwebp: 'test' }, originals: {}, files: Object.fromEntries(Object.entries(PHOTOS).map(([n, b]) => [n, sha(b)])) }));
+  put(root, 'src/photos/photos.generated.json', JSON.stringify({ items: Object.keys(PHOTOS).map((file) => ({ file })) }));
   const publicFiles = {
     'data/milky-way.jpg': 'x'.repeat(100),
     'data/art/aquila.webp': ART['aquila.webp'],
@@ -72,6 +77,9 @@ function fakeDist(files = {}) {
     'data/art/LICENSE.md': 'licence',
     'fonts/Galmuri11.woff2': FONT,
     'fonts/LICENSE.md': `- SHA-256: \`${sha(FONT)}\`\n`,
+    'data/photos/m13.webp': PHOTOS['m13.webp'],
+    'data/photos/epsilon-lyrae.jpg': PHOTOS['epsilon-lyrae.jpg'],
+    'data/photos/LICENSE.md': 'photo licences 2026-11-28',
   };
   for (const [f, c] of Object.entries(publicFiles)) put(root, `public/${f}`, c);
   put(root, 'package.json', JSON.stringify({ dependencies: { three: '^1.0.0', 'astronomy-engine': '2.0.0' } }));
@@ -228,6 +236,53 @@ describe('checkArt and checkImages (bytes, not names)', () => {
   it('the allow list is the public tree: an image at the same path with the same bytes passes', () => {
     const d = fakeDist();
     expect(checkImages(d, rootOf(d))).toEqual([]);
+  });
+});
+
+describe('checkPhotos: dist/data/photos holds exactly the pinned photos, byte for byte', () => {
+  const photos = (files) => {
+    const d = fakeDist(files);
+    return checkPhotos(d, rootOf(d)).join('\n');
+  };
+  it('passes the good fake dist', () => {
+    expect(photos({})).toBe('');
+  });
+  it('fails on a missing photo', () => {
+    expect(photos({ 'data/photos/m13.webp': null })).toMatch(/photos: .*m13\.webp/);
+  });
+  it('fails on a photo with other bytes than its pin (a re-encoded or swapped file)', () => {
+    expect(photos({ 'data/photos/m13.webp': webp('other') })).toMatch(/m13\.webp.*pinned/);
+    expect(photos({ 'data/photos/m13.webp': PHOTOS['epsilon-lyrae.jpg'] })).toMatch(/m13\.webp/);
+  });
+  it('fails on an extra file, a sub-folder or a missing LICENSE.md', () => {
+    expect(photos({ 'data/photos/extra.webp': webp('x') })).toMatch(/extra\.webp/);
+    expect(photos({ 'data/photos/x/m13.webp': PHOTOS['m13.webp'] })).toMatch(/data\/photos\/x/);
+    expect(photos({ 'data/photos/LICENSE.md': null })).toMatch(/LICENSE\.md/);
+  });
+  it('fails when the folder is missing', () => {
+    const d = fakeDist();
+    fs.rmSync(path.join(d, 'data/photos'), { recursive: true });
+    expect(checkPhotos(d, rootOf(d)).join('\n')).toMatch(/data\/photos/);
+  });
+  it('fails when the photo list and the pins name different files', () => {
+    const d = fakeDist();
+    fs.writeFileSync(path.join(rootOf(d), 'src/photos/photos.generated.json'), JSON.stringify({ items: [{ file: 'm13.webp' }] }));
+    expect(checkPhotos(d, rootOf(d)).join('\n')).toMatch(/epsilon-lyrae\.jpg/);
+  });
+  it('fails when the pins cannot be read', () => {
+    const d = fakeDist();
+    fs.rmSync(path.join(rootOf(d), 'tools/photo-hashes.json'));
+    expect(checkPhotos(d, rootOf(d)).join('\n')).toMatch(/photo-hashes\.json/);
+  });
+  it('runs through checkRelease', () => {
+    const d = fakeDist({ 'data/photos/m13.webp': webp('other') });
+    expect(checkRelease(d, { root: rootOf(d), allowedUrls: allowed }).failures.join('\n')).toMatch(/photos: /);
+  });
+  it('the real tracked photos pass with the real pins and the real list', () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'check-release-photos-'));
+    made.push(d);
+    fs.cpSync(path.join(ROOT, 'public/data/photos'), path.join(d, 'data/photos'), { recursive: true });
+    expect(checkPhotos(d, ROOT)).toEqual([]);
   });
 });
 

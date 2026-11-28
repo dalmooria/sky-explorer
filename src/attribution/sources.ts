@@ -1,6 +1,11 @@
 // 자료 출처 화면의 자료. author, licence, urls, checked 는 ATTRIBUTION.md 의 그 줄에서 글자 그대로 옮긴 것이다
 // (sources.test.ts 가 파일을 읽어 맞춰 본다). 사용 조건을 기억으로 쓰지 않는다.
 // nameKo 와 changesKo 는 이 앱이 쓴 짧은 설명이고, 줄에 적힌 것만 풀어 썼다.
+// 실제 사진(맨 끝의 photo-* 항목)은 사진 목록(src/photos/photos.generated.json)에서 만든다: ATTRIBUTION.md 의 "실제 사진" 절도
+// 같은 목록에서 tools/build-photos.mjs 가 쓰므로 크레딧을 두 번 적지 않는다(sources.test.ts 가 맞춰 본다).
+import { licenceText, PHOTOS, type Photo } from '../photos/photos';
+import { targetById } from '../targets/targets';
+
 export interface Source {
   id: string;
   nameKo: string;
@@ -16,6 +21,25 @@ const HYG = 'https://codeberg.org/astronexus/hyg/src/commit/53e3df311869e813ace5
 const NE_TERMS = 'https://www.naturalearthdata.com/about/terms-of-use/';
 const STELLARIUM = 'https://github.com/Stellarium/stellarium-skycultures';
 const SKYCULTURE = '2d80ce70984c14bba7da2d31a0f9b27e292861c9';
+
+/** 사진 목록의 "바꾼 것"을 화면의 문장으로. */
+const PHOTO_CHANGE_KO: Record<string, string> = {
+  '크기를 줄이고 WebP로 바꿈': '크기를 줄이고 WebP로 바꿨어.',
+  'WebP로 바꿈': 'WebP로 바꿨어. 크기는 그대로야.',
+  '바꾸지 않음': '바꾸지 않았어.',
+};
+
+function photoSource(p: Photo): Source {
+  return {
+    id: `photo-${p.targetId}`,
+    nameKo: `실제 사진: ${targetById(p.targetId)?.nameKo ?? p.targetId}`,
+    author: p.credit,
+    licence: licenceText(p),
+    urls: [p.pageUrl, p.licenceUrl, ...(p.termsUrl ? [p.termsUrl] : [])],
+    changesKo: PHOTO_CHANGE_KO[p.changeKo] ?? p.changeKo,
+    checked: p.fetched,
+  };
+}
 
 export const SOURCES: readonly Source[] = [
   {
@@ -198,6 +222,7 @@ export const SOURCES: readonly Source[] = [
     changesKo: '글을 앱에 싣지 않고 출처 주소만 밝혀 뒀어.',
     checked: '2026-11-21',
   },
+  ...PHOTOS.map(photoSource),
 ];
 
 /** ATTRIBUTION.md 에는 있지만 화면에 넣지 않는 줄의 id. */

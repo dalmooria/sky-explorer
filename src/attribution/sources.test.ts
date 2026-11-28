@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import attribution from '../../ATTRIBUTION.md?raw';
 import artData from '../../public/data/constellation-art.v1.json';
+import { PHOTOS } from '../photos/photos';
+import { targetById } from '../targets/targets';
 import { DARK_SKY_NOTICE_TEXT, NOT_IN_APP, NOTES_KO, SOURCES } from './sources';
 
 /** ATTRIBUTION.md 의 표의 줄(머리줄과 구분줄은 뺀다)과 그 줄의 id. */
@@ -98,5 +100,52 @@ describe('ATTRIBUTION.md ↔ SOURCES', () => {
       '여기는 불빛이 없는 아주 어두운 곳의 하늘이야. 도시에서는 별이 이만큼 많이 보이지 않아.',
     ]);
     expect(NOTES_KO.at(-1)).toBe(DARK_SKY_NOTICE_TEXT);
+  });
+});
+
+describe('real photos in ATTRIBUTION.md and on the sources screen', () => {
+  const photoSources = SOURCES.filter((s) => s.id.startsWith('photo-'));
+  test('one sources-screen item and one ATTRIBUTION.md row per photo, in the order of the photo list', () => {
+    expect(photoSources.map((s) => s.id)).toEqual(PHOTOS.map((p) => `photo-${p.targetId}`));
+    for (const p of PHOTOS) expect(rowOf(`photo-${p.targetId}`), p.targetId).toBeDefined();
+  });
+  test('the rows sit in their own "실제 사진" section, between the tool markers', () => {
+    const start = attribution.indexOf('## 실제 사진\n');
+    const a = attribution.indexOf('<!-- photos:start');
+    const b = attribution.indexOf('<!-- photos:end -->');
+    expect(start).toBeGreaterThan(0);
+    expect(a).toBeGreaterThan(start);
+    expect(b).toBeGreaterThan(a);
+    for (const p of PHOTOS) {
+      const i = attribution.indexOf(`<!-- id: photo-${p.targetId} -->`);
+      expect(i > a && i < b, p.targetId).toBe(true);
+    }
+  });
+  test.each(PHOTOS.map((p) => [p.targetId, p] as const))('%s: the row and the item carry the credit as is, the licence with its address, the page, the file and the date', (id, p) => {
+    const s = SOURCES.find((x) => x.id === `photo-${id}`)!;
+    const cells = cellsOf(`photo-${id}`);
+    expect(s.nameKo).toBe(`실제 사진: ${targetById(id)!.nameKo}`);
+    expect(cells[0]).toContain(s.nameKo);
+    expect(cells[0]).toContain(`public/data/photos/${p.file}`);
+    expect(s.author).toBe(p.credit);
+    expect(cells[1]).toBe(p.credit);
+    expect(s.licence).toBe(`${p.licence} (${p.licenceUrl})`);
+    expect(cells[3]).toContain(p.pageUrl);
+    if (p.termsUrl) expect(cells[3]).toContain(p.termsUrl);
+    expect(s.urls).toEqual([p.pageUrl, p.licenceUrl, ...(p.termsUrl ? [p.termsUrl] : [])]);
+    expect(cells[4].startsWith(p.changeKo === '바꾸지 않음' ? '없음. 바꾸지 않음' : p.changeKo)).toBe(true);
+    expect(cells[5]).toBe('2026-11-28');
+    expect(s.checked).toBe('2026-11-28');
+  });
+  test('changesKo says in a sentence what changed', () => {
+    const want: Record<string, string> = { '크기를 줄이고 WebP로 바꿈': '크기를 줄이고 WebP로 바꿨어.', 'WebP로 바꿈': 'WebP로 바꿨어. 크기는 그대로야.', '바꾸지 않음': '바꾸지 않았어.' };
+    for (const p of PHOTOS) expect(SOURCES.find((x) => x.id === `photo-${p.targetId}`)!.changesKo).toBe(want[p.changeKo]);
+  });
+  test('the section quotes the terms and states that no logo is used and no endorsement is meant', () => {
+    const sec = attribution.slice(attribution.indexOf('## 실제 사진\n'));
+    expect(sec).toContain('"NASA should be acknowledged as the source of the material."');
+    expect(sec).toContain('https://noirlab.edu/public/copyright/');
+    expect(sec).toContain('로고는 쓰지 않는다');
+    expect(sec).toContain('보증한다는 뜻이 아니다');
   });
 });
