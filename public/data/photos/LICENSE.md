@@ -1,6 +1,6 @@
 # Real photographs: sources and licences
 
-- Downloaded on 2026-11-28. Credits are copied character for character from the source pages, as recorded when they were downloaded.
+- Downloaded on 2026-11-28. Credits are copied character for character from the download notes (`SOURCES.md`), which recorded the credit of each source page when the file was downloaded.
 - 14 files were converted to WebP with cwebp 1.6.0 (quality 80); those with a long side over 1280 px were resized to 1280 px. 1 file is the downloaded file, byte for byte. The SHA-256 of every file here is in `tools/photo-hashes.json`.
 - No logo of NASA, ESA or NOIRLab is used. Showing these photographs does not mean that these organisations or the photographers endorse this app.
 - The licence texts are not copied here. Each licence is named with its address.

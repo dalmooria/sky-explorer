@@ -269,7 +269,7 @@ export function attributionSection(m, quotes, nameOf, cwebpVersion) {
   return [
     START_MARK,
     '',
-    `"실제 사진 보기" 화면의 사진 ${m.items.length}장(\`public/data/photos/\`, 사용 조건 정리는 \`public/data/photos/LICENSE.md\`). ${FETCHED}에 받았다. 크레딧은 받은 곳의 자료 페이지에 적힌 글자 그대로 옮겼다(줄이거나 고치거나 번역하지 않았다). NASA, ESA, NOIRLab의 로고는 쓰지 않는다. 이 사진들을 실은 것은 이 기관들이나 찍은 사람이 이 앱을 보증한다는 뜻이 아니다. 파일의 SHA-256은 \`tools/photo-hashes.json\`에 있다.`,
+    `"실제 사진 보기" 화면의 사진 ${m.items.length}장(\`public/data/photos/\`, 사용 조건 정리는 \`public/data/photos/LICENSE.md\`). ${FETCHED}에 받았다. 크레딧은 받을 때 자료 페이지에서 옮겨 적어 둔 기록(\`SOURCES.md\`)의 글자 그대로 옮겼다(줄이거나 고치거나 번역하지 않았다). NASA, ESA, NOIRLab의 로고는 쓰지 않는다. 이 사진들을 실은 것은 이 기관들이나 찍은 사람이 이 앱을 보증한다는 뜻이 아니다. 파일의 SHA-256은 \`tools/photo-hashes.json\`에 있다.`,
     '',
     '사용 조건의 요지(받은 날에 조건 페이지에서 읽고 따옴표로 옮겨 둔 원문만 인용한다):',
     '',
@@ -298,7 +298,7 @@ export function licenceText(m, quotes, cwebpVersion) {
   const out = [
     '# Real photographs: sources and licences',
     '',
-    `- Downloaded on ${FETCHED}. Credits are copied character for character from the source pages, as recorded when they were downloaded.`,
+    `- Downloaded on ${FETCHED}. Credits are copied character for character from the download notes (\`SOURCES.md\`), which recorded the credit of each source page when the file was downloaded.`,
     `- ${m.items.filter((i) => i.changeKo !== CHANGE.none).length} files were converted to WebP with cwebp ${cwebpVersion} (quality ${QUALITY}); those with a long side over ${MAX_SIDE} px were resized to ${MAX_SIDE} px. ${m.items.filter((i) => i.changeKo === CHANGE.none).length} file is the downloaded file, byte for byte. The SHA-256 of every file here is in \`tools/photo-hashes.json\`.`,
     '- No logo of NASA, ESA or NOIRLab is used. Showing these photographs does not mean that these organisations or the photographers endorse this app.',
     '- The licence texts are not copied here. Each licence is named with its address.',

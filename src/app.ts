@@ -493,7 +493,11 @@ export function createApp(deps: AppDeps): App {
     onOpenMap: () => map.open(),
     ...(deps.sky ? { onSkyCompare: (subject: { type: 'target'; id: string }) => startSkyCompare('sameSubject', subject) } : {}),
     // 사진 화면이 열리면 조율자가 시트를 닫는다. 사용자가 사진을 닫으면 그 대상의 시트를 다시 열고 초점을 단추로(다른 것이 열려 있지 않을 때만).
-    onRealPhoto: (id, back) => photoViewer.open(id, { returnFocus: () => (ov.isOpen() ? canvas.focus() : back()) }),
+    // 하늘 비교의 "처음" 정지 화면이 하늘을 덮고 있으면 하늘을 누를 때처럼 시트를 열지 않는다.
+    onRealPhoto: (id, back) =>
+      photoViewer.open(id, {
+        returnFocus: () => (ov.isOpen() || (skyCompare?.active() && skyCompare.layout() === 'alternate' && skyCompare.showing() === 'frozen') ? canvas.focus() : back()),
+      }),
     returnFocus: () => canvas, // 닫으면 초점이 <body> 로 떨어지지 않게 캔버스로
   });
   sheet = targetSheet;

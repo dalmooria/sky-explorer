@@ -29,7 +29,7 @@
 
 <!-- photos:start (tools/build-photos.mjs 가 이 표시 사이를 다시 쓴다) -->
 
-"실제 사진 보기" 화면의 사진 15장(`public/data/photos/`, 사용 조건 정리는 `public/data/photos/LICENSE.md`). 2026-11-28에 받았다. 크레딧은 받은 곳의 자료 페이지에 적힌 글자 그대로 옮겼다(줄이거나 고치거나 번역하지 않았다). NASA, ESA, NOIRLab의 로고는 쓰지 않는다. 이 사진들을 실은 것은 이 기관들이나 찍은 사람이 이 앱을 보증한다는 뜻이 아니다. 파일의 SHA-256은 `tools/photo-hashes.json`에 있다.
+"실제 사진 보기" 화면의 사진 15장(`public/data/photos/`, 사용 조건 정리는 `public/data/photos/LICENSE.md`). 2026-11-28에 받았다. 크레딧은 받을 때 자료 페이지에서 옮겨 적어 둔 기록(`SOURCES.md`)의 글자 그대로 옮겼다(줄이거나 고치거나 번역하지 않았다). NASA, ESA, NOIRLab의 로고는 쓰지 않는다. 이 사진들을 실은 것은 이 기관들이나 찍은 사람이 이 앱을 보증한다는 뜻이 아니다. 파일의 SHA-256은 `tools/photo-hashes.json`에 있다.
 
 사용 조건의 요지(받은 날에 조건 페이지에서 읽고 따옴표로 옮겨 둔 원문만 인용한다):
 

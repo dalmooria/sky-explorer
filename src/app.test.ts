@@ -5446,6 +5446,18 @@ describe('createApp: real photos', () => {
     expect(fake.scene.setRendering.mock.calls.length).toBe(renderingCalls);
   });
 
+  test('with the date picker open under it, one Escape closes the photo (the picker is inert under the modal)', () => {
+    tapTarget('pleiades');
+    click(byText('관측', q('.target-sheet')));
+    click(q('.ctl-date'));
+    expect(app.controls.datePickerOpen()).toBe(true);
+    click(byText('실제 사진 보기', q('.observe-screen')));
+    expect(viewerShown()).toBe(true);
+    escape();
+    expect(viewerShown()).toBe(false);
+    expect(app.observeScreen.isOpen()).toBe(true);
+  });
+
   test('while the photo is open the menu does not open (like the location dialog)', () => {
     tapTarget('pleiades');
     click(byText('실제 사진 보기', q('.target-sheet')));
