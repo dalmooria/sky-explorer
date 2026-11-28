@@ -7,6 +7,7 @@ import { DRAWERS, ZOOM_STEPS, type DrawInput, type Note, type NoteRole, type Zoo
 import { planEyepiece, renderEyepiece, type EyepieceInput, type EyepieceResult } from '../observe/render-eyepiece';
 import { equipmentLabel, type ImageOrientation } from '../optics/equipment';
 import { EYE_PUPIL_MM, opticsOf, type Basis, type OpticsResult } from '../optics/optics';
+import { PHOTO_BUTTON, photoFor } from '../photos/photos';
 import type { Conditions, ConditionStore } from '../state/conditions';
 import { instantToLocal } from '../time/zoned';
 import { SUN_WARNING } from '../targets/descriptions.ko';
@@ -127,6 +128,11 @@ export interface ObserveScreenDeps {
    * 단추는 그린 장면이 있고 대상이 정해져 있을 때만 켜진다(대상이 안 보여도 켜진다: 다른 장비로는 보일 수 있다).
    */
   onCompareEquipment?(snapshot: ObserveSnapshot): void;
+  /**
+   * "실제 사진 보기". 주면 단추 줄의 마지막에 단추가 생기고, 사진이 있는 대상일 때만 보인다. 앱은 사진 화면(modal)을 연다:
+   * 이 화면 위에 뜨므로 이 화면은 열린 채다. 함께 넘기는 returnFocus 는 초점을 이 단추로 돌린다(사용자가 사진 화면을 닫았을 때 부른다).
+   */
+  onRealPhoto?(targetId: string, returnFocus: () => void): void;
 }
 
 const placeKey = (p: Place) => `${p.id}|${p.latDeg}|${p.lonDeg}|${p.timeZone}`;
@@ -362,6 +368,16 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     else buttons.append(compareBtn);
   }
 
+  // 실제 사진 보기: 단추 줄의 마지막 단추(기록의 안내와 알림 줄 앞). 사진이 없는 대상이면 숨는다(render 가 정한다).
+  let photoBtn: HTMLButtonElement | null = null;
+  if (deps.onRealPhoto) {
+    photoBtn = button('ctl-btn os-photo-btn', PHOTO_BUTTON);
+    photoBtn.hidden = true;
+    const before = compareBtn ?? recordBtn;
+    if (before) before.after(photoBtn);
+    else buttons.append(photoBtn);
+  }
+
   const scroll = div('os-scroll');
   const p = (cls: string) => {
     const el = document.createElement('p');
@@ -473,7 +489,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
   let layoutSignature: string | null = null;
   let layoutDirty = true;
   function layoutKey(): string {
-    const parts: string[] = [nameEl.textContent ?? '', equipEl.textContent ?? '', zoomBtn.textContent ?? '', numbersBtn.textContent ?? '', String(numbersEl.hidden)];
+    const parts: string[] = [nameEl.textContent ?? '', equipEl.textContent ?? '', zoomBtn.textContent ?? '', numbersBtn.textContent ?? '', String(numbersEl.hidden), String(photoBtn?.hidden ?? '')];
     for (const el of [hintEl, warnEl, guidanceEl, stateEl, suggestEl, goBtn, cityBtn]) parts.push(el.hidden ? '-' : `+${el.textContent ?? ''}`);
     if (recordHintEl && recordStatusBox) parts.push(recordHintEl.hidden ? '-' : '+', recordStatusBox.hidden ? '-' : `+${recordStatusBox.textContent ?? ''}`);
     return parts.join('\u0001');
@@ -671,6 +687,7 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     setText(orientTextEl, orientNote);
     setHidden(orientEl, orientNote === '');
     setHidden(guidanceEl, [warnEl, stateEl, suggestEl, goBtn, cityBtn].every((el) => el.hidden));
+    if (photoBtn) setHidden(photoBtn, !photoFor(t.id)); // 단추 줄 높이에 들므로 재기 전에 정한다
     layoutIfChanged();
 
     // 관측창: 한 장을 그리는 일은 renderEyepiece(비교 화면과 같은 함수). 캔버스의 크기와 화소 비율은 여기서 맞춘다.
@@ -849,6 +866,14 @@ export function createObserveScreen(deps: ObserveScreenDeps): ObserveScreen {
     const sn = currentSnapshot();
     if (!sn || sn.conditions.targetId === null) return; // 꺼져 있다
     deps.onCompareEquipment?.(sn);
+  });
+  photoBtn?.addEventListener('click', () => {
+    const id = store.get().targetId;
+    if (!isOpen || !id || !photoFor(id) || !photoBtn) return;
+    const b = photoBtn;
+    deps.onRealPhoto?.(id, () => {
+      if (isOpen && !b.hidden) b.focus();
+    });
   });
   otherBtn.addEventListener('click', () => deps.onOpenList());
   closeBtn.addEventListener('click', () => close('user'));

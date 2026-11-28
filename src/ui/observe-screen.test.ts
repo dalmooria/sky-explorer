@@ -2338,3 +2338,67 @@ describe('장비 비교 단추 (task 15A)', () => {
     expect(onCompareEquipment).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('"실제 사진 보기" 단추 (real photos)', () => {
+  const PHOTO = '실제 사진 보기';
+  let asked: Array<[string, () => void]>;
+  const withPhoto = (targetId: string, extra: Partial<Parameters<typeof createObserveScreen>[0]> = {}): void => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    asked = [];
+    build({ targetId, extra: { onRealPhoto: (id: string, back: () => void) => void asked.push([id, back]), ...extra } });
+    mocks.obs = () => info('good');
+  };
+  const photoBtn = () => root().querySelector<HTMLButtonElement>('.os-photo-btn');
+
+  test('onRealPhoto 가 없으면 단추가 없다(단추 줄은 그대로)', () => {
+    screen.destroy(); overlays.destroy(); document.body.replaceChildren();
+    build({ targetId: 'm13' });
+    screen.open();
+    expect(photoBtn()).toBeNull();
+    expect([...q('.os-buttons').children].map((c) => c.textContent)).toEqual(['가까이 보기', '수치 보기', '다른 대상']);
+  });
+  test('사진이 있는 대상이면 단추 줄 안의 ctl-btn 으로 보인다', () => {
+    withPhoto('m13');
+    screen.open();
+    expect(btn(PHOTO)).toBe(photoBtn());
+    expect(photoBtn()!.parentElement).toBe(q('.os-buttons'));
+    expect(photoBtn()!.classList.contains('ctl-btn')).toBe(true);
+    expect(photoBtn()!.hidden).toBe(false);
+  });
+  test('사진이 없는 대상(토성, 알마크)이면 숨는다. 대상이 바뀌면 다시 맞춘다', () => {
+    withPhoto('saturn');
+    screen.open();
+    expect(photoBtn()!.hidden).toBe(true);
+    store.setTarget('m13');
+    runFrame();
+    expect(photoBtn()!.hidden).toBe(false);
+    store.setTarget('almach');
+    runFrame();
+    expect(photoBtn()!.hidden).toBe(true);
+  });
+  test('기록, 장비 비교와 함께면 장비 비교 다음에 온다', () => {
+    withPhoto('m13', { onRecord: () => ({ ok: true }) as const, onCompareEquipment: () => {} });
+    screen.open();
+    expect([...q('.os-buttons').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['가까이 보기', '수치 보기', '다른 대상', '도감에 기록', '장비 비교', PHOTO]);
+  });
+  test('누르면 그 대상으로 부르고, 함께 넘긴 함수는 초점을 단추로 돌린다', () => {
+    withPhoto('pleiades');
+    screen.open();
+    click(photoBtn()!);
+    expect(asked.map((a) => a[0])).toEqual(['pleiades']);
+    q('.os-name').focus();
+    asked[0][1]();
+    expect(document.activeElement).toBe(photoBtn());
+  });
+  test('사진 대화 상자(modal)가 위에 열려도 관측 화면은 열린 채이고 3D 는 멈춘 채다', () => {
+    withPhoto('m13');
+    screen.open();
+    const before = sceneActive.slice();
+    overlays.register('fake-photo', 'modal', () => {}).opened();
+    expect(screen.isOpen()).toBe(true);
+    expect(sceneActive).toEqual(before);
+    overlays.closeTop();
+    expect(screen.isOpen()).toBe(true);
+    expect(sceneActive).toEqual(before);
+  });
+});

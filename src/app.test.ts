@@ -5380,3 +5380,76 @@ describe('createApp: the mission panel, the equipment bag and the date picker (f
   });
 });
 
+
+describe('createApp: real photos', () => {
+  beforeEach(() => start());
+  function tapTarget(id: string) {
+    const { place, instant } = app.store.get();
+    const want = targetHorizontal(targetById(id)!, place, instant);
+    fake.scene.projectHorizontal.mockImplementation((h) =>
+      Math.abs(h.azDeg - want.azDeg) < 1e-6 && Math.abs(h.altDeg - want.altDeg) < 1e-6 ? { x: 300, y: 200 } : null,
+    );
+    for (const type of ['pointerdown', 'pointerup']) {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 200 });
+      Object.defineProperty(ev, 'pointerId', { value: 11 });
+      Object.defineProperty(ev, 'pointerType', { value: 'mouse' });
+      canvas.dispatchEvent(ev);
+    }
+  }
+  const viewerShown = () => !q('.photo-viewer').hidden;
+  const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+
+  test('no photo is requested on start: there is no <img> in the app until the button is pressed', () => {
+    expect(document.querySelector('img')).toBeNull();
+    expect(viewerShown()).toBe(false);
+  });
+
+  test('target sheet → 실제 사진 보기: the photo opens as a modal, the sheet closes; Escape brings the sheet back with the focus on the button', () => {
+    tapTarget('pleiades');
+    expect(q('.target-sheet').hidden).toBe(false);
+    click(byText('실제 사진 보기', q('.target-sheet')));
+    expect(viewerShown()).toBe(true);
+    expect(app.overlays.anyModalOpen()).toBe(true);
+    expect(q('.target-sheet').hidden).toBe(true);
+    expect(q<HTMLImageElement>('.photo-viewer img').getAttribute('src')).toMatch(/data\/photos\/pleiades\.webp$/);
+    expect(q('.photo-viewer h2').textContent).toBe('플레이아데스');
+    // 뒤의 판은 막혀 있다
+    expect(q('.ctl-dock').hasAttribute('inert')).toBe(true);
+    expect(q('.ctl-top-left').hasAttribute('inert')).toBe(true);
+    escape();
+    expect(viewerShown()).toBe(false);
+    expect(document.querySelector('.photo-viewer img')).toBeNull();
+    expect(q('.target-sheet').hidden).toBe(false);
+    expect(q('.target-sheet .ts-name').textContent).toBe('플레이아데스');
+    expect(document.activeElement).toBe(q('.target-sheet .ts-photo'));
+    expect(q('.ctl-dock').hasAttribute('inert')).toBe(false);
+  });
+
+  test('a target without a photo has no visible button on the sheet', () => {
+    tapTarget('saturn');
+    expect(document.querySelector('.target-sheet .ts-photo:not([hidden])')).toBeNull();
+  });
+
+  test('observe screen → 실제 사진 보기: the screen stays open under the modal, 3D stays stopped; 닫기 gives the focus back to the button', () => {
+    tapTarget('pleiades');
+    click(byText('관측', q('.target-sheet')));
+    expect(app.observeScreen.isOpen()).toBe(true);
+    const renderingCalls = fake.scene.setRendering.mock.calls.length;
+    click(byText('실제 사진 보기', q('.observe-screen')));
+    expect(viewerShown()).toBe(true);
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(fake.scene.setRendering.mock.calls.length).toBe(renderingCalls);
+    click(byText('닫기', q('.photo-viewer')));
+    expect(viewerShown()).toBe(false);
+    expect(app.observeScreen.isOpen()).toBe(true);
+    expect(document.activeElement).toBe(q('.observe-screen .os-photo-btn'));
+    expect(fake.scene.setRendering.mock.calls.length).toBe(renderingCalls);
+  });
+
+  test('while the photo is open the menu does not open (like the location dialog)', () => {
+    tapTarget('pleiades');
+    click(byText('실제 사진 보기', q('.target-sheet')));
+    app.menu.open();
+    expect(app.menu.isOpen()).toBe(false);
+  });
+});

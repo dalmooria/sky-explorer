@@ -127,6 +127,7 @@
 .os-guidance [hidden], .os-guidance[hidden] { display: none; }
 .os-buttons { grid-area: buttons; display: flex; flex-wrap: wrap; gap: 6px; }
 .os-buttons .ctl-btn { flex: 1 1 auto; }
+.os-photo-btn[hidden] { display: none; } /* 사진이 없는 대상: 자리를 차지하지 않는다 */
 .os-record-btn[aria-disabled='true'] { opacity: 0.6; }
 .os-record-hint, .os-record-status { flex: 1 0 100%; margin: 0; }
 .os-record-hint { font-size: 0.85em; }

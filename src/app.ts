@@ -49,6 +49,7 @@ import { createMyLocationSession } from './ui/my-location-session';
 import { createObserveScreen, RECORD_FAIL, type ObserveScreen, type ObserveScreenDeps, type ObserveSnapshot } from './ui/observe-screen';
 import { createOverlays, type Overlays } from './ui/overlays';
 import { createTargetList } from './ui/target-list';
+import { createPhotoViewer, type PhotoViewer } from './ui/photo-viewer';
 import { createTargetSheet } from './ui/target-sheet';
 import { createTelescopePrompt } from './ui/telescope-prompt';
 import { createToast, type Toast } from './ui/toast';
@@ -143,6 +144,8 @@ export interface App {
   missionPanel: MissionPanel | null;
   /** 자료 출처 화면(메뉴의 "자료 출처"). */
   sourcesScreen: SourcesScreen;
+  /** 실제 사진 화면(대상 시트와 관측 화면의 "실제 사진 보기"). */
+  photoViewer: PhotoViewer;
   /** 정렬 자료가 뺀 그림의 수(출처 화면이 쓴다). 자료가 아직 없거나 불러오지 못했거나 주지 않았으면 null. */
   readonly artExcludedCount: number | null;
   /**
@@ -476,6 +479,10 @@ export function createApp(deps: AppDeps): App {
   disposers.push(() => map.destroy());
   // 마지막 장소가 내 위치였으면 위치를 다시 묻지 않고 저장된 반올림 좌표로 시작한다(P9).
   if (store.get().place.id === MY_LOCATION_ID) map.setMyPlace(store.get().place);
+  // 실제 사진 화면: 대상 시트와 관측 화면의 "실제 사진 보기"가 연다. 조율자에는 'modal'(내 위치 대화 상자와 같다): 뒤를 막고,
+  // 하늘 비교·장비 비교·흘려보내기는 건드리지 않는다. 사진은 열 때 처음 받는다.
+  const photoViewer = createPhotoViewer({ container, overlays: ov });
+  disposers.push(() => photoViewer.destroy());
   // 대상 시트(작업 7): 하늘에서 누른 것이 무엇인지 알려 준다.
   const targetSheet = createTargetSheet({
     container,
@@ -485,6 +492,8 @@ export function createApp(deps: AppDeps): App {
     onGoTo: (instant) => goTo(instant),
     onOpenMap: () => map.open(),
     ...(deps.sky ? { onSkyCompare: (subject: { type: 'target'; id: string }) => startSkyCompare('sameSubject', subject) } : {}),
+    // 사진 화면이 열리면 조율자가 시트를 닫는다. 사용자가 사진을 닫으면 그 대상의 시트를 다시 열고 초점을 단추로(다른 것이 열려 있지 않을 때만).
+    onRealPhoto: (id, back) => photoViewer.open(id, { returnFocus: () => (ov.isOpen() ? canvas.focus() : back()) }),
     returnFocus: () => canvas, // 닫으면 초점이 <body> 로 떨어지지 않게 캔버스로
   });
   sheet = targetSheet;
@@ -553,6 +562,8 @@ export function createApp(deps: AppDeps): App {
     journal: { all: () => journal.all(), subscribe: (l) => journal.subscribe(l) },
     // 가방과 알림은 아래에서 만든다(단추를 누를 때에야 쓴다).
     onCompareEquipment: (snapshot) => compareEquipment(snapshot),
+    // 사진 화면은 관측 화면 위의 modal: 관측 화면은 열린 채이고, 닫으면 초점이 "실제 사진 보기"로 돌아간다.
+    onRealPhoto: (id, back) => void photoViewer.open(id, { returnFocus: back }),
   });
   disposers.push(() => observeScreen.destroy());
   observe = (targetId) => {
@@ -1222,6 +1233,7 @@ export function createApp(deps: AppDeps): App {
     records,
     journalScreen,
     sourcesScreen,
+    photoViewer,
     compareScreen,
     get skyCompare() {
       return skyCompare;

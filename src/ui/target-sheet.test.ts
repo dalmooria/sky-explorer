@@ -676,3 +676,98 @@ describe('Sun-proximity flips go through the throttle (re-review N2)', () => {
     expect(mocks.suggestCalls.length + mocks.clearCalls).toBeLessThanOrEqual(Math.ceil((clock - start) / 1000) + 2);
   });
 });
+
+describe('the "실제 사진 보기" button (real photos)', () => {
+  let photoSheet: TargetSheet;
+  let asked: string[];
+  let backs: Array<() => void>;
+  const make = (onRealPhoto?: (id: string, back: () => void) => void) => {
+    // 같은 이름으로 두 번 등록할 수 없으므로 조율자도 새로 만든다
+    sheet.destroy();
+    overlays.destroy();
+    overlays = createOverlays({ container: document.body, setSceneActive: () => {}, setInputActive: () => {}, coveredByScreen: () => [], coveredByModal: () => [] });
+    photoSheet = createTargetSheet({
+      container: document.body,
+      returnFocus: () => canvasEl,
+      store,
+      overlays,
+      onObserve: (id) => observed.push(id),
+      onGoTo: (d) => goTos.push(d),
+      onOpenMap: () => void maps++,
+      onSkyCompare: () => {},
+      ...(onRealPhoto ? { onRealPhoto } : {}),
+    });
+    sheet = photoSheet;
+  };
+  const photoBtn = () => btn('실제 사진 보기');
+  beforeEach(() => {
+    mocks.obs = () => info();
+    asked = [];
+    backs = [];
+  });
+
+  test('without onRealPhoto there is no such button', () => {
+    make();
+    sheet.show(['m13']);
+    expect(photoBtn()).toBeUndefined();
+  });
+  test('shown only for a target that has a photo; not for the sun or a list of candidates', () => {
+    make((id, back) => {
+      asked.push(id);
+      backs.push(back);
+    });
+    sheet.show(['m13']);
+    expect(visibleBtn('실제 사진 보기')).toBeDefined();
+    sheet.show(['saturn']);
+    expect(visibleBtn('실제 사진 보기')).toBeUndefined();
+    sheet.show(['almach']);
+    expect(visibleBtn('실제 사진 보기')).toBeUndefined();
+    sheet.show(['sun']);
+    expect(visibleBtn('실제 사진 보기')).toBeUndefined();
+    sheet.show(['m13', 'saturn']);
+    expect(visibleBtn('실제 사진 보기')).toBeUndefined();
+    click(visibleBtn('M13'));
+    expect(visibleBtn('실제 사진 보기')).toBeDefined();
+  });
+  test('shown even when the target is below the horizon (a photo does not depend on the sky)', () => {
+    make(() => {});
+    mocks.obs = () => info({ state: 'below', altDeg: -10 });
+    sheet.show(['orion-nebula']);
+    expect(visibleBtn('관측')).toBeUndefined();
+    expect(visibleBtn('실제 사진 보기')).toBeDefined();
+  });
+  test('a ctl-btn in the action row (outside the scroll), before 닫기', () => {
+    make(() => {});
+    sheet.show(['m13']);
+    const b = photoBtn()!;
+    expect(b.classList.contains('ctl-btn')).toBe(true);
+    expect(b.parentElement!.classList.contains('ts-actions')).toBe(true);
+    const texts = [...root().querySelectorAll('.ts-actions button')].map((x) => x.textContent);
+    expect(texts).toEqual(['관측', '이것으로 하늘 비교', '실제 사진 보기', '닫기']);
+  });
+  test('pressing it asks for the photo of that target', () => {
+    make((id, back) => {
+      asked.push(id);
+      backs.push(back);
+    });
+    sheet.show(['pleiades']);
+    click(photoBtn());
+    expect(asked).toEqual(['pleiades']);
+  });
+  test('the returned function shows the sheet of that target again and puts the focus on the button', () => {
+    make((id, back) => {
+      asked.push(id);
+      backs.push(back);
+    });
+    sheet.show(['pleiades']);
+    click(photoBtn());
+    // 사진 대화 상자(modal)가 열리면 조율자가 시트를 닫는다
+    overlays.register('fake-photo', 'modal', () => {}).opened();
+    expect(sheet.isOpen()).toBe(false);
+    overlays.closeTop();
+    backs[0]();
+    expect(sheet.isOpen()).toBe(true);
+    expect(root().getAttribute('aria-label')).toBe('플레이아데스');
+    expect(document.activeElement).toBe(photoBtn());
+  });
+});

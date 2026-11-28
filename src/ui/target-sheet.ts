@@ -3,6 +3,7 @@ import { detectability, observability, type Observability } from '../astro/obser
 import { suggest, suggestClearOfSun, type Suggestion } from '../astro/suggest';
 import type { Place } from '../astro/types';
 import { EYE_LIMIT_MAG } from '../optics/optics';
+import { PHOTO_BUTTON, photoFor } from '../photos/photos';
 import type { ConditionStore } from '../state/conditions';
 import { DESCRIPTIONS, SUN_WARNING } from '../targets/descriptions.ko';
 import { targetById, type Target } from '../targets/targets';
@@ -77,6 +78,11 @@ export interface TargetSheetDeps {
   onOpenMap: () => void;
   /** "이것으로 하늘 비교"(작업 16). 주면 대상의 시트에 단추가 생긴다(해에는 없다). */
   onSkyCompare?: (subject: { type: 'target'; id: string }) => void;
+  /**
+   * "실제 사진 보기". 주면 사진이 있는 대상의 시트에 단추가 생긴다. 앱이 사진 화면(modal)을 열면 조율자가 이 시트를 닫으므로,
+   * 함께 넘기는 returnFocus 는 그 대상의 시트를 다시 열고 초점을 이 단추에 둔다(사용자가 사진 화면을 닫았을 때 부른다).
+   */
+  onRealPhoto?: (targetId: string, returnFocus: () => void) => void;
   /** 사용자가 닫거나 관측을 눌렀을 때 초점을 돌려줄 곳(보통 캔버스). 부모가 닫은 때는 초점을 옮기지 않는다. */
   returnFocus?: () => HTMLElement | null;
   /** 제안을 다시 구하는 간격을 재는 시계(ms)와 예약. 시험이 바꿔 끼운다. */
@@ -135,9 +141,11 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   const actions = div('ts-actions');
   const observeBtn = button('ctl-btn ts-observe', '관측');
   const skyCompareBtn = deps.onSkyCompare ? button('ctl-btn ts-skycompare', SKY_COMPARE_BUTTON) : null;
+  const photoBtn = deps.onRealPhoto ? button('ctl-btn ts-photo', PHOTO_BUTTON) : null;
   const closeBtn = button('ctl-btn ts-close', '닫기');
   actions.append(observeBtn);
   if (skyCompareBtn) actions.append(skyCompareBtn);
+  if (photoBtn) actions.append(photoBtn);
   actions.append(closeBtn);
   root.append(scroll, actions);
   container.append(root);
@@ -188,6 +196,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       setHidden(cityBtn, true);
       setHidden(observeBtn, true);
       if (skyCompareBtn) setHidden(skyCompareBtn, true);
+      if (photoBtn) setHidden(photoBtn, true);
       goInstant = null;
       return;
     }
@@ -248,6 +257,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
     setHidden(cityBtn, !showCity);
     setHidden(observeBtn, info.state === 'below' || close);
     if (skyCompareBtn) setHidden(skyCompareBtn, false); // 땅 아래여도 비교할 수 있다(그쪽 그림에 "이때는 땅 아래에 있어.")
+    if (photoBtn) setHidden(photoBtn, !photoFor(t.id)); // 사진은 하늘과 상관없다: 땅 아래여도, 해 가까이여도 보인다
   }
 
   function select(id: string): void {
@@ -269,13 +279,22 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
   skyCompareBtn?.addEventListener('click', () => {
     if (currentId && currentId !== 'sun') deps.onSkyCompare?.({ type: 'target', id: currentId });
   });
+  photoBtn?.addEventListener('click', () => {
+    const id = currentId;
+    if (!id || id === 'sun' || !photoFor(id)) return;
+    deps.onRealPhoto?.(id, () => {
+      // 사진 화면이 열리며 조율자가 이 시트를 닫았다: 같은 대상의 시트를 다시 열고 초점을 단추로
+      if (!open || currentId !== id) api.show([id]);
+      if (open && currentId === id && !photoBtn.hidden) photoBtn.focus();
+    });
+  });
   closeBtn.addEventListener('click', () => hide());
 
   const unsubscribe = store.subscribe((_c, changed) => {
     if (open && currentId && (changed.place || changed.instant || changed.equipment)) refresh();
   });
 
-  return {
+  const api: TargetSheet = {
     show(ids) {
       // 해를 누른 자리에서는 해의 경고가 먼저다: 이름 목록에 묻혀 경고가 가려지지 않게 해 하나만 보인다.
       const known = ids.includes('sun') ? ['sun'] : ids.filter((id) => targetById(id) !== undefined);
@@ -288,6 +307,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       if (known.length === 1) {
         setHidden(observeBtn, true);
         if (skyCompareBtn) setHidden(skyCompareBtn, true);
+        if (photoBtn) setHidden(photoBtn, true);
         if (!open) {
           open = true;
           root.hidden = false;
@@ -308,6 +328,7 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       setHidden(detail, true);
       setHidden(observeBtn, true);
       if (skyCompareBtn) setHidden(skyCompareBtn, true);
+      if (photoBtn) setHidden(photoBtn, true);
       root.setAttribute('aria-label', LIST_LABEL);
       if (!open) {
         open = true;
@@ -324,4 +345,5 @@ export function createTargetSheet(deps: TargetSheetDeps): TargetSheet {
       root.remove();
     },
   };
+  return api;
 }
